@@ -15,7 +15,7 @@ triad-core` or `triad-cli`:** those names on crates.io belong to an unrelated pr
 | # | Blocker | Details |
 |---|---|---|
 | 1 | ~~Two crate names are taken~~ **Resolved** | See [Crate names](#crate-names). |
-| 2 | ~~No LICENSE files~~ **Resolved** | The repository is MIT, matching TriadJS (`LICENSE` in that project is MIT, copyright "Triad contributors"). triad-rs uses a single [LICENSE](../LICENSE) (MIT, Copyright (c) 2026 Justin Hamade) rather than the Rust-community dual MIT OR Apache-2.0, so the siblings stay aligned. Every manifest has `license.workspace = true` (`license = "MIT"`). |
+| 2 | ~~No LICENSE files~~ **Resolved** | The repository is MIT, matching TriadJS (`LICENSE` in that project is MIT, copyright "Triad contributors"). triad-rs uses a single [LICENSE](../LICENSE) (MIT, Copyright (c) 2026 Justin Hamade) rather than the Rust-community dual MIT OR Apache-2.0, so the siblings stay aligned. Every manifest has `license.workspace = true` (`license = "MIT"`). Cargo does not auto-include a workspace-root LICENSE in member packages, so each publishable crate also has a copy of that file as `crates/<name>/LICENSE`. `cargo package --list` includes it. The manifests use only the SPDX `license` field (not `license-file`), because Cargo warns when both are set for a standard SPDX expression. |
 | 3 | First publish needs an API token | crates.io [Trusted Publishing](https://crates.io/docs/trusted-publishing) only works for crates that already exist, so the first version of each crate is published by hand with a token. |
 | 4 | ~~Version number~~ **Resolved** | The workspace is **0.1.0**. This is the first public-API-bearing release; under SemVer, 0.x still signals that the API may change without a 1.0 stability promise. |
 | 5 | MSRV of `bank-server` | Not published (`publish = false`), but the AWS SDK needs Rust 1.88. All publishable crates build on Rust 1.85. |
@@ -65,23 +65,23 @@ Each publishable crate has `description`, `license`, `repository`, `readme`, `ke
 
 A crate can only be published after the crates it depends on are on the registry (and indexed):
 
-1. `triad-core`
-2. `triad-cli`, `triad-runtime` (either order)
-3. `triad-http`, `triad-store-postgres` (either order)
-4. `cargo-triad` (independent; publish last, because re-enabling `cargo triad new --version` needs the renamed core and cli crates on the registry)
+1. `triad-rs-core`
+2. `triad-rs-cli`, `triad-rs-runtime` (either order)
+3. `triad-rs-http`, `triad-rs-store-postgres` (either order)
+4. `cargo-triad` (independent; publish last, because re-enabling `cargo triad new --version` needs the core and cli crates on the registry)
 
 ```sh
 # Dry runs: safe, upload nothing.
 cargo publish --workspace --dry-run          # orders the crates itself
-cargo publish -p triad-core --dry-run        # or one at a time
+cargo publish -p triad-rs-core --dry-run     # or one at a time
 
 # (uploads) The real thing, one crate at a time, waiting for the index between crates:
 cargo login                                  # paste an API token; never commit it
-cargo publish -p triad-core
-cargo publish -p triad-cli
-cargo publish -p triad-runtime
-cargo publish -p triad-http
-cargo publish -p triad-store-postgres
+cargo publish -p triad-rs-core
+cargo publish -p triad-rs-cli
+cargo publish -p triad-rs-runtime
+cargo publish -p triad-rs-http
+cargo publish -p triad-rs-store-postgres
 cargo publish -p cargo-triad
 # or, in one go (cargo orders and waits): cargo publish --workspace
 ```
@@ -92,7 +92,7 @@ never be changed or deleted. It can only be yanked (`cargo yank --version 0.1.0 
 ## After publishing
 
 1. Make `cargo triad new` default to crates.io versions (today the default is a git
-   dependency and `--version` is refused, see blocker 1) and allow `--version X`.
+   dependency and `--version` is refused until the crates exist on the registry) and allow `--version X`.
 2. Update the quickstart's install line to `cargo install cargo-triad`.
 3. Tag the release, for example `git tag v0.1.0 && git push origin v0.1.0`.
 
@@ -153,7 +153,7 @@ Run on 2026-12-03 with cargo 1.100.1:
   (builds from the packaged sources) all six crates, with no manifest warnings. Output ends each
   crate with `warning: aborting upload due to dry run`.
 - `cargo package -p cargo-triad --list` includes the templates and the bundled skills.
-- Dry runs do not check crate name ownership, so they pass even though `triad-core` and
-  `triad-cli` are taken (blocker 1).
+- Dry runs do not check crate name ownership. Re-check the [Crate names](#crate-names)
+  table immediately before the first real publish.
 - **Not verified:** a real publish; crates.io Trusted Publishing; the `release.yml` workflow on
   GitHub.
