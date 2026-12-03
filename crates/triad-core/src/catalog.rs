@@ -259,7 +259,14 @@ impl Catalog {
 
     /// Commands that have no scenario, as `Aggregate.Command`.
     pub fn uncovered_commands(&self) -> Vec<String> {
-        self.coverage.uncovered_commands.clone()
+        let mut todo = self.coverage.uncovered_commands.clone();
+        todo.extend(
+            self.coverage
+                .undeclared_variants
+                .iter()
+                .map(|v| format!("{v} (enum variant missing from declaration())")),
+        );
+        todo
     }
 
     /// The same catalog without JSON Schemas (they dominate its size).

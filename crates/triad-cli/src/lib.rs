@@ -23,7 +23,9 @@ triad <command>
   describe [--json] [--aggregate NAME] [--no-schemas] [--no-locations]
                                    print the model catalog (schemas dominate its size;
                                    --no-locations gives the committable form)
-  check [--json] [--strict]        run scenarios + coverage gate (exit 1 on failure)
+  check [--json] [--strict] [--all-results]
+                                   run scenarios + coverage gate (exit 1 on failure);
+                                   --json lists only failing scenarios unless --all-results
   query list_aggregates            compact aggregate list (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
   query uncovered_commands         commands with no scenario (JSON)
@@ -63,10 +65,13 @@ pub fn execute(app: &App, args: &[String]) -> Result<Output, String> {
         "describe" => describe(app, rest),
         "check" => run_check(app, rest),
         "query" => query(app, rest),
-        "help" | "--help" | "-h" => Ok(Output {
-            stdout: format!("{USAGE}\n"),
-            exit: 0,
-        }),
+        "help" | "--help" | "-h" => {
+            parse(rest, &[], &[], 0)?;
+            Ok(Output {
+                stdout: format!("{USAGE}\n"),
+                exit: 0,
+            })
+        }
         other => Err(format!("unknown command `{other}`")),
     }
 }
@@ -108,6 +113,9 @@ fn parse(
         } else if values.contains(&arg.as_str()) {
             let value = iter.next().filter(|v| !v.starts_with("--"));
             let value = value.ok_or_else(|| format!("`{arg}` needs a value"))?;
+            if parsed.values.iter().any(|(k, _)| k == arg) {
+                return Err(format!("`{arg}` given more than once"));
+            }
             parsed.values.push((arg.clone(), value.clone()));
         } else if arg.starts_with('-') {
             return Err(format!("unknown flag `{arg}`"));
@@ -154,7 +162,12 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
     }
     let mut out = format!("{} ({})\n", catalog.app, catalog.model_hash);
     for a in catalog.list_aggregates() {
-        out.push_str(&format!("- {} [{:?}]: {}\n", a.name, a.persistence, a.doc));
+        out.push_str(&format!(
+            "- {} [{}]: {}\n",
+            a.name,
+            snake(&a.persistence),
+            a.doc
+        ));
         out.push_str(&format!("    commands: {}\n", a.commands.join(", ")));
         out.push_str(&format!("    events:   {}\n", a.events.join(", ")));
     }
@@ -169,8 +182,8 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
 }
 
 fn run_check(app: &App, args: &[String]) -> Result<Output, String> {
-    let parsed = parse(args, &["--json", "--strict"], &[], 0)?;
-    let report = check(
+    let parsed = parse(args, &["--json", "--strict", "--all-results"], &[], 0)?;
+    let mut report = check(
         app,
         CheckOptions {
             strict: parsed.flag("--strict"),
@@ -178,11 +191,20 @@ fn run_check(app: &App, args: &[String]) -> Result<Output, String> {
     );
     let exit = u8::from(!report.passed);
     if parsed.flag("--json") {
+        if !parsed.flag("--all-results") {
+            // Keep the output proportional to the problems, not to the number of scenarios.
+            report.results.retain(|r| !r.passed);
+        }
         return json_output(&report, exit);
     }
     let mut out = String::new();
     for v in &report.violations {
-        out.push_str(&format!("{:?} {:?}: {}\n", v.severity, v.kind, v.message));
+        out.push_str(&format!(
+            "{} {}: {}\n",
+            snake(&v.severity),
+            snake(&v.kind),
+            v.message
+        ));
         if let Some(stub) = &v.stub {
             out.push_str(&format!("  stub:\n{}\n", indent(stub)));
         }
@@ -194,6 +216,14 @@ fn run_check(app: &App, args: &[String]) -> Result<Output, String> {
         if report.passed { "PASS" } else { "FAIL" }
     ));
     Ok(Output { stdout: out, exit })
+}
+
+/// The published snake_case spelling of a serde enum value (`command_without_scenario`).
+fn snake(value: &impl Serialize) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(text)) => text,
+        _ => "?".to_owned(),
+    }
 }
 
 fn indent(text: &str) -> String {
@@ -219,6 +249,28 @@ fn query(app: &App, args: &[String]) -> Result<Output, String> {
             let parsed = parse(rest, &[], &[], 1)?;
             let target = parsed.positional.first().ok_or("expected AGG.COMMAND")?;
             let (aggregate, command) = target.split_once('.').ok_or("expected AGG.COMMAND")?;
+            let model = catalog.aggregate(aggregate).ok_or_else(|| {
+                format!(
+                    "unknown aggregate `{aggregate}` (known: {})",
+                    catalog
+                        .aggregates
+                        .iter()
+                        .map(|a| a.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })?;
+            if !model.commands.iter().any(|c| c.name == command) {
+                return Err(format!(
+                    "unknown command `{command}` on `{aggregate}` (known: {}; names are case-sensitive)",
+                    model
+                        .commands
+                        .iter()
+                        .map(|c| c.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
             json_output(&catalog.scenarios_for(aggregate, command), 0)
         }
         other => Err(format!("unknown query `{other}`")),
