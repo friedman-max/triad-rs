@@ -7,7 +7,10 @@ use serde_json::{Value, json};
 
 use crate::aggregate::{Aggregate, Ctx, Declaration, DomainError, Invariant, check_invariants};
 use crate::catalog::{CtxModel, ScenarioModel, StepModel};
-use crate::naming::{round_trip_json, round_trip_typed, variant_name, variant_name_or_unknown};
+use crate::naming::{
+    round_trip_json, round_trip_typed, schema_variant_names, variant_name, variant_name_or_unknown,
+};
+use crate::schema::schema_for;
 
 /// One expectation attached to a step.
 enum Expect<A: Aggregate> {
@@ -17,7 +20,7 @@ enum Expect<A: Aggregate> {
     StateEq(Value),
     State {
         label: String,
-        holds: Box<dyn Fn(&A) -> bool>,
+        holds: Box<dyn Fn(&A) -> bool + Send + Sync>,
     },
 }
 
@@ -57,6 +60,10 @@ impl<A: Aggregate> Scenario<A> {
     /// Past events that build the starting state.
     #[must_use]
     pub fn given(mut self, events: impl IntoIterator<Item = A::Event>) -> Self {
+        if !self.steps.is_empty() {
+            self.build_errors
+                .push("`given` was called after `when`; put all `given` calls first".to_owned());
+        }
         self.given.extend(events);
         self
     }
@@ -79,7 +86,11 @@ impl<A: Aggregate> Scenario<A> {
     /// Starts a step: the command under test.
     #[must_use]
     pub fn when(mut self, command: A::Command) -> Self {
-        let ctx = self.default_ctx.clone();
+        // The clock and actor carry forward from the previous step (the clock never goes back).
+        let ctx = match self.steps.last() {
+            Some(previous) => previous.ctx.clone(),
+            None => self.default_ctx.clone(),
+        };
         self.steps.push(Step {
             ctx,
             command,
@@ -120,7 +131,7 @@ impl<A: Aggregate> Scenario<A> {
     pub fn then_state(
         self,
         label: impl Into<String>,
-        holds: impl Fn(&A) -> bool + 'static,
+        holds: impl Fn(&A) -> bool + Send + Sync + 'static,
     ) -> Self {
         self.expect(
             "then_state",
@@ -185,8 +196,16 @@ impl<A: Aggregate> Scenario<A> {
             failures: Vec::new(),
             emitted_events: Vec::new(),
             errors_observed: Vec::new(),
+            command_errors: Vec::new(),
+            command_emits: Vec::new(),
+            failed_step: None,
             context: None,
         };
+        if self.name.trim().is_empty() {
+            failures.push("scenario name must not be empty".to_owned());
+        }
+        let command_names = schema_variant_names(&schema_for::<A::Command>());
+        let event_names = schema_variant_names(&schema_for::<A::Event>());
 
         let mut state = A::initial();
         if let Err(v) = check_invariants(&state, &invariants, None) {
@@ -222,16 +241,27 @@ impl<A: Aggregate> Scenario<A> {
                 String::new()
             };
             let mut step_failures = Vec::new();
+            let names = Names {
+                commands: command_names.as_deref(),
+                events: event_names.as_deref(),
+            };
             let context = self.run_step(
                 step,
                 &mut state,
                 &declaration,
                 &invariants,
+                names,
                 &mut step_failures,
                 &mut result,
             );
+            let step_failed = !step_failures.is_empty();
             failures.extend(step_failures.into_iter().map(|f| format!("{prefix}{f}")));
             step_contexts.push(json!({ "step": index + 1, "detail": context }));
+            if step_failed {
+                // Later steps would run against an untrustworthy state; stop here.
+                result.failed_step = Some(index + 1);
+                break;
+            }
         }
 
         result.passed = failures.is_empty();
@@ -264,6 +294,7 @@ impl<A: Aggregate> Scenario<A> {
         state: &mut A,
         declaration: &Declaration,
         invariants: &[Invariant<A>],
+        names: Names<'_>,
         failures: &mut Vec<String>,
         result: &mut ScenarioResult,
     ) -> Value {
@@ -280,18 +311,25 @@ impl<A: Aggregate> Scenario<A> {
         }
         if step.expect.is_empty() {
             failures.push("step has no `then_*` expectation".to_owned());
-        }
-        if variant_name(command).is_none() {
-            failures.push(UNNAMED_HINT.to_owned());
+        } else if !step.expect.iter().any(Expect::is_outcome) {
+            failures.push(
+                "step only has `then_state*` expectations; add `then_events`, `then_no_events` \
+                 or `then_error` so the outcome itself is asserted"
+                    .to_owned(),
+            );
         }
         let command_name = variant_name_or_unknown(command);
+        let name_is_real = names
+            .commands
+            .is_none_or(|known| known.iter().any(|n| *n == command_name));
+        if variant_name(command).is_none() || !name_is_real {
+            failures.push(UNNAMED_HINT.to_owned());
+        }
         result.commands.push(command_name.clone());
         let command_decl = declaration.commands.iter().find(|c| c.name == command_name);
-        if command_decl.is_none() {
+        if command_decl.is_none() && name_is_real {
             failures.push(format!(
-                "command `{command_name}` is not declared in `{}::declaration()` \
-                 (if the enum uses `#[serde(tag = ..)]`, `untagged` or `flatten`, switch to serde's \
-                 default external tagging)",
+                "command `{command_name}` is not declared in `{}::declaration()`",
                 A::NAME
             ));
         }
@@ -313,10 +351,14 @@ impl<A: Aggregate> Scenario<A> {
                     if let Err(e) = round_trip_typed(event) {
                         failures.push(format!("emitted event does not round-trip: {e}"));
                     }
-                    if variant_name(event).is_none() {
+                    let name = variant_name_or_unknown(event);
+                    if variant_name(event).is_none()
+                        || !names
+                            .events
+                            .is_none_or(|known| known.iter().any(|n| *n == name))
+                    {
                         failures.push(UNNAMED_HINT.to_owned());
                     }
-                    let name = variant_name_or_unknown(event);
                     if !declaration.events.iter().any(|e| e.name == name) {
                         failures.push(format!("event `{name}` is not declared"));
                     }
@@ -328,6 +370,7 @@ impl<A: Aggregate> Scenario<A> {
                             ));
                         }
                     }
+                    result.command_emits.push(format!("{command_name}>{name}"));
                     result.emitted_events.push(name);
                 }
                 let mut after = state.clone();
@@ -354,6 +397,7 @@ impl<A: Aggregate> Scenario<A> {
             Err(error) => {
                 let code = error.code();
                 result.errors_observed.push(code.to_owned());
+                result.command_errors.push(format!("{command_name}/{code}"));
                 if !declaration.errors.iter().any(|e| e.code == code) {
                     failures.push(format!("error `{code}` is not declared"));
                 }
@@ -435,7 +479,7 @@ impl<A: Aggregate> Scenario<A> {
 
 const UNNAMED_HINT: &str = "cannot determine the variant name: commands and events must be \
     enums using serde's default external tagging (no `#[serde(tag = ..)]`, `untagged` or \
-    `flatten`)";
+    `flatten`); a name like `type` usually means an internally tagged enum";
 
 fn has_contradiction<A: Aggregate>(expect: &[Expect<A>]) -> bool {
     let has_error = expect.iter().any(|e| matches!(e, Expect::Error(_)));
@@ -456,6 +500,11 @@ fn outcome_json<A: Aggregate>(outcome: &Result<Vec<A::Event>, A::Error>) -> Valu
 }
 
 impl<A: Aggregate> Expect<A> {
+    /// Events / no events / error: the expectations that assert the outcome itself.
+    fn is_outcome(&self) -> bool {
+        matches!(self, Self::Events(_) | Self::NoEvents | Self::Error(_))
+    }
+
     fn to_json(&self) -> Value {
         match self {
             Self::Events(events) => {
@@ -470,7 +519,14 @@ impl<A: Aggregate> Expect<A> {
 }
 
 fn to_json<T: Serialize>(value: &T) -> Value {
-    serde_json::to_value(value).unwrap_or(Value::Null)
+    serde_json::to_value(value).unwrap_or_else(|e| json!({ "serialization_error": e.to_string() }))
+}
+
+/// Variant names read from the command/event JSON Schemas (`None` = unsupported representation).
+#[derive(Clone, Copy)]
+struct Names<'a> {
+    commands: Option<&'a [String]>,
+    events: Option<&'a [String]>,
 }
 
 /// Outcome of running one scenario. Failures carry a JSON context for agents.
@@ -492,6 +548,13 @@ pub struct ScenarioResult {
     pub emitted_events: Vec<String>,
     /// Error codes actually returned (across steps).
     pub errors_observed: Vec<String>,
+    /// `Command/error.code` pairs actually observed (per-command coverage).
+    pub command_errors: Vec<String>,
+    /// `Command>Event` pairs actually emitted (per-command coverage).
+    pub command_emits: Vec<String>,
+    /// 1-based index of the step that failed first, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed_step: Option<usize>,
     /// Structured context for agents; present only for failing scenarios.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<Value>,
