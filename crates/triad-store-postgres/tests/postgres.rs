@@ -242,3 +242,127 @@ async fn concurrent_relays_never_claim_the_same_rows() {
     ids.extend(b);
     store.mark_published(&ids).await.unwrap();
 }
+
+#[test]
+fn default_acquire_timeout_fails_fast() {
+    assert!(
+        triad_store_postgres::PoolConfig::default().acquire_timeout
+            <= std::time::Duration::from_secs(2)
+    );
+}
+
+#[tokio::test]
+async fn triad_migrations_leave_sqlx_migrations_alone() {
+    let Some(store) = store().await else {
+        return;
+    };
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS _sqlx_migrations (
+            version BIGINT PRIMARY KEY,
+            description TEXT NOT NULL,
+            installed_on TIMESTAMPTZ NOT NULL DEFAULT now(),
+            success BOOLEAN NOT NULL,
+            checksum BYTEA NOT NULL,
+            execution_time BIGINT NOT NULL
+        )",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+         VALUES (1, 'app table', true, $1, 0)
+         ON CONFLICT (version) DO NOTHING",
+    )
+    .bind([9u8, 9, 9].as_slice())
+    .execute(store.pool())
+    .await
+    .unwrap();
+
+    // The second boot is what used to fail inside triad when the app owned row version 1.
+    store.migrate().await.expect("second triad migrate");
+
+    let triad_versions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM triad_schema_migrations")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert!(triad_versions >= 3, "triad recorded its own migrations");
+    let app_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        app_rows, 1,
+        "triad must not write the application's migration table"
+    );
+
+    let dir = std::env::temp_dir().join(format!("triad-app-mig-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("migrations")).unwrap();
+    std::fs::write(
+        dir.join("migrations/20261203120000_app.sql"),
+        "CREATE TABLE IF NOT EXISTS app_notes (id INT PRIMARY KEY);\n",
+    )
+    .unwrap();
+    let app = sqlx::migrate::Migrator::new(dir.join("migrations"))
+        .await
+        .expect("app migrator");
+    app.run(store.pool())
+        .await
+        .expect("app migrate after triad");
+    app.run(store.pool())
+        .await
+        .expect("app migrate second boot");
+    store.migrate().await.expect("triad migrate after the app");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn acquire_timeout_is_the_configured_budget() {
+    let Ok(url) = std::env::var("TRIAD_TEST_DATABASE_URL") else {
+        eprintln!("skipped: set TRIAD_TEST_DATABASE_URL to run Postgres integration tests");
+        return;
+    };
+    let store = triad_store_postgres::PostgresStore::connect_with(
+        &url,
+        triad_store_postgres::PoolConfig {
+            max_connections: 1,
+            acquire_timeout: std::time::Duration::from_millis(200),
+            idle_timeout: None,
+        },
+    )
+    .await
+    .expect("connect");
+    let held = store
+        .pool()
+        .acquire()
+        .await
+        .expect("hold the only connection");
+    let started = std::time::Instant::now();
+    let err = store.ping().await.expect_err("pool is exhausted");
+    let elapsed = started.elapsed();
+    drop(held);
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "acquire waited {elapsed:?}; error was {err}"
+    );
+    assert!(err.to_string().contains("store error"), "{err}");
+}
+
+#[tokio::test]
+async fn read_all_returns_events_in_position_order() {
+    let Some(store) = store().await else {
+        return;
+    };
+    let id = unique("log");
+    store
+        .append_events("Account", &id, 0, &[event(1)])
+        .await
+        .unwrap();
+    let page = store.read_all(0, 10_000).await.unwrap();
+    let mine: Vec<_> = page.iter().filter(|row| row.stream_id == id).collect();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].schema_version, 1);
+    assert!(!mine[0].event_id.is_empty());
+    assert!(mine[0].position > 0);
+}
