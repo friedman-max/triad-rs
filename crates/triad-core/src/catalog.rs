@@ -16,7 +16,7 @@ pub const CATALOG_VERSION: u32 = 1;
 pub struct Catalog {
     /// Catalog format version.
     pub catalog_version: u32,
-    /// Producer, e.g. `triad-rs 0.0.1`.
+    /// Producer, e.g. `triad-rs 0.1.0`.
     pub generator: String,
     /// Implementation language of the producer (`"rust"`; TriadJS would say `"typescript"`).
     #[serde(default)]

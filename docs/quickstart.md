@@ -23,7 +23,7 @@ The build takes a few seconds (one small crate and `serde_json`). Make sure `~/.
 
 ```console
 $ cargo triad --version
-cargo-triad 0.0.1
+cargo-triad 0.1.0
 ```
 
 ### The repository is private: Cargo needs your Git credentials

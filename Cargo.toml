@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/triad-core", "crates/triad-cli", "crates/cargo-triad", "examples/bank", "examples/bank-triad", "examples/ledger", "examples/ledger-triad", "crates/triad-runtime", "crates/triad-store-postgres", "crates/triad-http", "examples/bank-server", "examples/tasks", "examples/tasks-triad", "examples/tasks-server"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
@@ -15,11 +15,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"
 thiserror = "2"
-triad-core = { package = "triad-rs-core", path = "crates/triad-core", version = "0.0.1" }
-triad-cli = { package = "triad-rs-cli", path = "crates/triad-cli", version = "0.0.1" }
-triad-runtime = { package = "triad-rs-runtime", path = "crates/triad-runtime", version = "0.0.1" }
-triad-http = { package = "triad-rs-http", path = "crates/triad-http", version = "0.0.1" }
-triad-store-postgres = { package = "triad-rs-store-postgres", path = "crates/triad-store-postgres", version = "0.0.1" }
+triad-core = { package = "triad-rs-core", path = "crates/triad-core", version = "0.1.0" }
+triad-cli = { package = "triad-rs-cli", path = "crates/triad-cli", version = "0.1.0" }
+triad-runtime = { package = "triad-rs-runtime", path = "crates/triad-runtime", version = "0.1.0" }
+triad-http = { package = "triad-rs-http", path = "crates/triad-http", version = "0.1.0" }
+triad-store-postgres = { package = "triad-rs-store-postgres", path = "crates/triad-store-postgres", version = "0.1.0" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -111,7 +111,7 @@ scenario coverage: 3/3
 $ cargo triad -p bank-triad describe --json --no-schemas --aggregate Account | head -20
 {
   "catalog_version": 1,
-  "generator": "triad-rs 0.0.1",
+  "generator": "triad-rs 0.1.0",
   "language": "rust",
   "app": "bank",
   "model_hash": "fnv1a64:884fa0dd74f57143",
