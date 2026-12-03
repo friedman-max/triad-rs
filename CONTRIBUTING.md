@@ -32,3 +32,71 @@ Install your working copy of the tool with `cargo install --path crates/cargo-tr
 - If you change a skill in `plugin/skills/`, run `scripts/sync-cargo-triad-templates.sh`. `cargo triad new` embeds a copy of each skill, and a test fails when the copies differ.
 - If you change the project template in `crates/cargo-triad/templates/`, run `cargo test -p cargo-triad`; the end-to-end tests scaffold, build and gate a real project.
 - Small commits, one topic each. Do not publish to crates.io from a laptop; see [docs/publishing.md](docs/publishing.md).
+
+## Commit messages
+
+This repository uses [Conventional Commits](https://www.conventionalcommits.org/).
+Release notes are generated from them with [git-cliff](https://git-cliff.org)
+(`cliff.toml`, output `CHANGELOG.md`). Nothing is published or tagged automatically.
+
+### Format
+
+```
+<type>(<scope>): <short summary>
+
+Optional body, wrapped at 72 characters, explaining why.
+
+Optional footer:
+BREAKING CHANGE: what changed and how to adapt.
+```
+
+The header is at most 100 characters. A blank line separates the header from
+the body, and the body from any footer. `BREAKING CHANGE:` in the footer (or
+`!` after the type, as in `refactor!: …`) marks a breaking change.
+
+### Types
+
+| Type | Use it for |
+|---|---|
+| `feat` | A new feature |
+| `fix` | A bug fix |
+| `docs` | Documentation only |
+| `style` | Formatting, no behaviour change |
+| `refactor` | A behaviour-preserving code change |
+| `perf` | A performance improvement |
+| `test` | Tests only |
+| `build` | Build system, dependencies, packaging |
+| `ci` | CI configuration |
+| `chore` | Maintenance that does not fit the others |
+| `revert` | A revert |
+
+### Scopes
+
+Optional but preferred when the change is local to one area: `core`, `cli`,
+`runtime`, `store-postgres`, `http`, `cargo-triad`, `examples`, `docker`,
+`aws-deploy`, `plugin`. New scopes are allowed (the linter warns, it does
+not fail).
+
+### Examples
+
+```
+feat(http): add GET /model to the axum router
+docs: add the migration guide
+chore: set the workspace version to 0.1.0
+refactor!: rename crates to triad-rs-*
+
+BREAKING CHANGE: package names on crates.io are now triad-rs-core, …
+```
+
+CI checks every push to `main` with `wagoid/commitlint-github-action` and
+`commitlint.config.mjs`. Locally:
+
+```sh
+npx --yes commitlint --from origin/main --to HEAD --config commitlint.config.mjs
+```
+
+To refresh the changelog (does not tag or publish):
+
+```sh
+git-cliff --unreleased -o CHANGELOG.md
+```

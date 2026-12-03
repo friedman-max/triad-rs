@@ -1,0 +1,23 @@
+# Lint commit messages against Conventional Commits (commitlint.config.mjs).
+# Does not publish, tag, or create a GitHub Release.
+name: commitlint
+on:
+  push:
+    branches: [main, release-prep]
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  commitlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # v6.2.1 (2025-01-14). Reads commitlint.config.mjs from the repo root.
+      - uses: wagoid/commitlint-github-action@v6.2.1
+        with:
+          configFile: commitlint.config.mjs

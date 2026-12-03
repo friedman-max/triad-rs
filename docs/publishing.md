@@ -129,6 +129,22 @@ Tools that automate more of the loop (none are set up here; all exist on crates.
 For a framework whose users are Rust developers, `cargo install cargo-triad` (compile once) is
 fine. Prebuilt binaries become worthwhile when people who do not have Rust installed need the tool.
 
+
+## Release notes (prepared, not enabled)
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
+(see [CONTRIBUTING.md](../CONTRIBUTING.md#commit-messages)). CI lints them on
+every push to `main` (`.github/workflows/commitlint.yml`,
+`commitlint.config.mjs`).
+
+[git-cliff](https://git-cliff.org) reads `cliff.toml` and writes `CHANGELOG.md`.
+Until a release is tagged, the latest changes stay under **Unreleased**. Regenerate
+with `git-cliff --unreleased -o CHANGELOG.md` (git-cliff 2.10 is enough). This is
+**not wired to publish**: there is no workflow that creates a GitHub Release or
+runs `git-cliff` on a tag. Tools such as [release-plz](https://release-plz.dev/)
+or `cargo-release` can be added later; they must stay dry-run until Justin
+approves a first tag and a crates.io publish.
+
 ## Verified
 
 Run on 2026-12-03 with cargo 1.100.1:
