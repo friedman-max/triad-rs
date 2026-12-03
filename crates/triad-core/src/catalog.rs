@@ -64,6 +64,10 @@ pub struct AggregateModel {
     pub invariants: Vec<InvariantModel>,
     /// Scenarios.
     pub scenarios: Vec<ScenarioModel>,
+    /// Set when `declaration()` or `Spec::scenarios()` panicked while the model was built; the
+    /// other fields are then empty. `check` reports it as `spec_panicked`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_error: Option<String>,
 }
 
 /// Rust type paths of an aggregate (from `std::any::type_name`; informational).
@@ -433,6 +437,7 @@ mod tests {
             errors: vec![],
             invariants: vec![],
             scenarios: vec![scenario],
+            build_error: None,
         }
     }
 

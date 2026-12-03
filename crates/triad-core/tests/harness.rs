@@ -2,8 +2,7 @@
 //! harness can produce is provoked here with a `Probe` aggregate whose behaviour is selected per
 //! test (thread-locals, so parallel tests do not interfere).
 
-use std::cell::RefCell;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::cell::{Cell, RefCell};
 
 use triad_core::prelude::*;
 use triad_core::{CheckOptions, CheckReport, ViolationKind, check};
@@ -57,9 +56,8 @@ impl DomainError for PErr {
     }
 }
 
-static FLIP: AtomicU32 = AtomicU32::new(0);
-
 thread_local! {
+    static FLIP: Cell<u32> = const { Cell::new(0) };
     static SCENARIOS: RefCell<fn() -> Vec<Scenario<Probe>>> = const { RefCell::new(Vec::new) };
     static DECL: RefCell<fn(Declaration) -> Declaration> = const { RefCell::new(|d| d) };
 }
@@ -82,7 +80,11 @@ impl Aggregate for Probe {
             Cmd::RejectUndeclared => Err(PErr::Other),
             Cmd::Wander => Ok(vec![Evt::Hidden]),
             Cmd::Flip => {
-                if FLIP.fetch_add(1, Ordering::SeqCst) % 2 == 0 {
+                let calls = FLIP.with(|f| {
+                    f.set(f.get() + 1);
+                    f.get()
+                });
+                if calls % 2 == 1 {
                     Ok(vec![Evt::Done])
                 } else {
                     Ok(vec![])
@@ -519,4 +521,81 @@ fn the_error_enum_variant_count_is_checked_against_declared_codes() {
     let report = run(cover_rest);
     // Probe has two error variants but only `probe.declared` is declared.
     assert!(has_kind(&report, ViolationKind::ErrorDeclarationMismatch));
+}
+
+#[test]
+fn a_panic_in_scenarios_is_a_structured_violation_not_a_crash() {
+    let report = run(|| panic!("scenarios exploded"));
+    assert!(!report.passed);
+    let violation = report
+        .violations
+        .iter()
+        .find(|v| v.kind == ViolationKind::SpecPanicked)
+        .expect("spec_panicked violation");
+    assert!(violation.message.contains("scenarios exploded"));
+    assert!(failures(&report).contains("user code panicked"));
+}
+
+#[test]
+fn a_panic_in_declaration_is_a_structured_violation_not_a_crash() {
+    let report = run_with(
+        || vec![Probe::scenario("x").when(Cmd::Ok).then_events([Evt::Done])],
+        |_| panic!("declaration exploded"),
+    );
+    assert!(!report.passed);
+    assert!(has_kind(&report, ViolationKind::SpecPanicked));
+}
+
+fn step_clocks(scenario: fn() -> Vec<Scenario<Probe>>) -> Vec<i64> {
+    SCENARIOS.with(|s| *s.borrow_mut() = scenario);
+    let app = App::new("probe").aggregate::<Probe>(Persistence::EventSourced);
+    let catalog = app.catalog();
+    catalog.aggregates[0].scenarios[0]
+        .steps
+        .iter()
+        .map(|step| step.ctx.as_ref().map_or(0, |c| c.now_ms))
+        .collect()
+}
+
+#[test]
+fn at_applies_to_the_next_step_and_carries_forward() {
+    // `at` after a step's expectations must not rewrite that step.
+    let clocks = step_clocks(|| {
+        vec![
+            Probe::scenario("x")
+                .when(Cmd::Ok)
+                .then_events([Evt::Done])
+                .at(1_000)
+                .when(Cmd::Ok)
+                .then_events([Evt::Done])
+                .when(Cmd::Ok)
+                .then_events([Evt::Done]),
+        ]
+    });
+    assert_eq!(clocks, [0, 1_000, 1_000]);
+    let clocks = step_clocks(|| {
+        vec![
+            Probe::scenario("x")
+                .at(500)
+                .when(Cmd::Ok)
+                .then_events([Evt::Done])
+                .at(900)
+                .when(Cmd::Ok)
+                .then_events([Evt::Done]),
+        ]
+    });
+    assert_eq!(clocks, [500, 900]);
+}
+
+#[test]
+fn at_after_the_last_step_is_reported_because_it_has_no_effect() {
+    let report = run(|| {
+        vec![
+            Probe::scenario("x")
+                .when(Cmd::Ok)
+                .then_events([Evt::Done])
+                .at(5),
+        ]
+    });
+    assert!(failures(&report).contains("after the last step"));
 }

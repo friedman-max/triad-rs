@@ -305,10 +305,10 @@ impl Spec for Account {
                     overdraft_limit_cents: 0,
                 })
                 .then_events([opened(0)])
+                .as_actor("alice")
                 .when(C::Deposit {
                     amount_cents: nz(50),
                 })
-                .as_actor("alice")
                 .then_events([E::Deposited {
                     amount_cents: nz(50),
                 }])

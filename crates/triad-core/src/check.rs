@@ -70,12 +70,14 @@ pub enum ViolationKind {
     ReservedErrorCode,
     /// The error enum has a different number of variants than declared error codes.
     ErrorDeclarationMismatch,
-    /// A scenario name still starts with `TODO` (an unedited stub).
+    /// A scenario name still starts with `TODO` (an unedited stub; any case).
     TodoScenarioName,
     /// A command declares an error that is returned, but never by a scenario of that command.
     CommandErrorNeverExercised,
     /// A command declares an event that is emitted, but never by a scenario of that command.
     CommandEmitNeverObserved,
+    /// `declaration()` or `Spec::scenarios()` panicked while the model was built.
+    SpecPanicked,
 }
 
 /// A problem found by [`check`].
@@ -191,6 +193,20 @@ pub fn check(app: &App, options: CheckOptions) -> CheckReport {
                 catalog.app
             ),
         ));
+    }
+    for aggregate in &catalog.aggregates {
+        if let Some(message) = &aggregate.build_error {
+            violations.push(
+                Violation::error(
+                    ViolationKind::SpecPanicked,
+                    format!(
+                        "`declaration()` or `Spec::scenarios()` of `{}` panicked: {message}",
+                        aggregate.name
+                    ),
+                )
+                .aggregate(&aggregate.name),
+            );
+        }
     }
     for message in app.registration_errors() {
         violations.push(Violation::error(
@@ -444,10 +460,10 @@ fn check_naming(aggregate: &AggregateModel, violations: &mut Vec<Violation>) {
     for scenario in aggregate
         .scenarios
         .iter()
-        .filter(|s| s.name.starts_with("TODO"))
+        .filter(|s| s.name.trim_start().to_ascii_lowercase().starts_with("todo"))
     {
         violations.push(
-            Violation::warning(
+            Violation::error(
                 ViolationKind::TodoScenarioName,
                 format!(
                     "scenario `{}` still has a TODO name; rename it once it is filled in",
@@ -520,7 +536,7 @@ fn check_uncovered(aggregate: &AggregateModel, violations: &mut Vec<Violation>) 
             _ => " { /* fields: see `describe --aggregate` schemas.command */ }".to_owned(),
         };
         violation.stub = Some(format!(
-            "Self::scenario(\"{cmd} <describe the behaviour>\")\n    .given([/* events */])\n    .when({ty}::{cmd}{payload})\n    .then_events([/* events */])",
+            "Self::scenario(\"TODO {cmd}: describe the behaviour\")\n    .given([/* events */])\n    .when({ty}::{cmd}{payload})\n    .then_events([/* events */])",
             cmd = command.name,
             ty = command_type,
         ));

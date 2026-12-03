@@ -4,7 +4,7 @@ use std::panic::{AssertUnwindSafe, Location, catch_unwind};
 
 use serde_json::Value;
 
-use crate::aggregate::{Persistence, Spec};
+use crate::aggregate::{Declaration, Persistence, Spec};
 use crate::catalog::{
     AggregateModel, CATALOG_VERSION, Catalog, CommandModel, ErrorModel, EventModel, InvariantModel,
     RustTypes, Schemas, compute_coverage, model_hash,
@@ -34,8 +34,25 @@ impl<A: Spec> Registered for Entry<A> {
     }
 
     fn model(&self) -> AggregateModel {
-        let declaration = A::declaration();
-        let scenarios: Vec<_> = A::scenarios().iter().map(|s| s.to_model()).collect();
+        // `declaration()` and `Spec::scenarios()` are user code; a panic there must not take down
+        // `describe` or `check` (it is reported as `spec_panicked`).
+        let built = catch_unwind(AssertUnwindSafe(|| {
+            (
+                A::declaration(),
+                A::scenarios()
+                    .iter()
+                    .map(|s| s.to_model())
+                    .collect::<Vec<_>>(),
+            )
+        }));
+        let (declaration, scenarios, build_error) = match built {
+            Ok((declaration, scenarios)) => (declaration, scenarios, None),
+            Err(payload) => (
+                Declaration::new(),
+                Vec::new(),
+                Some(panic_message(payload.as_ref())),
+            ),
+        };
         let commands = declaration
             .commands
             .iter()
@@ -104,6 +121,7 @@ impl<A: Spec> Registered for Entry<A> {
                 })
                 .collect(),
             scenarios,
+            build_error,
         }
     }
 

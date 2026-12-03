@@ -148,20 +148,28 @@ where
     }
 }
 
-/// JSON-level round trip for types without `PartialEq` (commands, state).
+/// Round trip for types without `PartialEq` (commands, state): the JSON must be stable *and*
+/// the `Debug` form of the original must equal that of the deserialized value. The second check
+/// catches `#[serde(skip)]` fields, which vanish from the JSON on both sides.
 pub(crate) fn round_trip_json<T>(value: &T) -> Result<(), String>
 where
-    T: Serialize + DeserializeOwned,
+    T: Serialize + DeserializeOwned + std::fmt::Debug,
 {
     let json = serde_json::to_value(value).map_err(|e| format!("serialize failed: {e}"))?;
     let back: T =
         serde_json::from_value(json.clone()).map_err(|e| format!("deserialize failed: {e}"))?;
     let again = serde_json::to_value(&back).map_err(|e| format!("serialize failed: {e}"))?;
-    if json == again {
-        Ok(())
-    } else {
-        Err("JSON changed after a serde round trip".to_owned())
+    if json != again {
+        return Err("JSON changed after a serde round trip".to_owned());
     }
+    if format!("{value:?}") != format!("{back:?}") {
+        return Err(
+            "value changed after a serde round trip (a `#[serde(skip)]` field or a lossy \
+             custom serializer?)"
+                .to_owned(),
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

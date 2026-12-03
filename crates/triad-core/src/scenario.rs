@@ -31,13 +31,16 @@ struct Step<A: Aggregate> {
 }
 
 /// A given/when/then example. Runs as a test, is listed in the catalog, and can be rendered
-/// as Gherkin. Build it with [`Scenario::new`]; each `when` starts a step and the `then_*` calls
+/// as Gherkin. Build it with [`Spec::scenario`](crate::aggregate::Spec::scenario) (or [`Scenario::new`] in helpers); each `when` starts a step and the `then_*` calls
 /// after it attach to that step. State carries forward from step to step.
 pub struct Scenario<A: Aggregate> {
     name: String,
     source: &'static Location<'static>,
     given: Vec<A::Event>,
-    default_ctx: Ctx,
+    /// Context for the *next* `when` (and, by carry-forward, every step after it).
+    next_ctx: Ctx,
+    /// `at`/`as_actor` was called after the last `when` with no `when` following it.
+    ctx_unused: bool,
     steps: Vec<Step<A>>,
     build_errors: Vec<String>,
 }
@@ -51,7 +54,8 @@ impl<A: Aggregate> Scenario<A> {
             name: name.into(),
             source: Location::caller(),
             given: Vec::new(),
-            default_ctx: Ctx::default(),
+            next_ctx: Ctx::default(),
+            ctx_unused: false,
             steps: Vec::new(),
             build_errors: Vec::new(),
         }
@@ -68,31 +72,32 @@ impl<A: Aggregate> Scenario<A> {
         self
     }
 
-    /// Sets the clock passed to `decide` for the current step (or for the next `when` if no
-    /// step has started yet).
+    /// Sets the clock passed to `decide` from the **next** `when` on (later steps inherit it
+    /// until changed). Write it before the `when` it applies to:
+    /// `.at(1_000).when(..).then_..(..).at(2_000).when(..)`. Calling it after the last step is
+    /// a failure, because it would have no effect.
     #[must_use]
     pub fn at(mut self, now_ms: i64) -> Self {
-        self.ctx_mut().now_ms = now_ms;
+        self.next_ctx.now_ms = now_ms;
+        self.ctx_unused = !self.steps.is_empty();
         self
     }
 
-    /// Sets the actor passed to `decide` for the current step (or the next `when`).
+    /// Sets the actor passed to `decide` from the **next** `when` on; same rules as [`Scenario::at`].
     #[must_use]
     pub fn as_actor(mut self, actor: impl Into<String>) -> Self {
-        self.ctx_mut().actor = Some(actor.into());
+        self.next_ctx.actor = Some(actor.into());
+        self.ctx_unused = !self.steps.is_empty();
         self
     }
 
     /// Starts a step: the command under test.
     #[must_use]
     pub fn when(mut self, command: A::Command) -> Self {
-        // The clock and actor carry forward from the previous step (the clock never goes back).
-        let ctx = match self.steps.last() {
-            Some(previous) => previous.ctx.clone(),
-            None => self.default_ctx.clone(),
-        };
+        // The clock and actor carry forward from step to step (the clock never goes back).
+        self.ctx_unused = false;
         self.steps.push(Step {
-            ctx,
+            ctx: self.next_ctx.clone(),
             command,
             expect: Vec::new(),
         });
@@ -140,13 +145,6 @@ impl<A: Aggregate> Scenario<A> {
                 holds: Box::new(holds),
             },
         )
-    }
-
-    fn ctx_mut(&mut self) -> &mut Ctx {
-        match self.steps.last_mut() {
-            Some(step) => &mut step.ctx,
-            None => &mut self.default_ctx,
-        }
     }
 
     fn expect(mut self, what: &str, expectation: Expect<A>) -> Self {
@@ -197,6 +195,12 @@ impl<A: Aggregate> Scenario<A> {
         let declaration = A::declaration();
         let invariants = A::invariants();
         let mut failures: Vec<String> = self.build_errors.clone();
+        if self.ctx_unused {
+            failures.push(
+                "`at`/`as_actor` was called after the last step, so it has no effect; put it before the `when` it applies to"
+                    .to_owned(),
+            );
+        }
         let mut result = ScenarioResult {
             aggregate: A::NAME.to_owned(),
             scenario: self.name.clone(),
