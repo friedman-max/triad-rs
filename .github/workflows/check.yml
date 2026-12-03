@@ -6,6 +6,20 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: triad
+          POSTGRES_PASSWORD: triad
+          POSTGRES_DB: triad
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U triad -d triad"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -19,8 +33,12 @@ jobs:
             target
           key: cargo-${{ hashFiles('**/Cargo.lock') }}
       - run: scripts/check.sh
+        env:
+          # Until this job has actually run on GitHub, Postgres tests are "verified manually".
+          TRIAD_TEST_DATABASE_URL: postgres://triad:triad@localhost:5432/triad
   msrv:
     # The declared MSRV (1.85) must keep building with the locked dependency set.
+    # bank-server is excluded: it depends on the AWS SDK, which needs Rust 1.88 (its own rust-version).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +48,64 @@ jobs:
       - run: rustc --version
         env:
           RUSTUP_TOOLCHAIN: "1.85.0"
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --exclude bank-server --locked
         env:
           RUSTUP_TOOLCHAIN: "1.85.0"
+  docs:
+    # Docs + examples without Docker daemon, database or AWS credentials: links, documented CLI
+    # output, plugin frontmatter, shellcheck, compose config, hadolint, terraform validate.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Install hadolint
+        run: |
+          sudo curl -fsSL -o /usr/local/bin/hadolint \
+            https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-Linux-x86_64
+          sudo chmod +x /usr/local/bin/hadolint
+      - run: scripts/check-docs.sh
+
+  smoke:
+    # Ministack is a local emulator; this job uses dummy credentials only and never talks to
+    # real AWS. Until the job has run on GitHub, the smoke test is "verified manually".
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: triad
+          POSTGRES_PASSWORD: triad
+          POSTGRES_DB: triad
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U triad -d triad"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      ministack:
+        image: ministackorg/ministack:1.5.46
+        ports:
+          - 4566:4566
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-smoke-${{ hashFiles('**/Cargo.lock') }}
+      - name: Smoke (in-memory store)
+        run: bash examples/local-ministack/smoke.sh
+        env:
+          AWS_ENDPOINT_URL: http://127.0.0.1:4566
+      - name: Smoke (Postgres)
+        run: bash examples/local-ministack/smoke.sh
+        env:
+          AWS_ENDPOINT_URL: http://127.0.0.1:4566
+          DATABASE_URL: postgres://triad:triad@localhost:5432/triad
