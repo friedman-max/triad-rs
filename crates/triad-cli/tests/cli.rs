@@ -58,3 +58,100 @@ fn mistyped_input_is_a_usage_error_not_silently_ignored() {
     assert!(run(&["query", "nope"]).is_err());
     assert!(run(&["frobnicate"]).is_err());
 }
+
+mod failing_app {
+    //! A deliberately broken app, to test the exit-1 path and failure output of the CLI.
+    use triad_core::prelude::*;
+
+    #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+    pub struct Broken {
+        n: u32,
+    }
+    #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+    pub enum Cmd {
+        Go,
+        Stay,
+    }
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+    pub enum Evt {
+        Went,
+    }
+    #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
+    pub enum Never {}
+    impl std::fmt::Display for Never {
+        fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match *self {}
+        }
+    }
+    impl std::error::Error for Never {}
+    impl DomainError for Never {
+        fn code(&self) -> &'static str {
+            match *self {}
+        }
+    }
+    impl Aggregate for Broken {
+        const NAME: &'static str = "Broken";
+        type Id = String;
+        type Command = Cmd;
+        type Event = Evt;
+        type Error = Never;
+        fn initial() -> Self {
+            Self::default()
+        }
+        fn decide(&self, _: &Cmd, _: &Ctx) -> Result<Vec<Evt>, Never> {
+            Ok(vec![Evt::Went])
+        }
+        fn evolve(&mut self, _: &Evt) {}
+        fn declaration() -> Declaration {
+            // `Stay` is not declared and `Go` has no scenario.
+            Declaration::new()
+                .command(CommandDecl::new("Go").emits(["Went"]))
+                .event(EventDecl::new("Went"))
+        }
+    }
+    impl Spec for Broken {
+        fn scenarios() -> Vec<Scenario<Self>> {
+            Vec::new()
+        }
+    }
+    pub fn app() -> App {
+        App::new("broken").aggregate::<Broken>(Persistence::EventSourced)
+    }
+}
+
+#[test]
+fn a_failing_app_exits_1_and_names_the_problems_in_snake_case() {
+    let args: Vec<String> = ["check"].iter().map(|a| (*a).to_owned()).collect();
+    let out = execute(&failing_app::app(), &args).unwrap();
+    assert_eq!(out.exit, 1);
+    for needle in [
+        "error aggregate_without_scenarios",
+        "error command_without_scenario",
+        "error command_not_declared",
+        "stub:",
+        "FAIL",
+    ] {
+        assert!(
+            out.stdout.contains(needle),
+            "missing {needle:?} in:\n{}",
+            out.stdout
+        );
+    }
+    let args: Vec<String> = ["check", "--json"]
+        .iter()
+        .map(|a| (*a).to_owned())
+        .collect();
+    let json: serde_json::Value =
+        serde_json::from_str(&execute(&failing_app::app(), &args).unwrap().stdout).unwrap();
+    assert_eq!(json["passed"], false);
+}
+
+#[test]
+fn query_errors_name_the_known_values() {
+    let err = run(&["query", "scenarios_for", "Account.withdraw"]).unwrap_err();
+    assert!(err.contains("Withdraw"), "{err}");
+    let err = run(&["query", "scenarios_for", "Nope.X"]).unwrap_err();
+    assert!(err.contains("Account"), "{err}");
+    assert!(run(&["describe", "--aggregate", "Account", "--aggregate", "Nope"]).is_err());
+    assert!(run(&["help", "extra"]).is_err());
+}

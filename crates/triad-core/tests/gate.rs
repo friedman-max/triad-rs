@@ -94,6 +94,16 @@ fn gate_fails_when_a_command_has_no_scenario() {
                 && v.message.contains("Counter.Reset"))
     );
     assert_eq!(app.catalog().uncovered_commands(), ["Counter.Reset"]);
+    let stub = report
+        .violations
+        .iter()
+        .find(|v| v.kind == ViolationKind::CommandWithoutScenario)
+        .and_then(|v| v.stub.as_deref())
+        .expect("the violation carries a scenario stub");
+    assert!(
+        stub.contains("Self::scenario(") && stub.contains("Cmd::Reset"),
+        "{stub}"
+    );
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
@@ -155,6 +165,30 @@ fn undeclared_emit_and_wrong_expectation_fail_with_json_context() {
     );
     assert!(ctx["state_before"].is_object());
     assert!(ctx["next"].as_str().unwrap().contains("describe --json"));
+    for field in [
+        "scenario",
+        "source",
+        "given",
+        "failures",
+        "steps",
+        "state_before",
+    ] {
+        assert!(ctx.get(field).is_some(), "context lacks `{field}`: {ctx}");
+    }
+    let detail = &ctx["steps"][0]["detail"];
+    for field in [
+        "command",
+        "declaration",
+        "expected",
+        "actual",
+        "state_before",
+        "state_after",
+    ] {
+        assert!(
+            detail.get(field).is_some(),
+            "step detail lacks `{field}`: {detail}"
+        );
+    }
 }
 
 #[test]

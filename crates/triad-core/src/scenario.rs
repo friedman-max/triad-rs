@@ -298,6 +298,7 @@ impl<A: Aggregate> Scenario<A> {
         result
     }
 
+    #[allow(clippy::too_many_arguments)] // internal; bundling these would only add indirection
     fn run_step(
         &self,
         step: &Step<A>,
@@ -331,7 +332,7 @@ impl<A: Aggregate> Scenario<A> {
         let command_name = variant_name_or_unknown(command);
         let name_is_real = names
             .commands
-            .is_some_and(|known| known.iter().any(|n| *n == command_name));
+            .is_some_and(|known| known.contains(&command_name));
         if variant_name(command).is_none() || !name_is_real {
             failures.push(UNNAMED_HINT.to_owned());
         }
@@ -363,9 +364,7 @@ impl<A: Aggregate> Scenario<A> {
                     }
                     let name = variant_name_or_unknown(event);
                     if variant_name(event).is_none()
-                        || !names
-                            .events
-                            .is_some_and(|known| known.iter().any(|n| *n == name))
+                        || !names.events.is_some_and(|known| known.contains(&name))
                     {
                         failures.push(UNNAMED_HINT.to_owned());
                     }

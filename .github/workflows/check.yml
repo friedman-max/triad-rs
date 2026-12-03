@@ -19,3 +19,10 @@ jobs:
             target
           key: cargo-${{ hashFiles('**/Cargo.lock') }}
       - run: scripts/check.sh
+  msrv:
+    # The declared MSRV (1.85) must keep building with the locked dependency set.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+      - run: cargo test --workspace --locked

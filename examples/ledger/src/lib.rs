@@ -91,8 +91,9 @@ impl Aggregate for Ledger {
     fn evolve(&mut self, event: &LedgerEvent) {
         match event {
             LedgerEvent::Recorded { amount_cents, .. } => {
-                self.entries += 1;
-                self.total_cents += amount_cents;
+                self.entries = self.entries.saturating_add(1);
+                // Saturating: `evolve` must be total (a panic here would abort replay).
+                self.total_cents = self.total_cents.saturating_add(*amount_cents);
             }
         }
     }
@@ -145,7 +146,11 @@ impl Spec for Ledger {
             Self::scenario("Recording an entry updates the total")
                 .given([recorded(5)])
                 .when(record(-2))
-                .then_events([recorded(-2)]),
+                .then_events([recorded(-2)])
+                .then_state_eq(&Ledger {
+                    entries: 2,
+                    total_cents: 3,
+                }),
             Self::scenario("A zero amount is rejected")
                 .when(record(0))
                 .then_error("ledger.zero_amount"),

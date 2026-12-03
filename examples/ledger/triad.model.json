@@ -1,0 +1,178 @@
+{
+  "catalog_version": 1,
+  "generator": "triad-rs 0.0.1",
+  "language": "rust",
+  "app": "ledger",
+  "model_hash": "fnv1a64:d8c5f7ef777ed581",
+  "aggregates": [
+    {
+      "name": "Ledger",
+      "doc": "A tiny running ledger, persisted as a state row.",
+      "persistence": "state_stored",
+      "registered_at": "",
+      "rust_types": {
+        "state": "",
+        "command": "",
+        "event": "",
+        "error": ""
+      },
+      "commands": [
+        {
+          "name": "Record",
+          "doc": "Record one entry.",
+          "emits": [
+            "Recorded"
+          ],
+          "errors": [
+            "ledger.zero_amount",
+            "ledger.full"
+          ],
+          "scenarios": [
+            "Recording an entry updates the total",
+            "A zero amount is rejected",
+            "A full ledger rejects further entries"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "name": "Recorded",
+          "doc": "An entry was recorded.",
+          "version": 1
+        }
+      ],
+      "errors": [
+        {
+          "code": "ledger.zero_amount",
+          "http": 422,
+          "hint": "Send a non-zero amount."
+        },
+        {
+          "code": "ledger.full",
+          "http": 409,
+          "hint": "Start a new ledger."
+        }
+      ],
+      "invariants": [
+        {
+          "id": "entries_within_max",
+          "doc": "A ledger never holds more than the maximum number of entries."
+        }
+      ],
+      "scenarios": [
+        {
+          "name": "Recording an entry updates the total",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Recorded": {
+                "amount_cents": 5,
+                "memo": "m"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Record",
+              "when": {
+                "Record": {
+                  "amount_cents": -2,
+                  "memo": "m"
+                }
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "Recorded": {
+                        "amount_cents": -2,
+                        "memo": "m"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "state_eq": {
+                    "entries": 2,
+                    "total_cents": 3
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "A zero amount is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Record",
+              "when": {
+                "Record": {
+                  "amount_cents": 0,
+                  "memo": "m"
+                }
+              },
+              "then": [
+                {
+                  "error": "ledger.zero_amount"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "A full ledger rejects further entries",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Recorded": {
+                "amount_cents": 1,
+                "memo": "m"
+              }
+            },
+            {
+              "Recorded": {
+                "amount_cents": 1,
+                "memo": "m"
+              }
+            },
+            {
+              "Recorded": {
+                "amount_cents": 1,
+                "memo": "m"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Record",
+              "when": {
+                "Record": {
+                  "amount_cents": 1,
+                  "memo": "m"
+                }
+              },
+              "then": [
+                {
+                  "error": "ledger.full"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "resources": [],
+  "coverage": {
+    "commands_with_scenarios": "1/1",
+    "uncovered_commands": [],
+    "errors_without_scenario": [],
+    "undeclared_variants": []
+  }
+}

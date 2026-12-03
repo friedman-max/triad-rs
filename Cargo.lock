@@ -18,6 +18,7 @@ name = "bank-triad"
 version = "0.0.1"
 dependencies = [
  "bank",
+ "serde_json",
  "triad-cli",
 ]
 
@@ -49,6 +50,7 @@ name = "ledger-triad"
 version = "0.0.1"
 dependencies = [
  "ledger",
+ "serde_json",
  "triad-cli",
 ]
 
@@ -211,6 +213,7 @@ name = "triad-cli"
 version = "0.0.1"
 dependencies = [
  "bank",
+ "schemars",
  "serde",
  "serde_json",
  "triad-core",

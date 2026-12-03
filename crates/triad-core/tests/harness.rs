@@ -30,7 +30,7 @@ enum Cmd {
 enum Evt {
     Done,
     Hidden,
-    LossyEvt {
+    Smudged {
         #[serde(skip)]
         x: u32,
     },
@@ -89,7 +89,7 @@ impl Aggregate for Probe {
                 }
             }
             Cmd::Boom => panic!("boom in decide"),
-            Cmd::Lossy => Ok(vec![Evt::LossyEvt { x: 5 }]),
+            Cmd::Lossy => Ok(vec![Evt::Smudged { x: 5 }]),
             Cmd::Grow => Ok(vec![Evt::Grew; 11]),
             Cmd::Noop => Ok(vec![]),
         }
@@ -109,12 +109,12 @@ impl Aggregate for Probe {
             .command(CommandDecl::new("Wander").emits(["Done"]))
             .command(CommandDecl::new("Flip").emits(["Done"]))
             .command(CommandDecl::new("Boom"))
-            .command(CommandDecl::new("Lossy").emits(["LossyEvt"]))
+            .command(CommandDecl::new("Lossy").emits(["Smudged"]))
             .command(CommandDecl::new("Grow").emits(["Grew"]))
             .command(CommandDecl::new("Noop"))
             .event(EventDecl::new("Done"))
             .event(EventDecl::new("Hidden"))
-            .event(EventDecl::new("LossyEvt"))
+            .event(EventDecl::new("Smudged"))
             .event(EventDecl::new("Grew"))
             .error(ErrorDecl::new("probe.declared"));
         DECL.with(|hook| (hook.borrow())(base))
@@ -177,7 +177,7 @@ fn cover_rest() -> Vec<Scenario<Probe>> {
         Probe::scenario("boom").when(Cmd::Boom).then_no_events(),
         Probe::scenario("lossy")
             .when(Cmd::Lossy)
-            .then_events([Evt::LossyEvt { x: 5 }]),
+            .then_events([Evt::Smudged { x: 5 }]),
         Probe::scenario("grow").when(Cmd::Grow).then_no_events(),
         Probe::scenario("noop").when(Cmd::Noop).then_no_events(),
     ]
@@ -258,7 +258,7 @@ fn an_event_that_does_not_round_trip_is_reported() {
         vec![
             Probe::scenario("x")
                 .when(Cmd::Lossy)
-                .then_events([Evt::LossyEvt { x: 5 }]),
+                .then_events([Evt::Smudged { x: 5 }]),
         ]
     });
     assert!(failures(&report).contains("does not round-trip"));
@@ -269,7 +269,7 @@ fn a_given_event_that_does_not_round_trip_is_reported() {
     let report = run(|| {
         vec![
             Probe::scenario("x")
-                .given([Evt::LossyEvt { x: 5 }])
+                .given([Evt::Smudged { x: 5 }])
                 .when(Cmd::Noop)
                 .then_no_events(),
         ]
