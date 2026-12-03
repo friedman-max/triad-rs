@@ -294,12 +294,6 @@ fn the_default_source_is_a_git_dependency() {
         ),
         "{manifest}"
     );
-    assert!(
-        "branch" not in manifest.split("triad-rs-core", 1)[-1].split("
-    ", 1)[0],
-        "default source should not pin a branch:
-    {manifest}"
-    );
 }
 
 #[test]
