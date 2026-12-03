@@ -1,0 +1,107 @@
+# Infrastructure: local, Ministack, Docker, AWS
+
+This page explains how a triad-rs service runs in each environment. One binary, [`bank-server`](../examples/bank-server), and one set of environment variable names cover all of them.
+
+| Environment | Database | Events / files | How | Status |
+|---|---|---|---|---|
+| Laptop, nothing installed | in-memory | off | `cargo run -p bank-server` | works today, verified |
+| Laptop + Postgres | PostgreSQL | off | `DATABASE_URL=… cargo run -p bank-server` | works today, verified with PG 17 |
+| Laptop + Ministack | memory or PG | SQS + S3 (emulated) | [examples/local-ministack](../examples/local-ministack/README.md) | works today, verified (Ministack 1.5.46 via pip) |
+| Docker Compose | Postgres container | Ministack container | [examples/docker](../examples/docker/README.md) | **written, not yet run**: hadolint and `compose config` only (no Docker on the build machine) |
+| AWS | RDS PostgreSQL | SQS + S3 | [examples/aws-deploy](../examples/aws-deploy/README.md) (Terraform) | **written, not yet run**: validated; never applied (no AWS account used) |
+| `triad dev` (local stack from code) | — | — | — | **planned (M1c/M2b)** |
+| IaC generated from the model | — | — | — | **planned (M3)**; today's Terraform is hand-written |
+
+## The environment contract
+
+| Variable | Meaning | Local | AWS |
+|---|---|---|---|
+| `PORT` | Listen port | 8080 | 8080 (ALB target) |
+| `DATABASE_URL` | Postgres URL. Unset means in-memory | `postgres://triad:…@localhost:5432/triad` | `postgres://triad@<rds>:5432/triad?sslmode=verify-full&sslrootcert=/etc/ssl/certs/rds-global-bundle.pem` |
+| `DATABASE_PASSWORD` | Password kept out of the URL | unset | ECS secret from RDS-managed Secrets Manager |
+| `TRIAD_EVENTS_QUEUE_URL` | Outbox relay target. Unset means the relay is off | Ministack queue URL | SQS queue URL |
+| `TRIAD_EXPORT_BUCKET` | Export bucket. Unset means 501 | `triad-exports` | generated bucket |
+| `TRIAD_S3_FORCE_PATH_STYLE` | Path-style S3 (emulators) | `true` | unset |
+| `AWS_ENDPOINT_URL` | AWS SDK endpoint override | `http://localhost:4566` | unset |
+| `AWS_REGION`, credentials | SDK chain | dummy `test`/`test` | task role (no keys) |
+| `RUST_LOG` | Log filter. Logs are JSON on stdout | `info` | `info` → CloudWatch |
+
+## PostgreSQL
+
+`triad-store-postgres` (sqlx 0.8, rustls, no OpenSSL) runs its embedded migrations on `migrate()`; `bank-server` calls it at startup. It creates three tables:
+
+| Table | Used for | Key |
+|---|---|---|
+| `triad_events` | Event-sourced aggregates | `(aggregate, stream_id, version)`, the concurrency guard |
+| `triad_states` | State-stored aggregates | `(aggregate, stream_id)` plus a `version` column |
+| `triad_outbox` | Every event, written in the same transaction | `id` (bigserial), `published_at` |
+
+How writes behave:
+
+- **Concurrency.** The writer that loaded an old version gets `StoreError::Conflict`, which becomes HTTP `409 triad.conflict`. The runtime does not retry.
+- **Migrations.** They are idempotent and run at every start. sqlx serializes concurrent runs with an advisory lock.
+- **TLS to RDS.** Use `sslmode=verify-full` and the RDS CA bundle. The Docker image ships it at `/etc/ssl/certs/rds-global-bundle.pem`. The Terraform parameter group sets `rds.force_ssl = 1`, so plain connections are refused.
+
+The TLS path to a real RDS instance is **not verified**: no AWS was used, and no TLS database connection was tested.
+
+## Outbox → SQS, export → S3
+
+```text
+POST /accounts/a/commands ──▶ one DB transaction: events (or state row) + outbox rows
+                                       │
+                        relay (every 1s, in bank-server) ──▶ SQS SendMessage ──▶ mark published
+```
+
+- **At-least-once.** A crash after the send but before the mark re-sends the message. `outbox_id` is stable across re-sends of the *same row*, but it is only unique within one database (Postgres `BIGSERIAL`) or one process (`MemoryStore` restarts ids at 1). After an in-memory restart, a rebuilt database, or two environments sharing a queue, the same id can name a different event. For event-sourced aggregates, `(aggregate, stream_id, version)` is unique per event and is the safer key across restarts; for state-stored aggregates all events of one save share the row's new version, so `version` alone is not a dedupe key. A globally unique event id is **planned** (M1b).
+- **Several replicas.** The Postgres store claims rows for a 30-second lease (`FOR UPDATE SKIP LOCKED`), so two relays do not normally send the same row at the same time. If a batch (up to 100 sends) outlasts the lease — for example under SQS throttling — another replica may re-claim unmarked rows. SQS standard queues do not preserve order; consumers should order event-sourced messages by `version`.
+- **Messages are sent one by one**, each marked right after its send.
+- **SNS fan-out is not built.** Put an SNS topic in front yourself if you need fan-out. A broker abstraction is **planned** (M2b).
+- **Export.** `POST /accounts/{id}/export` writes the event stream to `s3://$TRIAD_EXPORT_BUCKET/exports/Account/{id}.json`. The IAM task role only allows `s3:PutObject` under `exports/`.
+
+## Ministack (local AWS)
+
+[Ministack](https://github.com/ministackorg/ministack) emulates S3, SQS and many more services on port 4566. Two ways to run it:
+
+- with Docker: `docker run -p 4566:4566 ministackorg/ministack:1.5.46`;
+- without Docker: `pip install ministack && ministack`.
+
+Watch out for the **AWS CLI v1**: it ignores `AWS_ENDPOINT_URL` for SQS and would call real AWS. Our scripts always pass `--endpoint-url`, through the `awsl` helper in `env.sh`. The Rust SDK honours `AWS_ENDPOINT_URL`; the smoke test proves it, because the messages arrived in Ministack.
+
+## Containers
+
+The [Dockerfile](../examples/docker/Dockerfile) builds in two stages:
+
+1. `rust:1.100-alpine3.22` builds a static musl binary.
+2. `gcr.io/distroless/static-debian12:nonroot` runs it: no shell, uid 65532.
+
+The image's `HEALTHCHECK` is `bank-server healthcheck`, which calls `GET /healthz` and needs no curl. Compose adds `read_only`, `cap_drop: [ALL]` and `no-new-privileges`, and binds ports to 127.0.0.1 only.
+
+What was checked:
+
+- `docker compose config` and hadolint pass;
+- the static musl build, done with `cargo zigbuild` outside Docker, works.
+
+**The image itself has not been built**, because no Docker daemon was available.
+
+## AWS (Terraform)
+
+| Concern | What the stack does |
+|---|---|
+| Network | VPC with 2 AZs: public subnets (ALB, NAT) and private subnets (tasks, RDS). The default SG is emptied. Flow logs record rejects |
+| Database | RDS PostgreSQL 17: private, encrypted, TLS forced, 7-day backups, deletion protection. The password is **managed by RDS in Secrets Manager**, so it is never in Terraform state |
+| Secrets | ECS injects `DATABASE_PASSWORD` from that secret. It never appears in the task definition or the image |
+| Compute | ECS Fargate in private subnets, no public IP, read-only root FS, non-root, health check, circuit-breaker rollback |
+| Ingress | Public ALB that only accepts `alb_ingress_cidrs`, which is **required, with no default**. HTTPS when `certificate_arn` is set |
+| IAM | Execution role: this repo, this log group, this secret. Task role: `sqs:SendMessage` on this queue and `s3:PutObject` on `exports/*`. The only `*` is `ecr:GetAuthorizationToken`, which AWS cannot scope |
+| Storage | S3 bucket: public access blocked, SSE, versioning, TLS-only policy. SQS queue with SSE and a DLQ |
+| Logs | CloudWatch, 30 days. Container Insights is on |
+
+The cost estimate, the teardown order and the accepted scanner findings are in [examples/aws-deploy/README.md](../examples/aws-deploy/README.md).
+
+## Security checklist before exposing anything
+
+1. **Add authentication.** Nothing in triad-rs authenticates callers, and `x-actor` is just a header. Use, for example, an ALB with OIDC/Cognito, or middleware in your server.
+2. Keep `alb_ingress_cidrs` narrow until step 1 is done, and set `certificate_arn`.
+3. Never put real secrets in `.env` files or in Compose. `.env` is git-ignored, and `.env.example` holds local-only values.
+4. Restart tasks after an RDS password rotation (`aws ecs update-service --force-new-deployment`). Rotation-aware connection handling is **planned**.
+5. Review the plan of the first `terraform apply`. The stack has never been applied.

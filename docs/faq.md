@@ -1,0 +1,95 @@
+# FAQ and troubleshooting
+
+## General
+
+**Is this production-ready?**
+No. It is a pre-release prototype with no published crates and no stable API. Authentication and idempotency are missing, and the Docker and AWS examples have never run for real. See [status.md](status.md).
+
+**How does this relate to TriadJS?**
+It is a sibling, not a port. Both aim for "one model, many outputs" and a shared catalog idea. triad-rs is built around a pure `decide`/`evolve` core; TriadJS is built around HTTP endpoint definitions. See [DESIGN.md §6](DESIGN.md).
+
+**Event-sourced or state-stored?**
+Choose per aggregate in `app()`.
+
+- **Event-sourced** when the history is the point: audit trails, money.
+- **State-stored** when only the current value matters.
+
+Events go to the outbox either way, and the domain code does not change.
+
+**Where is `#[derive(Model)]`?**
+It is planned (M1a). Today you write `declaration()` by hand, and the gate makes sure it matches your enums.
+
+## Gate and tests
+
+**`command_without_scenario` / `aggregate_without_scenarios`**
+Add a scenario. Paste the printed stub, fill it in, and rename it from `TODO…`.
+
+**`error_never_exercised` / `event_never_emitted` only fail in strict mode. Why?**
+They are warnings: something is declared but no scenario proves it happens. The CLI's `check` is lenient by default; `check --strict` and `assert_passes` (tests) are strict. Add a scenario per declared error and event.
+
+**`command_error_never_exercised`, even though another command's scenario returns that error**
+Coverage is per command. If `Withdraw` declares `account.not_open`, one of **Withdraw's** scenarios must return it.
+
+**`unsupported_representation`**
+Your command or event enum uses `#[serde(tag = …)]`, `untagged` or similar. Remove it; only the default external tagging is supported.
+
+**The scenario `source` points at a helper function**
+Add `#[track_caller]` to the helper.
+
+**The snapshot test fails after I changed docs or a declaration**
+That is intended: the public model changed. Run `TRIAD_UPDATE=1 cargo test -p <app> --test snapshot` and commit the new `triad.model.json` with your change.
+
+**`scripts/check.sh` fails with "must not depend on async runtimes…"**
+A domain crate gained tokio, axum or sqlx, possibly through another crate. Move that code into a separate crate and mark it `[package.metadata.triad] role = "adapter"`.
+
+**Postgres tests print `skipped:`**
+Set `TRIAD_TEST_DATABASE_URL` (see [testing.md](testing.md#5-postgres-integration-tests-opt-in)). Without it they pass trivially on purpose.
+
+## Running services
+
+**`bank-server` says `store: in-memory`**
+`DATABASE_URL` is not set. Data is lost on restart.
+
+**`409 triad.conflict`**
+Someone wrote the same id between your load and your save. Reload (`GET`) and resend. The runtime never retries on its own.
+
+**`400 triad.invalid_command`**
+The body must be exactly one command in external tagging: `{"Deposit":{"amount_cents":500}}`, or `"Complete"` for a unit command. The `hint` lists the valid commands, and `GET /model` has their schemas.
+
+**`500 triad.undeclared_behaviour` or `triad.invariant_violated`**
+This is a bug in the domain: `decide` returned something its declaration does not allow, or it would break an invariant. Nothing was saved. Write a scenario that reproduces it.
+
+**`501 triad.not_configured` on export**
+Set `TRIAD_EXPORT_BUCKET`.
+
+**No messages in SQS**
+Check each of these:
+
+- `TRIAD_EVENTS_QUEUE_URL` is set (the log says `outbox relay: on`);
+- the queue exists (`examples/local-ministack/setup.sh`);
+- `AWS_ENDPOINT_URL` points at Ministack locally.
+
+**The AWS CLI says `InvalidClientTokenId` against Ministack**
+AWS CLI v1 ignored `AWS_ENDPOINT_URL` and called real AWS. Use the `awsl` helper from `examples/local-ministack/env.sh`, or pass `--endpoint-url`.
+
+**`bank-server` doesn't build on Rust 1.85**
+The AWS SDK needs Rust 1.88+. The core crates still build on 1.85.
+
+## Docker and AWS
+
+**Has the Docker setup been tested?**
+Only statically:
+
+- `docker compose config` and hadolint pass;
+- the static musl binary was built and run outside Docker.
+
+No container has been built or started yet. Please report the first run.
+
+**Has the Terraform been applied?**
+No. It passes `terraform validate` and a `trivy config` scan whose remaining findings are accepted and documented. Read the plan carefully on the first apply.
+
+**`terraform destroy` fails on the database**
+Deletion protection is on by default. Apply with `-var db_deletion_protection=false` first. See [the teardown steps](../examples/aws-deploy/README.md#teardown).
+
+**Tasks fail to connect to RDS after about a week**
+RDS rotated the managed password. Force a new deployment. Rotation handling in the app is planned.

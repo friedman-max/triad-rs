@@ -108,3 +108,92 @@ The reviewer confirmed most of the round-2 fixes, and found that R2#1 still left
 | L9 | LOW | Snapshot test gave no diff | **Fixed.** `assert_eq!` on the JSON. |
 
 The promised R2#26 reword of AC3/AC4 ("an aggregate like `Account`") is still not done (low, cosmetic).
+
+## Docs / examples review — Round 1 (branch `docs-examples`)
+
+Reviewer: Claude Code (Opus), read-only, against the `docs-examples` branch. Full text:
+`/workspace/triad-rust-design/review-docs-round1.md`. "Fixed" means a commit on
+`docs-examples`. The reviewer could not run `cargo`/`docker`/`terraform`; every finding
+came from reading the files. Item numbers are the reviewer's (`F1`–`F19`).
+
+### Incident (logged as requested by F8)
+
+During Ministack verification, AWS CLI v1 ignored `AWS_ENDPOINT_URL` for SQS. Two
+`create-queue` calls with the dummy key `test` were sent to `queue.amazonaws.com` and
+rejected. **No real credentials were on the box**, and AWS rejected the requests. The
+`awsl()` wrapper (explicit `--endpoint-url`) was added, and F8 later forces dummy keys,
+unsets `AWS_PROFILE` / `AWS_DEFAULT_PROFILE` / `AWS_SESSION_TOKEN` / `AWS_SECURITY_TOKEN`,
+and refuses a non-local `AWS_ENDPOINT_URL` unless `TRIAD_ALLOW_NONLOCAL_ENDPOINT=1`.
+
+| # | Sev | Issue | Outcome |
+|---|-----|-------|---------|
+| F1 | HIGH | Every outbox row from one command shared the post-change version; SQS body omitted the outbox id; docs told consumers to dedupe on `(aggregate, stream_id, version)`, so a multi-event command would drop events after the first | **Fixed.** Event-sourced writes stamp each row with its own stream version; state-stored writes still share the row version (documented). The SQS body includes `outbox_id`. Consumers are told to dedupe on `outbox_id`. Tests: memory (`outbox.rs`) and Postgres (`multi_event_appends_get_one_outbox_version_per_event`). |
+| F2 | MED | `status.md` / README listed Docker and AWS under "Works today" even though they had never been run | **Fixed.** Third label **Written, not yet run**. Docker and AWS moved there in `status.md`, the README tables, `docs/README.md` and `docs/infra.md`. |
+| F3 | MED | `PostgresStore` was listed as covered by CI, but CI had no Postgres and skipped the tests | **Fixed.** The `check` job now has a `postgres:17` service and sets `TRIAD_TEST_DATABASE_URL`. Status and README say **verified manually** until that job has run on GitHub (the workflow is `workflow_dispatch` / `pull_request` only; it has not been triggered). |
+| F4 | MED | `COPY . .` brought `rust-toolchain.toml` (`channel = "stable"`) into the pinned `rust:1.100-alpine3.22` image | **Fixed.** `rust-toolchain.toml` is in `.dockerignore`. The `1.100-alpine3.22` tag exists on Docker Hub (checked 2026-12-03). The image itself has still not been built. |
+| F5 | MED | Domain-error fields were only in `detail` text, so the hint's `available_cents` was not a field | **Fixed.** `Problem` has an `error` extension member (serialized domain error) and a `Problem::new` constructor. Quickstart and tutorial bodies were re-run and updated. |
+| F6 | MED | The app connects as the RDS master user | **Documented** under AWS known limitations. A least-privilege app role is not built (deferred). |
+| F7 | MED | `/readyz` pings a pooled connection, so it misses a rotated RDS password | **Documented** (runbook: force a new ECS deployment after rotation). App-side refresh is not built (deferred). |
+| F8 | MED | `env.sh` kept real credentials / profiles already in the shell | **Fixed.** Forces `test`/`test`, unsets profile and session-token vars, refuses non-local endpoints unless `TRIAD_ALLOW_NONLOCAL_ENDPOINT=1`. See the incident above. |
+| F9 | MED | `pending_outbox` took no lock, so several replicas would publish the same rows | **Fixed.** Migration `20261203000002` adds `claimed_until`. Postgres claims with `FOR UPDATE SKIP LOCKED` for a 30-second lease. Concurrent-claim test added. `MemoryStore` is single-process and does not lease. |
+| F10 | LOW | 500/503 `detail` leaked sqlx / S3 error text to clients | **Fixed.** Store, Corrupt, Unregistered and export/S3 failures get a generic detail; the full error is logged with `tracing`. |
+| F11 | LOW | `export` hard-coded event-sourced `load_events` and would 404 if Account became state-stored | **Fixed.** Export checks the catalog persistence and returns `501 triad.not_configured` otherwise. |
+| F12 | LOW | A state-stored command with no events still saved a row and bumped the version | **Fixed.** `save_state` is skipped when there are no events, matching the event-sourced path. Test `no_events_writes_nothing_for_either_persistence`. |
+| F13 | LOW | RDS CA bundle `ADD` had no checksum; `.dockerignore` let Terraform state into the build context | **Fixed.** `ADD --checksum=sha256:90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b` (hash taken 2026-12-03). Terraform state, `.terraform/` and `*.tfvars` (except `*.tfvars.example`) are ignored. |
+| F14 | LOW | Only `docs/cli.md` console blocks were re-run; exit codes were ignored | **Fixed.** `scripts/check_docs.py` also checks `docs/quickstart.md` and `docs/tutorial.md`, and records a non-zero status as a final `[exit N]` line. Deterministic `describe`/`check` blocks in the quickstart and tutorial were converted to `console` blocks. |
+| F15 | LOW | Tutorial step 9 omitted the full manifest and `use` lines | **Fixed.** Step 9 now shows the committed `Cargo.toml` and `main.rs` in full. |
+| F16 | LOW | Push hard-coded `:v1` vs `var.image_tag`; teardown left object versions and failed on an empty ECR repo | **Fixed.** Push uses `$TAG` that must equal `image_tag`. New `allow_destroy_with_data` sets S3 `force_destroy` and ECR `force_delete`. Teardown deletes object versions and skips `batch-delete-image` when the repo is empty. |
+| F17 | LOW | A failing `compose config` could leave `.env.check` behind | **Fixed.** `trap 'rm -f .env.check' EXIT` inside the subshell. |
+| F18 | LOW | `user_invocable: true` is not a Claude Code frontmatter key | **Fixed.** The line was dropped (default is invocable). |
+| F19 | MED | Missing CI smoke, no tflocal plan, no tasks-server Docker, no LICENSE, skills.md private-repo note | **Partly fixed.** A `smoke` CI job runs `smoke.sh` against Ministack + Postgres services (dummy credentials only). The private-repo note was already in `docs/skills.md` (**rejected** as missing). **Deferred:** `tflocal` / `terraform plan` against Ministack; a Docker path for `tasks-server`; LICENSE files (copyright holder not decided). The new CI jobs have not been run on GitHub. |
+
+
+## Docs / examples review — Round 2 (branch `docs-examples`)
+
+Reviewer: Claude Code (Opus), read-only, against head `d34fb3b`. Full text:
+`/workspace/triad-rust-design/review-docs-round2.md`. The reviewer confirmed 15 of 19
+round-1 fixes in the files, and found leftover accuracy/test issues around the new
+dedupe key and the outbox lease.
+
+| # | Sev | Issue | Outcome |
+|---|-----|-------|---------|
+| N1 | MED | `outbox_id` is only unique per database or per `MemoryStore` process; docs treated it as a global dedupe key (same data-loss class as F1, different key) | **Documented.** Scope is spelled out in `infra.md`, `concepts.md`, `bank-server/README.md` and the infra skill. For event-sourced aggregates, `(aggregate, stream_id, version)` is recommended across restarts. A globally unique event id remains **deferred** to M1b (the planned envelope). |
+| N2 | MED | The documented SQS message body omitted `outbox_id` | **Fixed.** Example body includes `"outbox_id":2`. |
+| N3 | MED | "Works today" was defined as "covered by `scripts/check.sh`", which contradicted "verified manually" rows; four pages still described two labels | **Fixed.** The definition now allows manual verification, stated per row. `status.md`, `docs/README.md`, `concepts.md` and `testing.md` describe three labels. |
+| N4 | MED | After the lease change, the "can be marked" test could no longer fail (a claimed unmarked row is also hidden), and lease expiry was untested | **Fixed.** The test now checks `published_at` via `outbox_is_published`, then expires claims and re-queries. New test `an_unmarked_row_is_claimable_again_after_the_lease_expires`. Both ran against PostgreSQL 17 (8 tests passed). |
+| N5 | LOW | "Two relays never send the same row at the same time" overclaimed; no note on SQS ordering | **Fixed** in `infra.md` and the skill: a batch can outlast the 30 s lease; consumers should order event-sourced messages by `version`. Releasing a claim on error is deferred. |
+| N6 | LOW | Teardown used invalid JMESPath `(Versions+DeleteMarkers)` | **Fixed.** The manual version-delete was removed; teardown relies on `allow_destroy_with_data` (`force_destroy` / `force_delete`), which was already required. |
+| N7 | LOW | `testing.md` still said "all five tests passed" | **Fixed.** List and count updated to eight, after a real run on 2026-12-03. |
+| N8 | LOW | Ministack README smoke output missed the new `e.g. <body>` line | **Fixed.** Pasted from the last successful smoke run (includes `outbox_id`). |
+| N9 | LOW | Outbox tests claim table-wide and could stall a running app's relay, or miss rows on a reused DB with >10,000 unpublished | **Partly fixed.** `testing.md` now requires a dedicated test database. Tests mark their own rows published afterwards. A throwaway schema per run is deferred. |
+| N10 | LOW | `UndeclaredBehaviour` and `InvariantViolated` 500s were not logged | **Fixed.** `exec_problem` logs them; the detail (useful invariant/event names) is unchanged. |
+| N11 | LOW | `AWS_ENDPOINT_URL_SQS` / `_S3` and `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS` could still bypass `env.sh` | **Fixed.** Those variables are unset alongside the profile/token vars. Credentials remain forced to `test`. |
+
+Round-1 follow-ups the reviewer marked incomplete (F2 leftovers, F3 `testing.md` count, F9/F16 side effects) are covered by N2–N7 above. No new finding described unbuilt features as working or put real AWS at risk.
+
+
+## Install-first / `cargo-triad` / discovery / migration review — Round 1 (branch `docs-examples`)
+
+Reviewer: Claude Code (Opus), read-only, against head `a366309`. Full text:
+`/workspace/triad-rust-design/review-install-round1.md`. The reviewer confirmed that the release
+workflow only dry-runs, the trusted-publishing description is right, packaging includes every
+template, MSRV 1.85 holds, the `Store` / `aggregate_routes` / `EventDecl::version` claims match the
+code, and the cited DDD sources are accurate. No finding described unbuilt tooling as working.
+
+| # | Sev | Issue | Outcome |
+|---|-----|-------|---------|
+| I1 | HIGH | `cargo triad new --version V` wrote `triad-core = "V"`; those names on crates.io belong to an unrelated project (dependency confusion). Docs said `--version` "cannot work" and `cargo add triad-core` "does not work yet" (both succeed, with the wrong crate) | **Fixed.** `--version` is a hard error with the reason. `status.md`, `quickstart.md`, `publishing.md`, `cli.md` and the `triad-cli` skill say never to `cargo add triad-core`. `publishing.md` blocker 1 lists the places `cargo-triad` hard-codes the names. A test covers it |
+| I2 | HIGH | Migration skill let an agent scaffold and write notes inside the legacy repo, breaking "never modify the legacy system" | **Fixed.** New step 0: a directory outside the legacy tree and outside any Cargo workspace; `cargo triad new` runs there first; INVENTORY/PLAN live in the new project; refuse to scaffold inside the legacy checkout. Same in `migrate.md` and `migration.md` step 4 |
+| I3 | HIGH | "Shadow every request" would send writes to the live new service: duplicate outbox side effects, a dual write | **Fixed.** Shadow reads and safe requests only; replay writes against an isolated copy with the relay off; "the new service publishes nothing before cut-over" added to the checklist, the skill and the command |
+| I4 | MED | `cargo triad new` under a Cargo workspace succeeded but the project could not build, with a cut-off error | **Fixed.** `new` refuses inside a workspace (test added). `cargo metadata` failures now show Cargo's full message |
+| I5 | MED | Name checks missed `triad_core`, `triad_cli`, `serde_json` and Rust keywords | **Fixed.** Reserved names are compared in identifier form, with a keyword list; unit and e2e tests |
+| I6 | MED | Every failed `cargo build` (fetch or auth failure, missing bin) was exit 101, "did not compile" | **Fixed.** 101 only when rustc reported an error (diagnostics are now rendered from `--message-format=json`); other failures exit 2 with a setup message. Test added (unreachable git source) |
+| I7 | MED | Skills' install command lacked `--branch docs-examples` while `main` has no `cargo-triad`; skills told agents to run `gh auth setup-git`, which edits the global `~/.gitconfig` | **Fixed.** Skills, commands and `AGENTS.md` say to add the branch until the merge, to ask before `gh auth setup-git`, or to use `CARGO_NET_GIT_FETCH_WITH_CLI=true` for one command |
+| I8 | MED | The opening-event backfill ("a scenario like any other event") does not satisfy the strict gate (a `given` does not count) and an `Import` command is reachable over unauthenticated HTTP | **Fixed in the docs.** `migration.md` and the skill explain the gate rule, the exposure, the `ctx.actor` guard behind an authenticating proxy, and the `Store::append_events` alternative. No code change |
+| I9 | MED | "Cannot rot" overclaimed: the e2e replays compared only substrings, and the `text` blocks are not checked by `check_docs.py` | **Fixed.** The replay tests now assert that `docs/quickstart.md` and `docs/discovery.md` contain the real output (full text for the quickstart and stage-1/final blocks; every non-`...` line for the discovery stub block) |
+| I10 | MED | The discovery skill wrote `docs/domain/` before scaffolding, outside the project | **Fixed.** Scaffold first (step 1), notes under `<name>/docs/domain/`; `discover.md` and `discovery.md` updated |
+| I11 | LOW | `cli.md` exit-code table lacked 101 and the setup-error cases | **Fixed** |
+| I12 | LOW | Source options silently overridden (`TRIAD_RS_PATH`, `--version` with pins, several pins); unescaped TOML | **Fixed.** Explicit flags beat the env var; conflicts are errors; values are TOML-escaped; control characters rejected |
+| I13 | LOW | Tutorial claimed Steps 2 to 8 work standalone; only the finished `lib.rs` plus `check --strict` was checked | **Fixed.** Now Steps 2 to 7, with Step 8 labelled as written for the clone |
+| I14 | LOW | Generated projects in e2e tests had no lockfile, so a new upstream release could break CI; temp dirs left behind | **Fixed.** The workspace `Cargo.lock` is copied in; temp dirs are removed |
+| I15 | LOW | `check_docs.py` assumed `./target` or `$CARGO_TARGET_DIR` for the binary | **Fixed.** It reads the executable path from Cargo's JSON output |

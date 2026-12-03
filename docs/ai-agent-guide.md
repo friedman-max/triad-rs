@@ -1,0 +1,140 @@
+# AI agent guide
+
+This page is written for **coding agents** (Claude Code, Codex, Cursor and others) and for the people who supervise them. It is self-contained: an agent can work from this page plus the repository. Short versions live in [`AGENTS.md`](../AGENTS.md) and [`CLAUDE.md`](../CLAUDE.md). For Claude Code, the plugin skills in [`plugin/`](../plugin) load the relevant parts on demand (see [skills.md](skills.md)).
+
+Everything here **works today** unless it is marked planned. If a command on this page fails, report it instead of improvising around it.
+
+**Setup.** Do not clone triad-rs to use it. Install the tool once with `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` (private repo: `gh auth setup-git` or `CARGO_NET_GIT_FETCH_WITH_CLI=true` first), then `cargo triad new my-app`. `cargo triad doctor` checks the toolchain and the wiring. The commands below are shown for this repository's `bank` example; in a standalone project drop `-p bank-triad`. See the [quickstart](quickstart.md#1-install). Starting from a vague idea: [discovery.md](discovery.md). Bringing an existing service over: [migration.md](migration.md).
+
+## 1. Orient yourself (read these first, in order)
+
+1. `examples/<app>/src/lib.rs`, the `app()` function. It is the whole registry: which aggregates exist and how each is persisted.
+2. The model, without reading every file:
+
+   ```sh
+   cargo triad -p bank-triad describe --json --no-schemas          # ~14 KB, whole app
+   cargo triad -p bank-triad describe --json --aggregate Account   # one aggregate with JSON Schemas
+   ```
+
+3. Your to-do list: `cargo triad -p bank-triad query uncovered_commands`. If it returns `[]`, every command has a scenario.
+4. The existing style for a command: `cargo triad -p bank-triad query scenarios_for Account.Withdraw`.
+
+Use the CLI rather than grep to answer questions about the model. It is cheaper in tokens and it is authoritative.
+
+| Question | Command |
+|---|---|
+| Which aggregates, commands and events exist? | `query list_aggregates` |
+| What may command X emit or return? | `describe --json --no-schemas --aggregate A`, then look at `commands[].emits` / `errors` |
+| What does an error code mean, and which HTTP status does it map to? | `describe --json --no-schemas --aggregate A`, then look at `errors[]` (`code`, `http`, `hint`, `doc`) |
+| What fields does a command have? | `describe --json --aggregate A`, then look at `schemas.command` |
+| Which scenarios cover X? | `query scenarios_for A.X` |
+| Is everything green? | `check --json --strict` (exit 0), then `scripts/check.sh` |
+
+## 2. The loop
+
+```text
+edit enum / decide / evolve / declaration
+        │
+        ▼
+cargo triad check --json --strict   ◀── repeat until exit 0   (-p <app>-triad in a workspace)
+        │   (violations carry a `stub` to paste, with source lines)
+        ▼
+TRIAD_UPDATE=1 cargo test -p <app> --test snapshot     (only if the model changed on purpose)
+        │
+        ▼
+scripts/check.sh   →  "ALL CHECKS PASSED"               (fmt, clippy -D warnings, tests, denylist)
+```
+
+Do not say you are done until `scripts/check.sh` prints `ALL CHECKS PASSED` **and** exits 0. Check the exit code; do not rely only on grepping the output.
+
+## 3. Rules (the gate enforces most of them)
+
+1. **Domain crates are pure and synchronous.** No tokio, async, sqlx, axum, hyper, tower, reqwest, clap or `triad-cli` in a domain crate. `decide` and `evolve` take no clock, no randomness and no I/O; use `ctx.now_ms`, `ctx.actor`, or values passed in the command. Async code goes in a separate crate marked `[package.metadata.triad] role = "adapter"`.
+2. **Every command needs a scenario.** When you add a variant, add it to `declaration()` and add a scenario. `check` prints the stub.
+3. **Declare** what each command may `emits` and `errors`. Undeclared behaviour fails in scenarios, and at runtime it is refused (`triad.undeclared_behaviour`, nothing saved).
+4. **Use serde's default external tagging** for command and event enums. Never use `#[serde(tag/untagged/flatten/skip/other)]` or `#[schemars(skip)]` on them.
+5. **Error codes** are `area.snake_case`, unique per app, and never `triad.*`. Give each one `.http(status)` and a `.hint(..)` written for the caller.
+6. **Start scenarios with `Self::scenario("…")`.** Mark scenario-building helpers `#[track_caller]`. Rename every `TODO…` stub.
+7. **Every `when` needs an outcome:** `then_events`, `then_no_events` or `then_error`. `.at(ms)` and `.as_actor(..)` go **before** the `when` they affect.
+8. **`evolve` is total.** Use saturating or checked arithmetic and never panic. Put validation in `decide`.
+9. **Never hand-edit `triad.model.json`.** Regenerate it with `TRIAD_UPDATE=1 cargo test -p <app> --test snapshot`, then review the diff.
+10. **Never rename or remove an event variant that may already be stored.** Event versioning and upcasters are **planned** (DESIGN §4.6). Today, add a new variant instead.
+
+## 4. Recipes
+
+### Add a command to an existing aggregate
+
+Example: `Task.Rename { title }`.
+
+1. Add `Rename { title: String }` to `TaskCommand`, and an event `Renamed { title: String }` to `TaskEvent`.
+2. Run `check --json`. You get `command_not_declared` and `event_not_declared`, each with a stub such as `.command(CommandDecl::new("Rename"))`.
+3. Declare the command with `.doc`, `.emits(["Renamed"])` and `.errors([...])`. Declare the event with `.event(EventDecl::new("Renamed").doc(..))`.
+4. Handle `Rename` in `decide`. Reuse `task.invalid_title` and `task.not_created`, or add new codes; a new code also needs a variant in `TaskError`, a `code()` arm and an `ErrorDecl`. Handle `Renamed` in `evolve`.
+5. Run `check --json --strict`. You get `command_without_scenario` with a stub. Write scenarios for the happy path and for **each** declared error, because strict mode demands it.
+6. Regenerate the snapshot, then run `scripts/check.sh`.
+
+### Add a new aggregate
+
+Follow [tutorial.md](tutorial.md) steps 1–8. In short:
+
+- write the enums and the error type;
+- implement `Aggregate` and `Spec`;
+- register it in `app()` with `.aggregate::<X>(Persistence::…)`;
+- add `tests/spec.rs` (`assert_passes`) and the snapshot test.
+
+### Expose an aggregate over HTTP (adapter crate)
+
+```rust
+let runtime = Arc::new(Runtime::new(&my_domain::app(), store)); // MemoryStore or PostgresStore
+let router = aggregate_routes::<MyAgg, S>("/things").merge(model_routes()).with_state(runtime);
+```
+
+This gives:
+
+- `POST /things/{id}/commands`, whose body is one externally tagged command;
+- `GET /things/{id}`;
+- `GET /model`.
+
+Errors are problem+json with your declared status, hint and the serialized error (`error`). See [`examples/tasks-server`](../examples/tasks-server/src/main.rs) and [`examples/bank-server`](../examples/bank-server/src/lib.rs).
+
+### Switch persistence
+
+Change `Persistence::EventSourced` to `Persistence::StateStored` (or the reverse) in `app()`. No domain code changes. Existing stored data does **not** migrate between modes.
+
+## 5. Reading failures
+
+- `check --json` returns `violations[]`, each with `kind` (a closed set; see [cli.md](cli.md#check-scenarios-and-the-coverage-gate)), `severity`, `aggregate`, `command`, `scenario`, `source` (file:line), `message` and an optional `stub`.
+- A failing `assert_passes` (from `cargo test`) panics with JSON. It includes `failing_scenarios[]` with `given`, `state_before`, each step's command, `ctx`, `declaration`, `expected` vs `actual`, and a `next` command. See [testing.md](testing.md#reading-a-failure).
+
+Fix the cause the message names. Do not weaken the expectation unless the behaviour change is intended, and then say so.
+
+## 6. Running services and infrastructure
+
+| Goal | Command | Needs |
+|---|---|---|
+| In-memory service | `cargo run -p bank-server` | nothing |
+| Postgres | `DATABASE_URL=postgres://… cargo run -p bank-server` | a Postgres |
+| Postgres tests | `TRIAD_TEST_DATABASE_URL=postgres://… cargo test -p triad-store-postgres` | a Postgres |
+| AWS emulation smoke test | `examples/local-ministack/smoke.sh` | Ministack on :4566 and the `aws` CLI |
+| Full local stack | `cd examples/docker && make up` | Docker (unverified so far) |
+| Docs and examples checks | `scripts/check-docs.sh` | Python 3; optional tools are skipped if missing |
+
+**Never run Terraform `apply`/`destroy` or anything against a real AWS account unless a human asked for exactly that.** `terraform validate` needs no credentials and is always safe.
+
+## 7. Things that do not exist yet (do not call them)
+
+None of these exist yet:
+
+- `#[derive(Model)]`;
+- `triad test`, `triad dev`, `triad diff`, and installing from crates.io (not published; install from git);
+- the `affected`, `path` and `explain_error` queries;
+- an MCP server;
+- property tests (`triad-test`) and simulation (`triad-sim`);
+- projections and process managers;
+- OpenAPI and AsyncAPI output;
+- idempotency keys;
+- authentication;
+- SNS fan-out or other brokers;
+- generated IaC.
+
+If a task needs one of them, say that it is planned (see [status.md](status.md)) and propose a manual alternative.
