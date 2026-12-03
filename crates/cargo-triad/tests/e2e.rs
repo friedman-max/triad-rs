@@ -116,7 +116,7 @@ fn a_new_project_builds_passes_the_gate_and_reports_failures() {
     }
     let manifest = std::fs::read_to_string(project.join("Cargo.toml")).unwrap();
     assert!(!manifest.contains("[workspace]"), "must be workspace-free");
-    assert!(manifest.contains("triad-core = { path = "));
+    assert!(manifest.contains(r#"triad-core = { package = "triad-rs-core", path = "#));
 
     // Passes the strict gate, and says so with exit code 0.
     let (code, stdout, stderr) = triad(&project, &["check", "--strict"]);
