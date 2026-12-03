@@ -166,6 +166,8 @@ async fn readyz(State(state): State<AppState>) -> Result<Json<Value>, Problem> {
     if let AnyStore::Postgres(pg) = state.runtime.store() {
         // Pings over a pooled (already authenticated) connection: it does not notice a rotated
         // database password until the pool opens a new connection. See the AWS README.
+        // `PostgresStore::connect` waits at most 2 seconds for a connection, so a down database
+        // fails this probe quickly. Load balancers that kill tasks should use `/healthz`.
         pg.ping().await.map_err(|e| {
             tracing::error!(error = %e, "readiness check failed");
             Problem::new(
