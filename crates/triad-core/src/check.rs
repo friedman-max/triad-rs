@@ -13,9 +13,24 @@ use crate::scenario::ScenarioResult;
 
 /// Options for [`check`].
 #[derive(Clone, Copy, Debug, Default)]
+#[non_exhaustive]
 pub struct CheckOptions {
     /// Treat warnings (unexercised errors, never-emitted events) as failures.
     pub strict: bool,
+}
+
+impl CheckOptions {
+    /// Warnings are reported but do not fail the check.
+    #[must_use]
+    pub fn lenient() -> Self {
+        Self { strict: false }
+    }
+
+    /// Warnings fail the check.
+    #[must_use]
+    pub fn strict() -> Self {
+        Self { strict: true }
+    }
 }
 
 /// Severity of a violation.
@@ -31,6 +46,7 @@ pub enum Severity {
 /// The closed set of things `check` can report. Published so agents can handle each one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ViolationKind {
     /// Two registrations of the same aggregate name (or other registry problem).
     RegistrationError,
@@ -685,10 +701,22 @@ fn check_unexercised(
 
 /// One-line test helper: `#[test] fn spec() { triad_core::assert_passes(&app()) }`.
 ///
+/// **Strict**: warnings (unedited `TODO` scenarios are errors anyway; unexercised errors, events
+/// that no command-level scenario produces, error-count mismatches) fail the test too, so the
+/// agent's main loop sees them. Use [`assert_passes_with`] with [`CheckOptions::lenient`] to opt out.
+///
 /// # Panics
 /// Panics with the failing violations and each failing scenario's JSON context.
 pub fn assert_passes(app: &App) {
-    let report = check(app, CheckOptions::default());
+    assert_passes_with(app, CheckOptions::strict());
+}
+
+/// Like [`assert_passes`] with explicit options.
+///
+/// # Panics
+/// Panics with the failing violations and each failing scenario's JSON context.
+pub fn assert_passes_with(app: &App, options: CheckOptions) {
+    let report = check(app, options);
     if report.passed {
         return;
     }
@@ -700,7 +728,9 @@ pub fn assert_passes(app: &App) {
     let errors: Vec<_> = report
         .violations
         .iter()
-        .filter(|v| v.severity == Severity::Error)
+        .filter(|v| {
+            v.severity == Severity::Error || (options.strict && v.severity == Severity::Warning)
+        })
         .collect();
     let payload = serde_json::json!({ "violations": errors, "failing_scenarios": failing });
     panic!(

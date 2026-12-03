@@ -2,6 +2,7 @@
 # The one command CI and agents run. Exits non-zero on the first failure.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+unset TRIAD_UPDATE # a leaked variable would make the snapshot tests rewrite instead of compare
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace

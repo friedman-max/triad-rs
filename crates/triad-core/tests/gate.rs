@@ -164,7 +164,18 @@ fn undeclared_emit_and_wrong_expectation_fail_with_json_context() {
         serde_json::json!("Reset")
     );
     assert!(ctx["state_before"].is_object());
-    assert!(ctx["next"].as_str().unwrap().contains("describe --json"));
+    assert!(
+        ctx["next"]
+            .as_str()
+            .unwrap()
+            .starts_with("cargo run -q -p ")
+            && ctx["next"]
+                .as_str()
+                .unwrap()
+                .contains("-triad -- describe --json"),
+        "{}",
+        ctx["next"]
+    );
     for field in [
         "scenario",
         "source",
@@ -430,7 +441,7 @@ impl Spec for Warny {
 #[test]
 fn warnings_fail_only_in_strict_mode() {
     let app = App::new("t").aggregate::<Warny>(Persistence::EventSourced);
-    let lenient = check(&app, CheckOptions { strict: false });
+    let lenient = check(&app, CheckOptions::lenient());
     assert!(lenient.passed, "{:#?}", lenient.violations);
     assert!(
         lenient
@@ -438,6 +449,6 @@ fn warnings_fail_only_in_strict_mode() {
             .iter()
             .any(|v| v.kind == ViolationKind::EventNeverEmitted && v.message.contains("WasReset"))
     );
-    let strict = check(&app, CheckOptions { strict: true });
+    let strict = check(&app, CheckOptions::strict());
     assert!(!strict.passed);
 }

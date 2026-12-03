@@ -21,7 +21,8 @@ pub use aggregate::{
 pub use app::App;
 pub use catalog::{CATALOG_VERSION, Catalog};
 pub use check::{
-    CheckOptions, CheckReport, Severity, Violation, ViolationKind, assert_passes, check,
+    CheckOptions, CheckReport, Severity, Violation, ViolationKind, assert_passes,
+    assert_passes_with, check,
 };
 pub use scenario::Scenario;
 pub use schema::schema_for;

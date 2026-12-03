@@ -158,7 +158,7 @@ impl Aggregate for Account {
             (Status::New, _) => Err(AccountError::NotOpen),
             (Status::Open, C::Deposit { amount_cents }) => {
                 let amount = amount_i64(*amount_cents)?;
-                if self.balance_cents + amount > MAX_BALANCE_CENTS {
+                if self.balance_cents.saturating_add(amount) > MAX_BALANCE_CENTS {
                     return Err(AccountError::BalanceLimitExceeded);
                 }
                 Ok(vec![E::Deposited {
@@ -167,7 +167,9 @@ impl Aggregate for Account {
             }
             (Status::Open, C::Withdraw { amount_cents }) => {
                 let amount = amount_i64(*amount_cents)?;
-                let available = self.balance_cents + self.overdraft_limit_i64();
+                let available = self
+                    .balance_cents
+                    .saturating_add(self.overdraft_limit_i64());
                 if amount > available {
                     return Err(AccountError::InsufficientFunds {
                         requested_cents: amount_cents.get(),

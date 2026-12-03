@@ -25,4 +25,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.85.0
+      # rust-toolchain.toml says `stable`; a toolchain file outranks `rustup default`, so pin it
+      # explicitly and print the version that actually runs.
+      - run: rustc --version
+        env:
+          RUSTUP_TOOLCHAIN: "1.85.0"
       - run: cargo test --workspace --locked
+        env:
+          RUSTUP_TOOLCHAIN: "1.85.0"

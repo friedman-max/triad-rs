@@ -13,6 +13,10 @@ fn committed_model_matches_the_code() {
     actual.push('\n');
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("triad.model.json");
     if std::env::var_os("TRIAD_UPDATE").is_some() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "TRIAD_UPDATE rewrites the snapshot and must not be set in CI"
+        );
         std::fs::write(&path, &actual).unwrap();
         return;
     }

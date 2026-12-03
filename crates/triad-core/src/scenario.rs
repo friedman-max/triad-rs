@@ -302,7 +302,10 @@ impl<A: Aggregate> Scenario<A> {
         result
     }
 
-    #[allow(clippy::too_many_arguments)] // internal; bundling these would only add indirection
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal; bundling would only add indirection"
+    )]
     fn run_step(
         &self,
         step: &Step<A>,

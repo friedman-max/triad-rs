@@ -11,7 +11,7 @@
 | **Audience** | A coding agent (or human) who must build this without further questions. §12 says exactly what to build first; §15 lists every decision made on Justin's behalf; §18 records the review. |
 | **Inputs merged** | `docs/research/claude-opus.md` (shape), `docs/research/codex-astra.md` (cautions), `docs/research/research.md` (prior art), `research-code-context.md` (agent context tooling), `research-infra-from-code.md` (infra + bundling), `review-design.md` (Opus review), plus the compiled M0 prototype (workspace root of the `m0-prototype` branch: `crates/`, `examples/`). |
 
-**How to read this doc if you are the building agent.** (1) Read §1–§4 for intent and §4.7/§4.8 for the rules and the runtime contract; (2) read §12 (M0) and open the workspace root (`crates/`, `examples/`) on the `m0-prototype` branch — a compiled, tested implementation of M0 (`scripts/check.sh`; 58 tests; clippy `-D warnings` and `fmt --check` clean). Code in §9 is **abridged** from it (the files are the source of truth). Code in §10 (M1+) is labelled **sketch, not compiled**. (3) Everything marked *Decision (D-n)* is final unless Justin overrides it; the full list is §15. Paths: the prototype lives at the repo root on `m0-prototype` (on `design-doc` only this document and the research exist); research files at `docs/research/`. Later review rounds are recorded in `docs/REVIEW-LOG.md`.
+**How to read this doc if you are the building agent.** (1) Read §1–§4 for intent and §4.7/§4.8 for the rules and the runtime contract; (2) read §12 (M0) and open the workspace root (`crates/`, `examples/`) on the `m0-prototype` branch — a compiled, tested implementation of M0 (`scripts/check.sh`; 70 tests; clippy `-D warnings` and `fmt --check` clean). Code in §9 is **abridged** from it (the files are the source of truth). Code in §10 (M1+) is labelled **sketch, not compiled**. (3) Everything marked *Decision (D-n)* is final unless Justin overrides it; the full list is §15. Paths: the prototype lives at the repo root on `m0-prototype` (on `design-doc` only this document and the research exist); research files at `docs/research/`. Later review rounds are recorded in `docs/REVIEW-LOG.md`.
 
 ---
 
@@ -375,8 +375,8 @@ Run with `cargo run -q -p bank-triad -- <command>` (always `-q -p <pkg>`: with s
 
 | Command (M0) | Behaviour |
 |---|---|
-| `describe [--json] [--aggregate NAME] [--no-schemas]` | Catalog (human summary without `--json`). |
-| `check [--json] [--strict]` | Runs all scenarios, enforces declarations/invariants/naming and the coverage gate; exit 1 on failure; `--strict` turns warnings (unexercised errors/events) into failures. |
+| `describe [--json] [--aggregate NAME] [--no-schemas] [--no-locations]` | Catalog (human summary without `--json`). |
+| `check [--json [--all-results]] [--strict]` | Runs all scenarios, enforces declarations/invariants/naming and the coverage gate; exit 1 on failure; `--strict` turns warnings (unexercised errors/events) into failures. |
 | `query list_aggregates \| scenarios_for AGG.CMD \| uncovered_commands` | JSON. |
 
 **Argument parsing is hand-written (no `clap`, D-10) but strict:** an unknown flag, a flag missing its value, or a stray argument is an error with usage text and **exit code 2** (agents mistype flags; silently ignoring `--strcit` is how a check "passes"). M1a adds: `test --json` (JSON lines), `query affected|path|explain_error`, `gherkin`, `agents-md`, `schema catalog`. M1c adds (shim): `dev`, `diff`.
@@ -459,7 +459,7 @@ Self::scenario("Lifecycle: open, deposit, then overdraw is rejected")
 
 Expectation vocabulary: `then_events`, `then_no_events`, `then_error(code)`, `then_state_eq(&expected_state)` (**serializable**: the expected state appears in the catalog and in failure context), `then_state(label, closure)` (arbitrary predicate; boxed `Fn`, so capturing closures work; only the label reaches the catalog). Builders: `.given`, `.at(now_ms)`, `.as_actor(..)`. Contradictory expectations (`then_error` + `then_events`) and steps with no expectation are reported as failures.
 
-For each scenario the harness: (1) folds `given` through `evolve` from `initial()`, checking invariants after every event and **serde round-tripping each event**; then, per step, (2) round-trips the command; (3) looks up the command declaration; (4) calls `decide` **twice and compares** (a cheap determinism *smoke check*: it reliably catches counters, interior mutability and RNG use, but not a clock read twice within the same tick; the real defence is the `check --lints` grep and the M2c simulation); (5) on success verifies every emitted event is declared, listed in the command's `emits` and round-trips, folds the events and re-checks invariants; (6) on rejection verifies the error code is declared and listed in the command's `errors`; (7) evaluates the expectations. (The earlier "state unchanged on rejection" check was dropped: `decide(&self)` cannot mutate, so it verified nothing.) Every scenario records its `file:line` via `#[track_caller]`; helper functions that return scenarios need `#[track_caller]` too.
+For each scenario the harness: (1) folds `given` through `evolve` from `initial()`, checking invariants after every event and **serde round-tripping each event**; then, per step, (2) round-trips the command; (3) looks up the command declaration; (4) calls `decide` **twice and compares** (a cheap determinism *smoke check*: it reliably catches counters, interior mutability and RNG use, but not a clock read twice within the same tick; the real defence is a lint pass over domain crates (`clippy.toml` `disallowed-methods`/`disallowed-types` for clock, RNG, fs, net, thread and env access, plus `triad check --lints`; **not built in M0, scheduled for M1a**) and the M2c simulation); (5) on success verifies every emitted event is declared, listed in the command's `emits` and round-trips, folds the events and re-checks invariants; (6) on rejection verifies the error code is declared and listed in the command's `errors`; (7) evaluates the expectations. (The earlier "state unchanged on rejection" check was dropped: `decide(&self)` cannot mutate, so it verified nothing.) Every scenario records its `file:line` via `#[track_caller]`; helper functions that return scenarios need `#[track_caller]` too.
 
 Scenarios are **data**: the same value runs as a test, appears in the catalog (given/steps as JSON), and (M1a) renders as Gherkin.
 
@@ -477,9 +477,16 @@ Scenarios are **data**: the same value runs as a test, appears in the catalog (g
 | `dangling_reference` | error | `emits`/`errors` of a command names something undeclared |
 | `invalid_error_code`, `duplicate_error_code`, `duplicate_scenario_name` | error | naming rules (§4.7) |
 | `registration_error` | error | e.g. aggregate registered twice |
+| `no_aggregates`, `aggregate_without_scenarios` | error | nothing registered, or a registered aggregate has no scenarios (a forgotten `.aggregate::<X>()` is never tested) |
+| `duplicate_declaration` | error | the same command or event is declared twice |
+| `invalid_name`, `reserved_error_code` | error | PascalCase names (§4.7); `triad.*` codes are reserved for the framework |
+| `todo_scenario_name` | error | a scenario is still named `TODO…` (the framework's own stubs are; any case) |
+| `spec_panicked` | error | `declaration()` or `Spec::scenarios()` panicked while the model was built |
+| `error_declaration_mismatch` | warning (error with `--strict`) | error-enum variant count differs from the declared codes |
 | `error_never_exercised`, `event_never_emitted` | warning (error with `--strict`) | declared but no scenario triggers it |
+| `command_error_never_exercised`, `command_emit_never_observed` | warning (error with `--strict`) | a command declares an error/event that no scenario *of that command* produces (per-command, not per-aggregate) |
 
-Error-enum completeness is only approximated in M0: the gate warns (`error_declaration_mismatch`) when the number of variants in the error schema differs from the number of declared codes; exact variant→code completeness arrives with the derive, because codes are not variant names. A one-line test wires the gate into `cargo test`:
+Error-enum completeness is only approximated in M0: the gate warns (`error_declaration_mismatch`) when the number of variants in the error schema differs from the number of declared codes; exact variant→code completeness arrives with the derive, because codes are not variant names. A one-line test wires the gate into `cargo test`. `assert_passes` is **strict** (warnings fail too, so the agent's main loop sees them); `assert_passes_with(&app, CheckOptions::lenient())` opts out:
 
 ```rust
 #[test] fn spec() { triad_core::assert_passes(&bank::app()); }
@@ -499,7 +506,7 @@ Context is built **on failure only** (passing scenarios add nothing to `check --
         "expected events [WasReset], got [Incremented]"
       ],
       "given": [],
-      "next": "cargo run -q --bin triad -- describe --json --no-schemas --aggregate Bad",
+      "next": "cargo run -q -p bank-triad -- describe --json --no-schemas --aggregate Bad",
       "scenario": "reset wrongly emits Incremented",
       "source": "crates/triad-core/tests/gate.rs:127",
       "state_before": {
@@ -684,7 +691,7 @@ Justin asked whether the Rust server could run in a container, kept as low-level
 
 **These excerpts are abridged** (derives, `use` lines and bodies elided where marked); the files under `crates/` and `examples/` on `m0-prototype` are the source of truth (the excerpts below are from the first spike and have since been hardened; see `docs/REVIEW-LOG.md`) and are what "verified to compile" refers to. Copy from the files, not from this document.
 
-Toolchain: stable rustc/cargo 1.100.1 (rustup, in `~/.cargo`), edition 2024, MSRV 1.85 **verified** by running the full test suite with the box's system cargo 1.85.1. Dependencies of `triad-core`: `serde`, `serde_json` (no `preserve_order`), `schemars` 1.2.3 (the lockfile has 25 packages including the 6 workspace members; `syn`/`quote`/`proc-macro2` come in through serde/schemars derives). Clean `cargo test --workspace` took about 4.5 s on an 8-core box (one run). `scripts/check.sh` (fmt, clippy `-D warnings`, test, denylist) passes; **58 tests pass** (also with `--locked` on 1.85.1); `crates/*/src` is about 2900 lines (core + cli).
+Toolchain: stable rustc/cargo 1.100.1 (rustup, in `~/.cargo`), edition 2024, MSRV 1.85 **verified** by running the full test suite with the box's system cargo 1.85.1. Dependencies of `triad-core`: `serde`, `serde_json` (no `preserve_order`), `schemars` 1.2.3 (the lockfile has 25 packages including the 6 workspace members; `syn`/`quote`/`proc-macro2` come in through serde/schemars derives). Clean `cargo test --workspace` took about 4.5 s on an 8-core box (one run). `scripts/check.sh` (fmt, clippy `-D warnings`, test, denylist) passes; **70 tests pass** (also with `--locked` on 1.85.1); `crates/*/src` is about 2900 lines (core + cli).
 
 ### 9.1 The contract (`crates/triad-core/src/aggregate.rs`)
 
@@ -1194,7 +1201,7 @@ triad-rs/
     └── research/              # research*.md, claude-opus.md, codex-astra.md, prompt.md, review-design.md
 ```
 
-Dependency rules: `triad-core` → (serde, serde_json, schemars) only. Domain crates → `triad-core` (+ serde, schemars, thiserror, `triad-derive` in M1a). Adapters → anything. The per-app binary crate → domain crate + `triad-cli`. Nothing depends on `triad-infra` except the `cargo-triad` shim and adapters. `scripts/check.sh` runs the denylist (§4.1) on `triad-core` today and must be extended to every domain crate as examples are added. (Honest note: `syn`/`quote`/proc macros are already in the M0 tree through serde, schemars and thiserror derives; "no macros" in M0 means *no macros of ours*.)
+Dependency rules: `triad-core` → (serde, serde_json, schemars) only. Domain crates → `triad-core` (+ serde, schemars, thiserror, `triad-derive` in M1a). Adapters → anything. The per-app binary crate → domain crate + `triad-cli`. Nothing depends on `triad-infra` except the `cargo-triad` shim and adapters. `scripts/check.sh` runs the denylist (§4.1) on every workspace crate except `triad-cli` and the per-app `*-triad` binaries (the list is derived from `cargo metadata`, so new domain crates are covered automatically). (Honest note: `syn`/`quote`/proc macros are already in the M0 tree through serde, schemars and thiserror derives; "no macros" in M0 means *no macros of ours*.)
 
 ## 12. Milestone M0 — what to build tonight
 
@@ -1226,7 +1233,7 @@ Everything below marked ✅ is implemented and tested on `m0-prototype` (run `sc
 
 ### 12.2 Acceptance criteria
 
-1. From a clean checkout: `scripts/check.sh` exits 0 (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, denylist). The prototype has 58 tests.
+1. From a clean checkout: `scripts/check.sh` exits 0 (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, denylist). The prototype has 70 tests.
 2. `cargo run -q -p bank-triad -- check --strict` prints PASS and exits 0.
 3. Deleting **all** scenarios for `Withdraw` makes `check` exit 1 with a `command_without_scenario` violation naming `Account.Withdraw` and carrying a stub (test: `gate_fails_when_a_command_has_no_scenario`).
 4. Adding a `Close` variant to `AccountCommand` without touching `declaration()` makes `check` exit 1 with `command_not_declared` (test: `enum_and_declaration_drift_is_caught_in_both_directions`).

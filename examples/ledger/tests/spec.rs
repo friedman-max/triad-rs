@@ -4,7 +4,7 @@ use triad_core::{CheckOptions, Persistence, check};
 
 #[test]
 fn state_stored_aggregate_passes_the_same_gate_strictly() {
-    let report = check(&ledger::app(), CheckOptions { strict: true });
+    let report = check(&ledger::app(), CheckOptions::strict());
     assert!(report.passed, "{:#?}", report.violations);
     let catalog = ledger::app().catalog();
     assert_eq!(catalog.aggregates[0].persistence, Persistence::StateStored);

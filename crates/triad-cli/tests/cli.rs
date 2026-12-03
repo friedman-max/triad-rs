@@ -153,5 +153,9 @@ fn query_errors_name_the_known_values() {
     let err = run(&["query", "scenarios_for", "Nope.X"]).unwrap_err();
     assert!(err.contains("Account"), "{err}");
     assert!(run(&["describe", "--aggregate", "Account", "--aggregate", "Nope"]).is_err());
+    let err = run(&["describe", "--aggregate", "Nope"]).unwrap_err();
+    assert!(err.contains("known aggregates: Account"), "{err}");
+    let err = run(&["check", "--all-results"]).unwrap_err();
+    assert!(err.contains("--json"), "{err}");
     assert!(run(&["help", "extra"]).is_err());
 }

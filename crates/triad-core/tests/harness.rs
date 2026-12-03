@@ -1,5 +1,7 @@
-//! Negative tests for the run-time half of the gate: every failure string and violation kind the
-//! harness can produce is provoked here with a `Probe` aggregate whose behaviour is selected per
+//! Negative tests for the run-time half of the gate: most failure strings and violation kinds the
+//! harness can produce are provoked here (the rest in `harness_more.rs` and `gate.rs`; the
+//! `UNNAMED_HINT` for *events* and `unsupported_representation` for an event enum are still
+//! untested) with a `Probe` aggregate whose behaviour is selected per
 //! test (thread-locals, so parallel tests do not interfere).
 
 use std::cell::{Cell, RefCell};

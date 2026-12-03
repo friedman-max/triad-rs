@@ -12,9 +12,6 @@ use crate::catalog::{
 use crate::scenario::ScenarioResult;
 use crate::schema::schema_for;
 
-/// Default command prefix used in `next` hints. Override with [`App::runner`].
-const DEFAULT_RUNNER: &str = "cargo run -q --bin triad --";
-
 /// Type-erased view of a registered aggregate.
 pub(crate) trait Registered: Send + Sync {
     fn name(&self) -> &'static str;
@@ -157,7 +154,7 @@ pub struct App {
     name: String,
     aggregates: Vec<Box<dyn Registered>>,
     registration_errors: Vec<String>,
-    runner: String,
+    runner: Option<String>,
 }
 
 impl App {
@@ -167,16 +164,16 @@ impl App {
             name: name.into(),
             aggregates: Vec::new(),
             registration_errors: Vec::new(),
-            runner: DEFAULT_RUNNER.to_owned(),
+            runner: None,
         }
     }
 
     /// Sets the shell command prefix that runs this app's `triad` binary, used in the `next`
-    /// hints of failure output (default: `cargo run -q --bin triad --`; with several apps in one
-    /// workspace use e.g. `cargo run -q -p bank-triad --`).
+    /// hints of failure output (default: `cargo run -q -p <app>-triad --`, matching the
+    /// per-app binary crate convention, e.g. `bank-triad`).
     #[must_use]
     pub fn runner(mut self, command_prefix: impl Into<String>) -> Self {
-        self.runner = command_prefix.into();
+        self.runner = Some(command_prefix.into());
         self
     }
 
@@ -232,9 +229,13 @@ impl App {
     }
 
     pub(crate) fn run_all(&self) -> Vec<ScenarioResult> {
+        let runner = self
+            .runner
+            .clone()
+            .unwrap_or_else(|| format!("cargo run -q -p {}-triad --", self.name));
         self.aggregates
             .iter()
-            .flat_map(|a| a.run_scenarios(&self.runner))
+            .flat_map(|a| a.run_scenarios(&runner))
             .collect()
     }
 }

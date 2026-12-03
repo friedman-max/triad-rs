@@ -43,3 +43,38 @@ with `scripts/check.sh` green. Item numbers are the reviewer's.
 Fixes in commits: d21c28e, fc1b795, af01c99, 5c00dc2, 4c6e4e3 and the follow-ups on `m0-prototype`.
 Note: commit 967933d fixed a lint failure I had pushed in an earlier commit; the later fixes found three more clippy
 errors that had accumulated unseen (a chained `&&` had masked a failure). `scripts/check.sh` is now the only gate used before commits.
+
+## Round 2 — 26 issues (2 high, 12 medium, 12 low); 2 of round 1's "Fixed" claims were false or incomplete
+
+The reviewer found that round 1's fix for #1 did not cover `check`, that the `.at()` carry-forward was
+only half fixed (#23), that the stub avoided its own TODO warning (#11), that the MSRV CI job probably ran
+stable (#20), and that the `describe --aggregate` error did not list valid names (#12). All of those are corrected below.
+
+| # | Sev | Issue | Outcome |
+|---|-----|-------|---------|
+| 1 | HIGH | Panic in `Spec::scenarios()`/`declaration()` still crashed `check` and `assert_passes` (the catalog was built outside `catch_unwind`) | **Fixed.** Model building catches panics (`AggregateModel::build_error`); `check` reports `spec_panicked`; tests for both a panicking `scenarios()` and `declaration()`. Round 1's log entry was wrong and is superseded by this row. |
+| 2 | HIGH | `.at()`/`.as_actor()` after a step's `then_*` silently rewrote the previous step | **Fixed.** They set the context of the *next* `when` (and later steps inherit it); calling them after the last step is a failure. Tests assert step clocks `[0, 1000, 1000]` and `[500, 900]`. The bank example had relied on the old behaviour and was updated. |
+| 3 | MED | State/command round trip can't see `#[serde(skip)]` loss | **Fixed.** The `Debug` form of original and deserialized value is compared as well; tests for both state and command. |
+| 4 | MED | Stub avoids `todo_scenario_name` | **Fixed.** Stub is named `TODO <Command>: …`; the check is case-insensitive and now an **error**. |
+| 5 | MED | `assert_passes` is lenient | **Fixed.** `assert_passes` is strict; `assert_passes_with(app, CheckOptions::lenient())` opts out. |
+| 6 | MED | `harness.rs` doesn't test what its header says | **Mostly fixed.** New `harness_more.rs` covers state/command round trips, initial-state invariant, expectation/outcome mismatches, undeclared command and event, `command_emit_never_observed`. Header reworded. **Still untested:** `UNNAMED_HINT` for events, `unsupported_representation` for an event enum; no "every kind has a test" meta-test yet. |
+| 7 | MED | Flaky shared `AtomicU32` | **Fixed.** `thread_local!`. |
+| 8 | MED | Violations lack structured subject fields (`event`, `code`, `source`) | **Deferred to M1a** (changes the published JSON shape; best done once together with `Deserialize` for the report). |
+| 9 | MED | `query uncovered_commands` mixes keys and prose | **Deferred to M1a** (same reason: output shape change). |
+| 10 | MED | Purity only enforced via dependency names | **Deferred to M1a** (clippy `disallowed-methods` + `check --lints`). DESIGN §7.1 no longer calls the grep an existing defence. |
+| 11 | MED | MSRV job may build with stable | **Fixed.** `RUSTUP_TOOLCHAIN=1.85.0` for the job and a `rustc --version` step. Still unverified on GitHub (the workflow has never run). |
+| 12 | MED | §7.2 table incomplete | **Fixed.** All kinds listed. Grep-the-doc test deferred. |
+| 13 | MED | Bank `decide` can overflow | **Fixed.** Saturating arithmetic; regression test with `overdraft_limit_cents: u64::MAX`. |
+| 14 | MED | Default `next` hint doesn't work | **Fixed.** Default is `cargo run -q -p <app>-triad --`; asserted in a test. |
+| 15 | LOW | `describe --aggregate Nope` doesn't list names | **Fixed.** Test asserts the names. |
+| 16 | LOW | `--all-results` without `--json` ignored; `--aggregate=X` | **Half fixed.** `--all-results` alone is now an error. `--aggregate=X` still gives "unknown flag" without a hint (deferred). |
+| 17 | LOW | `non_exhaustive`, `Deserialize` for reports | **Half fixed.** `ViolationKind` and `CheckOptions` are `#[non_exhaustive]` (`CheckOptions::strict()/lenient()`); `Deserialize` for `CheckReport` deferred to M1c. |
+| 18 | LOW | `TRIAD_UPDATE` leak in CI | **Fixed.** Snapshot tests refuse to write when `CI` is set; `check.sh` unsets it. |
+| 19 | LOW | DESIGN drift | **Partly fixed:** `next` hint, §5.4 flags, §11 denylist text, runner docs, `Scenario::new` rustdoc. **Left:** §5.1 sample hash/coverage, §9.1 excerpt (old `Id` bounds, stale `impl Ctx`), §4.7 `rename_all` wording, §14 size. Section 9 now says its excerpts are from the first spike. |
+| 20 | LOW | Invariant ids not validated | **Deferred.** |
+| 21 | LOW | `ErrorDecl::http` / `EventDecl::version` unchecked | **Deferred.** |
+| 22 | LOW | Error completeness check silently skipped for non-enum errors | **Deferred.** |
+| 23 | LOW | `#[allow(too_many_arguments)]` | **Fixed.** `#[expect(..., reason)]`. |
+| 24 | LOW | TODO check case-sensitive | **Fixed.** |
+| 25 | LOW | Panic hook noise on stderr | **Deferred** (needs a global panic-hook swap; do it in the M1a reporter). |
+| 26 | LOW | AC3/AC4 tested on toy aggregates | **Rejected as stated** (a filtered `Spec` wrapper over the bank adds machinery for no new coverage); the criteria's text in §12.2 should say "an aggregate like `Account`". Not yet reworded. |

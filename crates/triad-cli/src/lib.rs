@@ -147,9 +147,18 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
     )?;
     let mut catalog = app.catalog();
     if let Some(name) = parsed.value("--aggregate") {
-        catalog = catalog
-            .slice_aggregate(name)
-            .ok_or_else(|| format!("unknown aggregate `{name}`"))?;
+        catalog = catalog.slice_aggregate(name).ok_or_else(|| {
+            let known: Vec<_> = app
+                .catalog()
+                .aggregates
+                .iter()
+                .map(|a| a.name.clone())
+                .collect();
+            format!(
+                "unknown aggregate `{name}`; known aggregates: {}",
+                known.join(", ")
+            )
+        })?;
     }
     if parsed.flag("--no-schemas") {
         catalog = catalog.without_schemas();
@@ -183,10 +192,15 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
 
 fn run_check(app: &App, args: &[String]) -> Result<Output, String> {
     let parsed = parse(args, &["--json", "--strict", "--all-results"], &[], 0)?;
+    if parsed.flag("--all-results") && !parsed.flag("--json") {
+        return Err("`--all-results` only applies together with `--json`".to_owned());
+    }
     let mut report = check(
         app,
-        CheckOptions {
-            strict: parsed.flag("--strict"),
+        if parsed.flag("--strict") {
+            CheckOptions::strict()
+        } else {
+            CheckOptions::lenient()
         },
     );
     let exit = u8::from(!report.passed);
