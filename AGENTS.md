@@ -5,11 +5,12 @@ also the test suite, the coverage gate and a JSON catalog. Full guide: `docs/ai-
 What exists vs what is planned: `docs/status.md` (do not call planned features).
 
 This file is for working **inside the triad-rs repository**. To build an app with triad-rs, do not
-clone it: `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` (private repo:
-ask before `gh auth setup-git`, which edits ~/.gitconfig), then `cargo triad new my-app`; the generated project has its own
-`AGENTS.md`. Starting from a vague idea: `docs/discovery.md`. Moving an existing service over:
-`docs/migration.md`. Every `cargo triad` command below works from a clone too; with several apps
-choose one with `-p` (or run `cargo run -q -p bank-triad -- <command>` without installing).
+clone it: `cargo install cargo-triad` (0.1.0 is on crates.io), then `cargo triad new my-app`; the
+generated project pins `triad-rs-core` / `triad-rs-cli` and has its own `AGENTS.md`. Starting from
+a vague idea: `docs/discovery.md`. Moving an existing service over: `docs/migration.md`. Every
+`cargo triad` command below works from a clone too; with several apps choose one with `-p`, or
+run every app with `cargo triad --workspace` (or `cargo run -q -p bank-triad -- <command>` without
+installing).
 
 Run these before you say you are done (one command: `scripts/check.sh`):
 

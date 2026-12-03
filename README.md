@@ -2,7 +2,7 @@
 
 **Write your domain model once, as ordinary Rust. It becomes the spec, the test suite, the docs and the AI's context.**
 
-> **Status: pre-release prototype.** There are no published crates and no stable API, and authentication is not built. [docs/status.md](docs/status.md) lists exactly what **works today**, what is **written, not yet run**, and what is **planned**. Every page in this repository uses those labels.
+> **Status: 0.1.0 is on crates.io; the API is still 0.x.** Authentication is a hook you supply, not a built-in identity system. [docs/status.md](docs/status.md) lists exactly what **works today**, what is **written, not yet run**, and what is **planned**. Every page in this repository uses those labels.
 
 ```rust
 impl Aggregate for Task {
@@ -42,8 +42,9 @@ triad-rs is a framework: you **install the tooling once** and **depend on the cr
 # 1. Prerequisites: Rust stable via https://rustup.rs (MSRV 1.85)
 # 2. Install the tool (works today). The repository is private, so Git needs your credentials:
 gh auth setup-git                      # once; or: export CARGO_NET_GIT_FETCH_WITH_CLI=true
-cargo install --git https://github.com/justhamade/triad-rs cargo-triad
-#    after the crates are published (planned, docs/publishing.md):  cargo install cargo-triad
+cargo install cargo-triad
+#    from a checkout of this repository, to try unreleased changes:
+#    cargo install --path crates/cargo-triad
 
 # 3. Create a project and use the tooling
 cargo triad new my-app && cd my-app

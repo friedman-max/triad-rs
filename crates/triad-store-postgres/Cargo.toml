@@ -28,6 +28,7 @@ bank = { path = "../../examples/bank" }
 ledger = { path = "../../examples/ledger" }
 triad-core.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "migrate"] }
 
 [lints]
 workspace = true

@@ -79,7 +79,7 @@ triad check failed:
 ...
 ```
 
-A panic inside your own `decide` or `evolve` is caught and reported as a failed scenario, not a crashed test run. It is still a bug: make `evolve` total.
+A panic inside your own `decide` or `evolve` is caught and reported as a failed scenario, not a crashed test run. It is still a bug: make `evolve` total. The same panic inside `Runtime::execute` does not escape either: it becomes `triad.internal`, nothing is saved, and HTTP turns that into a 500 problem+json response. That catch needs `panic = unwind` (the Rust default).
 
 ## 2. Invariants
 
@@ -107,7 +107,7 @@ They are checked:
 TRIAD_UPDATE=1 cargo test -p bank --test snapshot
 ```
 
-`TRIAD_UPDATE` is refused when `CI` is set, and `scripts/check.sh` unsets it.
+`TRIAD_UPDATE` is refused when `CI` is set, and `scripts/check.sh` unsets it. A mismatch prints a structural diff (a changed required field is one line, not the whole document). If the diff is a breaking stored-event change, the file is not rewritten unless you also set `TRIAD_ACCEPT_BREAKING=1` after migrating stored data. The usual fix is `#[serde(default)]` or `EventDecl::version` plus `upcast_from`; see [patterns.md](patterns.md). `cargo triad check --against triad.model.json` reports the same break without rewriting the file.
 
 ## 4. Runtime and HTTP tests (in memory)
 
@@ -118,11 +118,15 @@ let rt = Runtime::new(&bank::app(), MemoryStore::new());
 let done = rt.execute::<Account>(&"acc-1".to_string(), &command, &Ctx::new(0)).await?;
 ```
 
-Examples to copy:
+The shape to copy, in a standalone project or in this repository:
 
-- `crates/triad-runtime/tests/runtime.rs`: event-sourced append and reload; domain errors carry their code and save nothing; stale writers get a conflict; unregistered aggregates are refused; state-stored saves.
-- `crates/triad-runtime/tests/fail_closed.rs`: an undeclared event, an undeclared error and an invariant break each return a `triad.*` error and save nothing, not even outbox rows.
-- `crates/triad-http/tests/http.rs` and `examples/bank-server/tests/server.rs`: they drive the axum `Router` with `tower::ServiceExt::oneshot`, without opening a socket.
+```rust
+let rt = Runtime::new(&app(), MemoryStore::new());
+let done = rt.execute::<Account>(&id, &command, &Ctx::new(0)).await?;
+let err = rt.execute_with::<Account>(&id, &command, &ctx, ExecuteOptions::at_version(1)).await?;
+```
+
+In this repository the same tests live in `crates/triad-runtime/tests/runtime.rs` (append, reload, domain errors, conflicts, state-stored saves), `crates/triad-runtime/tests/fail_closed.rs` (undeclared behaviour saves nothing), `crates/triad-runtime/tests/safety.rs` (panics, upcasters, retry, the global log) and `crates/triad-http/tests/http.rs` (the axum `Router` driven with `tower::ServiceExt::oneshot`, no socket). A project created with `cargo triad new` does not contain those paths; copy the snippet.
 
 ## 5. Postgres integration tests (opt-in)
 

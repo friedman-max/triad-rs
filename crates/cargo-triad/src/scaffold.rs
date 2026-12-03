@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Default git source for the framework crates until they are published.
+/// Git source used when `cargo triad new --git` is given without a URL override.
 pub const DEFAULT_GIT: &str = "https://github.com/justhamade/triad-rs";
 
 /// Dependency key (and `use` name) → crates.io package name.
@@ -266,11 +266,42 @@ NAME is a lowercase Rust package name (letters, digits, `-` or `_`, starting wit
 It is created as ./<name>; an existing directory is never overwritten.
 
 Source options: where the new project gets the framework crates (`triad-rs-core` as `triad-core`, `triad-rs-cli` as `triad-cli`):
-  --git URL                  default: https://github.com/justhamade/triad-rs
+  (default)                  crates.io, pinned to this cargo-triad's version (`=X.Y.Z`)
+  --version VERSION          crates.io requirement; a bare `X.Y.Z` is pinned as `=X.Y.Z`
+  --git URL                  git dependency (default URL: https://github.com/justhamade/triad-rs)
   --branch B | --tag T | --rev SHA
-                             pin the git dependency (default: the repository's default branch)
-  --version VERSION          not available until the crates are published (docs/publishing.md)
+                             pin that git dependency
 ";
+
+/// Turns a `--version` value into a Cargo requirement. A bare `X.Y.Z` is pinned exactly
+/// (`=X.Y.Z`); anything that already looks like a requirement (`^0.1`, `=0.1.0`) is kept.
+fn version_requirement(raw: &str) -> Result<String, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err("`--version` needs a cargo version requirement, for example 0.1.0".into());
+    }
+    let bare = raw.split('.').count() == 3
+        && raw
+            .split('.')
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()));
+    if bare {
+        return Ok(format!("={raw}"));
+    }
+    let allowed = raw.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || matches!(
+                c,
+                '.' | '-' | '_' | '+' | '*' | '^' | '~' | '=' | '>' | '<' | ','
+            )
+    });
+    if allowed {
+        Ok(raw.to_owned())
+    } else {
+        Err(format!(
+            "`--version {raw}` is not a cargo version requirement"
+        ))
+    }
+}
 
 /// `cargo triad new <name> [options]`.
 ///
@@ -285,7 +316,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     let mut git: Option<String> = None;
     let mut pins: Vec<(String, String)> = Vec::new();
     let mut path: Option<PathBuf> = None;
-    let mut version_requested = false;
+    let mut version: Option<String> = None;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = |flag: &str| -> Result<String, String> {
@@ -303,23 +334,12 @@ pub fn run(args: &[String]) -> Result<u8, String> {
             "--branch" | "--tag" | "--rev" => {
                 pins.push((arg.trim_start_matches('-').to_owned(), value(arg)?));
             }
-            "--version" => {
-                let _ = value("--version")?;
-                version_requested = true;
-            }
+            "--version" => version = Some(value("--version")?),
             "--path-to-triad" => path = Some(PathBuf::from(value("--path-to-triad")?)),
             flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
             other if name.is_none() => name = Some(other.to_owned()),
             other => return Err(format!("unexpected argument `{other}`")),
         }
-    }
-    if version_requested {
-        return Err(
-            "`--version` is not available until the crates are published (docs/publishing.md). \
-             Use `--git`, optionally with `--branch`, `--tag` or `--rev`. Do not `cargo add \
-             triad-core` or `triad-cli` from crates.io: those names belong to an unrelated project"
-                .into(),
-        );
     }
     if pins.len() > 1 {
         return Err("give at most one of `--branch`, `--tag` and `--rev`".into());
@@ -328,13 +348,18 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     validate_name(&name)?;
     // An explicit flag beats the hidden TRIAD_RS_PATH variable; flags that contradict each
     // other are an error rather than silently ignored.
-    if path.is_some() && (git.is_some() || !pins.is_empty()) {
+    if path.is_some() && (git.is_some() || !pins.is_empty() || version.is_some()) {
         return Err(
-            "`--path-to-triad` cannot be combined with `--git`, `--branch`, `--tag` or `--rev`"
+            "`--path-to-triad` cannot be combined with `--git`, `--branch`, `--tag`, `--rev` or `--version`"
                 .into(),
         );
     }
-    if path.is_none() && git.is_none() && pins.is_empty() {
+    if version.is_some() && (git.is_some() || !pins.is_empty()) {
+        return Err(
+            "`--version` cannot be combined with `--git`, `--branch`, `--tag` or `--rev`".into(),
+        );
+    }
+    if path.is_none() && git.is_none() && pins.is_empty() && version.is_none() {
         path = std::env::var_os("TRIAD_RS_PATH").map(PathBuf::from);
     }
     let source = if let Some(root) = path {
@@ -348,11 +373,15 @@ pub fn run(args: &[String]) -> Result<u8, String> {
             ));
         }
         Source::Path(root)
-    } else {
+    } else if let Some(requested) = version {
+        Source::Version(version_requirement(&requested)?)
+    } else if git.is_some() || !pins.is_empty() {
         Source::Git {
             url: git.unwrap_or_else(|| DEFAULT_GIT.to_owned()),
             pin: pins.pop(),
         }
+    } else {
+        Source::Version(format!("={}", env!("CARGO_PKG_VERSION")))
     };
     let dir = PathBuf::from(&name);
     refuse_inside_workspace(&dir)?;
@@ -446,5 +475,8 @@ mod tests {
                 .dependency("triad-core")
                 .contains(r#"package = "triad-rs-core", path = "/x/crates/triad-core""#)
         );
+        assert_eq!(version_requirement("0.1.0").unwrap(), "=0.1.0");
+        assert_eq!(version_requirement("^0.1").unwrap(), "^0.1");
+        assert!(version_requirement("not a version").is_err());
     }
 }

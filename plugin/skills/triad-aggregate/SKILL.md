@@ -108,7 +108,8 @@ Also add `impl Spec for Task` (see `triad-scenarios`).
 ```sh
 cargo triad check --json --strict   # read violations[].kind / stub
 TRIAD_UPDATE=1 cargo test -q -p <app> --test snapshot   # if the model changed on purpose
-scripts/check.sh                                        # must print ALL CHECKS PASSED, exit 0
+# triad-rs repository: scripts/check.sh must print ALL CHECKS PASSED
+# standalone project: cargo test && cargo triad check --strict
 ```
 
 `command_not_declared` and `event_not_declared` come with a stub to paste into `declaration()`.

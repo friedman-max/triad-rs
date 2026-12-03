@@ -23,7 +23,7 @@ You will build `Task`, a to-do item that can be created, completed and reopened.
 > - **A. Standalone (recommended, works today).** Install the tooling ([quickstart](quickstart.md#1-install)) and run `cargo triad new tasks`. You depend on `triad-core` and `triad-cli` from git like any other crate. Commands in this tutorial are written `cargo triad -p tasks-triad ...`; in a standalone project drop the `-p tasks-triad` part (`cargo triad check --strict`). Steps 9 and 10 use the HTTP and Postgres adapters and are written against the workspace; read them as the shape of the code (the scaffold has no server template yet, **planned**).
 > - **B. In a clone of this repository.** What CI checks. The output blocks below are re-run from the clone by `scripts/check-docs.sh`. See [CONTRIBUTING.md](../CONTRIBUTING.md).
 >
-> Checked on 2026-12-03: the finished `examples/tasks/src/lib.rs` dropped into a fresh `cargo triad new tasks` passes `cargo triad check --strict` with 9 scenarios, so Steps 2 to 7 work in A unchanged. Step 8's model snapshot test is written for the clone (`-p tasks`, `examples/tasks/...`); in a standalone project `tests/spec.rs` (already generated) is the equivalent of its spec test, and the snapshot file is optional there. The repository is private, so Cargo needs your Git credentials (`gh auth setup-git`, or `CARGO_NET_GIT_FETCH_WITH_CLI=true`). Nothing is published to crates.io yet.
+> Checked against the scaffold: the finished `examples/tasks/src/lib.rs` dropped into a fresh `cargo triad new tasks` passes `cargo triad check --strict` with 9 scenarios, so Steps 2 to 7 work in A unchanged. Step 8's model snapshot test is written for the clone (`-p tasks`, `examples/tasks/...`); in a standalone project `tests/spec.rs` (already generated) is the equivalent of its spec test, and the snapshot file is optional there. `cargo triad new` pins the crates.io 0.1.0 releases; you do not need a clone or git credentials.
 
 ## Step 1 — create the project
 
@@ -69,7 +69,7 @@ Add `"examples/tasks"` to `members` in the root `Cargo.toml`.
 
 ## Step 2 — state, commands, events
 
-Start `examples/tasks/src/lib.rs` with the prelude. It re-exports `Aggregate`, `Spec`, `Scenario`, `App`, the declaration builders, and serde/schemars derives:
+Start `examples/tasks/src/lib.rs` with the prelude. It re-exports `Aggregate`, `Spec`, `Scenario`, `App`, the declaration builders, and the serde/schemars derives. Those derives expand to `::serde` and `::schemars` in *your* crate, so `serde` (with the `derive` feature) and `schemars` must be direct dependencies. The scaffold's `Cargo.toml` already lists them; a crate that depends only on `triad-core` and then writes `#[derive(JsonSchema)]` fails with `cannot find crate 'schemars'`.
 
 ```rust
 //! A to-do task: the aggregate built step by step in `docs/tutorial.md`.
@@ -359,7 +359,7 @@ error command_without_scenario: command `Task.Create` has no scenario; add one t
   stub:
     Self::scenario("TODO Create: describe the behaviour")
         .given([/* events */])
-        .when(TaskCommand::Create { /* fields: see `describe --aggregate` schemas.command */ })
+        .when(TaskCommand::Create { title: /* String */ })
         .then_events([/* events */])
 error command_without_scenario: command `Task.Complete` has no scenario; add one to `Spec::scenarios()` for `Task` (stub attached)
   stub:
@@ -560,6 +560,10 @@ role = "adapter"
 
 [dependencies]
 tasks = { path = "../tasks" }
+# Option B, inside this repository. Option A (standalone) uses the crates.io names instead:
+#   triad-runtime = { package = "triad-rs-runtime", version = "=0.1.0" }
+#   triad-http = { package = "triad-rs-http", version = "=0.1.0" }
+#   triad-store-postgres = { package = "triad-rs-store-postgres", version = "=0.1.0" }
 triad-runtime = { path = "../../crates/triad-runtime" }
 triad-http = { path = "../../crates/triad-http" }
 triad-store-postgres = { path = "../../crates/triad-store-postgres" }

@@ -27,20 +27,23 @@ cargo triad: scaffold a triad-rs project and run its model gate
 USAGE
   cargo triad new <name> [source options]   create ./<name> (a standalone project)
   cargo triad doctor [--build]              check the toolchain and the project wiring
-  cargo triad [-p PKG] <command> [args]     run the project's model binary, for example:
+  cargo triad [-p PKG] [--workspace] <command> [args]
+                                         run one model binary, or every one with --workspace:
       cargo triad describe [--json] [--aggregate NAME] [--no-schemas]
-      cargo triad check [--json] [--strict]
+      cargo triad check [--json] [--strict] [--against FILE]
       cargo triad query uncovered_commands | scenarios_for AGG.COMMAND | list_aggregates
   cargo triad --version
 
 `new` source options (where the generated project gets triad-rs-core / triad-rs-cli, imported as triad-core / triad-cli):
-  --git URL              default: https://github.com/justhamade/triad-rs
+  (default)              crates.io, pinned to this cargo-triad's version (=X.Y.Z)
+  --version VERSION      crates.io requirement; a bare X.Y.Z is pinned as =X.Y.Z
+  --git URL              git dependency (default URL: https://github.com/justhamade/triad-rs)
   --branch B | --tag T | --rev SHA   pin the git dependency
-  --version VERSION      not available until the crates are published (docs/publishing.md)
 
 Exit codes: 0 ok, 1 the gate failed, 2 usage or setup error, 101 the project did not compile.
 The model binary is `[package.metadata.triad] bin = \"..\"`, else a bin named `triad`, else the
-only bin of a package named `*-triad`. In a workspace with several, pick one with `-p PKG`.
+only bin of a package named `*-triad`. In a workspace with several, pick one with `-p PKG`
+or run every one with `--workspace`.
 ";
 
 /// Runs `cargo triad`. `args` excludes the program name; a leading `triad` (added by Cargo) is
@@ -98,6 +101,20 @@ fn dispatch(mut args: Vec<String>) -> Result<u8, String> {
         }
         "new" => scaffold::run(rest),
         "doctor" => project::doctor(rest, package.as_deref(), manifest_path.as_deref()),
-        _ => project::run_model(&args, package.as_deref(), manifest_path.as_deref()),
+        _ => {
+            let workspace = args.iter().any(|arg| arg == "--workspace");
+            if workspace && package.is_some() {
+                return Err("`--workspace` cannot be combined with `-p` / `--package`".into());
+            }
+            if workspace {
+                let forwarded: Vec<String> = args
+                    .iter()
+                    .filter(|arg| arg.as_str() != "--workspace")
+                    .cloned()
+                    .collect();
+                return project::run_all(&forwarded, manifest_path.as_deref());
+            }
+            project::run_model(&args, package.as_deref(), manifest_path.as_deref())
+        }
     }
 }

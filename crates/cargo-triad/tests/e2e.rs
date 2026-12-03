@@ -223,7 +223,10 @@ fn new_rejects_bad_names_and_existing_directories() {
         (vec!["new", "ok", "--bogus"], "unknown option"),
         (vec!["new", "triad_core"], "reserved"),
         (vec!["new", "fn"], "Rust keyword"),
-        (vec!["new", "ok", "--version", "1.0.0"], "not available"),
+        (
+            vec!["new", "ok", "--version", "not a version"],
+            "not a cargo version",
+        ),
         (
             vec!["new", "ok", "--branch", "a", "--tag", "b"],
             "at most one",
@@ -279,19 +282,43 @@ fn new_refuses_to_create_a_project_inside_a_cargo_workspace() {
 }
 
 #[test]
-fn the_default_source_is_a_git_dependency() {
-    let parent = fresh_dir("git");
+fn the_default_source_is_a_pinned_crates_io_version() {
+    let parent = fresh_dir("crates-io");
     let out = tool()
         .current_dir(&parent)
         .args(["triad", "new", "g"])
         .output()
         .unwrap();
-    assert!(out.status.success());
+    assert!(out.status.success(), "{}", text(&out).1);
     let manifest = std::fs::read_to_string(parent.join("g/Cargo.toml")).unwrap();
+    let pinned = format!(
+        "triad-core = {{ package = \"triad-rs-core\", version = \"={}\" }}",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(manifest.contains(&pinned), "{manifest}");
     assert!(
-        manifest.contains(
-            r#"triad-core = { package = "triad-rs-core", git = "https://github.com/justhamade/triad-rs" }"#
-        ),
+        manifest.contains("schemars = \"1\""),
+        "prelude derives need a direct schemars dependency: {manifest}"
+    );
+    assert!(!manifest.contains("git = "), "{manifest}");
+}
+
+#[test]
+fn version_flag_pins_an_exact_crates_io_requirement() {
+    let parent = fresh_dir("version");
+    let out = tool()
+        .current_dir(&parent)
+        .args(["triad", "new", "pinned", "--version", "0.1.0"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out).1);
+    let manifest = std::fs::read_to_string(parent.join("pinned/Cargo.toml")).unwrap();
+    assert!(
+        manifest.contains(r#"triad-core = { package = "triad-rs-core", version = "=0.1.0" }"#),
+        "{manifest}"
+    );
+    assert!(
+        manifest.contains(r#"triad-cli = { package = "triad-rs-cli", version = "=0.1.0" }"#),
         "{manifest}"
     );
 }
@@ -311,6 +338,12 @@ fn in_the_triad_rs_workspace_the_package_flag_picks_an_example() {
         (0, "9 scenarios, 0 failed, PASS"),
         "{stderr}"
     );
+    let (code, stdout, stderr) = triad(&root, &["check", "--workspace", "--strict"]);
+    assert_eq!(code, 0, "{stderr}\n{stdout}");
+    assert!(stdout.contains("== bank-triad =="), "{stdout}");
+    assert!(stdout.contains("== ledger-triad =="), "{stdout}");
+    assert!(stdout.contains("== tasks-triad =="), "{stdout}");
+    assert!(stdout.contains("PASS"), "{stdout}");
 }
 
 #[test]

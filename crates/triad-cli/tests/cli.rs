@@ -1,5 +1,7 @@
 //! CLI behaviour: strict arguments, JSON output, exit codes.
 
+use std::path::Path;
+
 use triad_cli::execute;
 
 fn run(args: &[&str]) -> Result<triad_cli::Output, String> {
@@ -158,4 +160,33 @@ fn query_errors_name_the_known_values() {
     let err = run(&["check", "--all-results"]).unwrap_err();
     assert!(err.contains("--json"), "{err}");
     assert!(run(&["help", "extra"]).is_err());
+}
+
+#[test]
+fn check_against_flags_a_removed_stored_event() {
+    let committed =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bank/triad.model.json");
+    let ok = run(&["check", "--against", committed.to_str().unwrap()]).unwrap();
+    assert_eq!(ok.exit, 0, "{}", ok.stdout);
+
+    let mut previous: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&committed).unwrap()).unwrap();
+    previous["aggregates"][0]["events"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "name": "Activated",
+            "doc": "",
+            "version": 1
+        }));
+    let path = std::env::temp_dir().join(format!("triad-against-{}.json", std::process::id()));
+    std::fs::write(&path, serde_json::to_string_pretty(&previous).unwrap()).unwrap();
+    let out = run(&["check", "--against", path.to_str().unwrap()]).unwrap();
+    assert_eq!(out.exit, 1, "{}", out.stdout);
+    assert!(
+        out.stdout.contains("event_breaking_change") && out.stdout.contains("Activated"),
+        "{}",
+        out.stdout
+    );
+    let _ = std::fs::remove_file(&path);
 }

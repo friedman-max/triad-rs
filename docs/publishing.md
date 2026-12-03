@@ -1,14 +1,13 @@
 # Publishing to crates.io
 
-> **Not done: needs Justin's go-ahead.** Nothing in this repository has been published. Every
-> command below that uploads is marked **(uploads)**. The dry-run commands are safe and were run
-> on 2026-12-03 (see [Verified](#verified)).
+> **0.1.0 is on crates.io.** Further releases still need Justin's go-ahead. Do not publish,
+> tag, or `cargo publish` from an agent branch. Every command below that uploads is marked
+> **(uploads)**.
 
-Until the crates are published, install and depend on triad-rs from git (see the
-[quickstart](quickstart.md#1-install)). After publishing, `cargo install cargo-triad` and
-`cargo add triad-rs-core triad-rs-cli` work without a git URL. **Never run `cargo add
-triad-core` or `triad-cli`:** those names on crates.io belong to an unrelated project
-(see [Names](#crate-names)).
+`cargo install cargo-triad` and `cargo triad new` (which pins `triad-rs-core` / `triad-rs-cli`
+at `=0.1.0`) work without a git URL. **Never run `cargo add triad-core` or `triad-cli`:** those
+names on crates.io belong to an unrelated project (see [Names](#crate-names)). A checkout of
+this repository can be newer than 0.1.0; that code is not published until a release is cut.
 
 ## Blockers that need a decision first
 
@@ -41,9 +40,11 @@ short names.
 | `crates/cargo-triad` | `cargo-triad` | (binary `cargo-triad`) | was free; Cargo runs `cargo-<name>` as `cargo <name>`, so the subcommand stays `cargo triad` |
 
 Each library crate sets `[lib] name = "triad_*"` so `use triad_core::…` does not change.
-Generated projects depend on them as `triad-core = { package = "triad-rs-core", git = "…" }`.
-`cargo triad new --version` stays refused until the crates are actually published. Re-check
-the names immediately before the first publish: a 404 can become a 200 at any time.
+Generated projects depend on them as
+`triad-core = { package = "triad-rs-core", version = "=0.1.0" }`.
+`cargo triad new --version 0.1.0` writes that pin (`--version ^0.1` is kept as a requirement).
+`--git` is still available for a checkout. Re-check the names immediately before the next
+publish: a free name can be taken at any time.
 
 ## What is publishable
 
@@ -68,7 +69,7 @@ A crate can only be published after the crates it depends on are on the registry
 1. `triad-rs-core`
 2. `triad-rs-cli`, `triad-rs-runtime` (either order)
 3. `triad-rs-http`, `triad-rs-store-postgres` (either order)
-4. `cargo-triad` (independent; publish last, because re-enabling `cargo triad new --version` needs the core and cli crates on the registry)
+4. `cargo-triad` (independent; publish last so `cargo triad new --version` matches crates that are already on the registry)
 
 ```sh
 # Dry runs: safe, upload nothing.
@@ -89,12 +90,12 @@ cargo publish -p cargo-triad
 `cargo publish` also needs a clean git tree (or `--allow-dirty`), and a published version can
 never be changed or deleted. It can only be yanked (`cargo yank --version 0.1.0 triad-rs-core`).
 
-## After publishing
+## After the 0.1.0 release
 
-1. Make `cargo triad new` default to crates.io versions (today the default is a git
-   dependency and `--version` is refused until the crates exist on the registry) and allow `--version X`.
-2. Update the quickstart's install line to `cargo install cargo-triad`.
-3. Tag the release, for example `git tag v0.1.0 && git push origin v0.1.0`.
+`cargo triad new` defaults to a pinned crates.io version, `--version X.Y.Z` writes `=X.Y.Z`, and
+the quickstart installs with `cargo install cargo-triad`. The next release still needs an
+explicit go-ahead; do not publish from a feature branch. Tag a release only when asked, for
+example `git tag v0.1.1 && git push origin v0.1.1`.
 
 ## Do you need CI/CD to ship a crate?
 

@@ -81,4 +81,4 @@ A panic in `decide` or `evolve` is reported as a failed scenario, and it is stil
 fn spec() { triad_core::assert_passes(&my_app::app()); }  // strict
 ```
 
-After any intended model change, run `TRIAD_UPDATE=1 cargo test -p <app> --test snapshot`, then `scripts/check.sh`.
+After any intended model change, regenerate a committed snapshot with `TRIAD_UPDATE=1 cargo test -p <app> --test snapshot` when that test exists (it refuses a breaking event change unless `TRIAD_ACCEPT_BREAKING=1`). Then, in the triad-rs repository, `scripts/check.sh`; in a standalone project, `cargo test` and `cargo triad check --strict`.

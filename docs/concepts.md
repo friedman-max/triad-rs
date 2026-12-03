@@ -27,7 +27,7 @@ An **aggregate** is a consistency boundary: one bank account, one task. Its stat
 
 `initial()` is the state before any event. Model the lifecycle explicitly, for example with `Status::New` rather than `Option<Self>`.
 
-Commands, events and errors are **enums** in serde's default external tagging, so `{"Deposit":{"amount_cents":500}}` is a command and `"Complete"` is a unit command. The variant name is the wire name everywhere: in the catalog, in HTTP bodies and in the event store.
+Commands, events and errors are **enums** in serde's default external tagging, so `{"Deposit":{"amount_cents":500}}` is a command and `"Complete"` is a unit command. The variant name is the wire name everywhere: in the catalog, in HTTP bodies and in the event store. The prelude re-exports the `Serialize`, `Deserialize` and `JsonSchema` derives; the crate that uses them must depend on `serde` and `schemars` directly, because the macros expand to paths in that crate.
 
 ## Declaration: what the aggregate promises — works today
 

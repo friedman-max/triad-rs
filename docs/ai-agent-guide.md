@@ -49,7 +49,7 @@ Do not say you are done until `scripts/check.sh` prints `ALL CHECKS PASSED` **an
 
 ## 3. Rules (the gate enforces most of them)
 
-1. **Domain crates are pure and synchronous.** No tokio, async, sqlx, axum, hyper, tower, reqwest, clap or `triad-cli` in a domain crate. `decide` and `evolve` take no clock, no randomness and no I/O; use `ctx.now_ms`, `ctx.actor`, or values passed in the command. Async code goes in a separate crate marked `[package.metadata.triad] role = "adapter"`.
+1. **Domain crates are pure and synchronous.** No tokio, async, sqlx, axum, hyper, tower, reqwest, clap or `triad-cli` in a domain crate of *this repository* (`scripts/check.sh` enforces it here). A `cargo triad new` project is one package: the domain and the thin `src/bin/triad.rs` share it, so that package does depend on `triad-cli`, and the denylist does not run there. Keep `decide` and `evolve` free of I/O anyway. They take no clock, no randomness and no I/O; use `ctx` (`now_ms`, `actor`, `tenant`, `aggregate_id`, `correlation_id`, `causation_id`) or values passed in the command. Async code in this repository goes in a crate marked `[package.metadata.triad] role = "adapter"`.
 2. **Every command needs a scenario.** When you add a variant, add it to `declaration()` and add a scenario. `check` prints the stub.
 3. **Declare** what each command may `emits` and `errors`. Undeclared behaviour fails in scenarios, and at runtime it is refused (`triad.undeclared_behaviour`, nothing saved).
 4. **Use serde's default external tagging** for command and event enums. Never use `#[serde(tag/untagged/flatten/skip/other)]` or `#[schemars(skip)]` on them.
@@ -58,7 +58,7 @@ Do not say you are done until `scripts/check.sh` prints `ALL CHECKS PASSED` **an
 7. **Every `when` needs an outcome:** `then_events`, `then_no_events` or `then_error`. `.at(ms)` and `.as_actor(..)` go **before** the `when` they affect.
 8. **`evolve` is total.** Use saturating or checked arithmetic and never panic. Put validation in `decide`.
 9. **Never hand-edit `triad.model.json`.** Regenerate it with `TRIAD_UPDATE=1 cargo test -p <app> --test snapshot`, then review the diff.
-10. **Never rename or remove an event variant that may already be stored.** Event versioning and upcasters are **planned** (DESIGN §4.6). Today, add a new variant instead.
+10. **Do not rename or remove a stored event, or add a required field, without an upcaster.** `cargo triad check --against triad.model.json` fails when the committed catalog would no longer load. Bump `EventDecl::version` and register `upcast_from` (or `upcast_renamed_from` for a rename), or add `#[serde(default)]` so the new field is not required. See [patterns.md](patterns.md).
 
 ## 4. Recipes
 
@@ -126,15 +126,17 @@ Fix the cause the message names. Do not weaken the expectation unless the behavi
 None of these exist yet:
 
 - `#[derive(Model)]`;
-- `triad test`, `triad dev`, `triad diff`, and installing from crates.io (not published; install from git);
+- `triad test`, `triad dev`, `triad diff` (the snapshot diff and `check --against` exist; a `triad diff` command does not);
 - the `affected`, `path` and `explain_error` queries;
 - an MCP server;
 - property tests (`triad-test`) and simulation (`triad-sim`);
-- projections and process managers;
+- a hosted projection or process-manager runtime (the `read_all` log, `Policy`, and the process-as-aggregate pattern exist; see [patterns.md](patterns.md));
 - OpenAPI and AsyncAPI output;
-- idempotency keys;
-- authentication;
+- transactional HTTP idempotency keys (a key inside `decide` works today);
+- a built-in identity system (`AggregateRoute::authorize` is the hook);
 - SNS fan-out or other brokers;
 - generated IaC.
+
+`cargo install cargo-triad` works. 0.1.0 is the published release.
 
 If a task needs one of them, say that it is planned (see [status.md](status.md)) and propose a manual alternative.

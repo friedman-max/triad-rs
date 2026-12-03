@@ -141,6 +141,15 @@ impl<A: Spec> Entry<A> {
                     name: e.name.to_owned(),
                     doc: e.doc.to_owned(),
                     version: e.version,
+                    upcast_from: e
+                        .upcasters
+                        .iter()
+                        .map(|step| crate::catalog::UpcastSource {
+                            name: step.from_name.to_owned(),
+                            from_version: step.from_version,
+                            to_version: step.to_version,
+                        })
+                        .collect(),
                 })
                 .collect(),
             errors: declaration

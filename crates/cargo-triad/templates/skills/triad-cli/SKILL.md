@@ -5,7 +5,7 @@ description: Use when running or interpreting the per-app triad-rs CLI (`cargo t
 
 # `cargo triad` and the per-app model binary
 
-Install the tool once: `cargo install --git https://github.com/justhamade/triad-rs cargo-triad`. The repository is private: if Cargo cannot authenticate, ask the user before running `gh auth setup-git` (it edits their global `~/.gitconfig`), or set `CARGO_NET_GIT_FETCH_WITH_CLI=true` for the one command. Never run `cargo add triad-core` or `triad-cli` from crates.io: those names belong to an unrelated project. `cargo install cargo-triad` from crates.io is **planned** (not published). `cargo triad` is a Cargo external subcommand with three jobs:
+Install the tool once: `cargo install cargo-triad` (crates.io, 0.1.0). Never run `cargo add triad-core` or `triad-cli`: those names on crates.io belong to an unrelated project; the packages are `triad-rs-core` and `triad-rs-cli`, which `cargo triad new` pins for you. `cargo triad` is a Cargo external subcommand with three jobs:
 
 | Command | Does |
 |---|---|
@@ -40,7 +40,7 @@ Exit code 2 means a usage error. Parsing is strict: unknown flags and stray argu
 
 | Script | Does | Needs |
 |---|---|---|
-| `scripts/check.sh` | fmt check, clippy `-D warnings`, `cargo test --workspace`, and the dependency denylist for domain crates. Prints `ALL CHECKS PASSED` | Rust |
+| `scripts/check.sh` | **triad-rs repository only.** fmt check, clippy `-D warnings`, `cargo test --workspace`, and the dependency denylist for domain crates. Prints `ALL CHECKS PASSED`. A standalone project uses `cargo test` and `cargo triad check --strict` instead | Rust |
 | `scripts/check-docs.sh` | Markdown links and anchors; re-runs every `$ ` block in `docs/cli.md` and compares the output; skill frontmatter; `bash -n`/shellcheck; compose config; hadolint; terraform validate. Prints `DOCS CHECKS PASSED` | Python 3; other tools are optional (`SKIPPED`) |
 
 Always check the **exit code** (`scripts/check.sh; echo $?`). Do not rely only on grepping the output.

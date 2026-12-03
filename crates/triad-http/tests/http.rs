@@ -5,12 +5,18 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use bank::Account;
+use bank::{Account, AccountCommand};
 use http_body_util::BodyExt;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use triad_http::{aggregate_routes, model_routes};
-use triad_runtime::{MemoryStore, Runtime};
+use triad_core::{
+    Aggregate, App, CommandDecl, Ctx, Declaration, DomainError, ErrorDecl, EventDecl, Persistence,
+    Scenario, Spec,
+};
+use triad_http::{AggregateRoute, Problem, aggregate_routes, exec_problem_for, model_routes};
+use triad_runtime::{ExecError, ExecuteOptions, MemoryStore, Runtime};
 
 fn app() -> Router {
     let rt = Arc::new(Runtime::new(&bank::app(), MemoryStore::new()));
@@ -121,4 +127,220 @@ async fn unknown_aggregates_are_404_and_model_is_served() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(model["app"], "bank");
     assert_eq!(model["aggregates"][0]["name"], "Account");
+}
+
+#[tokio::test]
+async fn exec_problem_for_needs_no_turbofish() {
+    let rt = Runtime::new(&bank::app(), MemoryStore::new());
+    let id = "acc".to_owned();
+    rt.execute::<Account>(
+        &id,
+        &AccountCommand::Open {
+            owner: "a".into(),
+            overdraft_limit_cents: 0,
+        },
+        &Ctx::default(),
+    )
+    .await
+    .unwrap();
+    let err = rt
+        .execute_with::<Account>(
+            &id,
+            &AccountCommand::Deposit {
+                amount_cents: std::num::NonZeroU64::new(1).unwrap(),
+            },
+            &Ctx::default(),
+            ExecuteOptions::at_version(0),
+        )
+        .await
+        .unwrap_err();
+    let problem = exec_problem_for(&rt, Account::NAME, &err);
+    assert_eq!(problem.code, "triad.conflict");
+    assert!(matches!(err, ExecError::Conflict));
+}
+
+fn header_app() -> Router {
+    let rt = Arc::new(Runtime::new(&bank::app(), MemoryStore::new()));
+    AggregateRoute::<Account, MemoryStore>::new("/accounts")
+        .authorize(|headers| {
+            match headers
+                .get("x-tenant")
+                .and_then(|value| value.to_str().ok())
+                .filter(|value| !value.is_empty())
+            {
+                Some(tenant) => Ok(triad_http::request_ctx(headers).with_tenant(tenant)),
+                None => Err(Problem::new(
+                    StatusCode::UNAUTHORIZED,
+                    "auth.required",
+                    "missing tenant",
+                )),
+            }
+        })
+        .map_id(|ctx, raw| Ok(format!("{}:{raw}", ctx.tenant.clone().unwrap_or_default())))
+        .build()
+        .with_state(rt)
+}
+
+async fn send_headers(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+    headers: &[(&str, &str)],
+) -> (StatusCode, Value, Option<String>) {
+    let mut request = Request::builder().method(method).uri(uri);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let request = request
+        .header("content-type", "application/json")
+        .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let retry = response
+        .headers()
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, json, retry)
+}
+
+#[tokio::test]
+async fn authorize_and_map_id_scope_the_aggregate() {
+    let app = header_app();
+    let open = json!({"Open": {"owner": "ada", "overdraft_limit_cents": 0}});
+    let (status, body, _) = send_headers(
+        &app,
+        "POST",
+        "/accounts/acc/commands",
+        Some(open.clone()),
+        &[],
+    )
+    .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("auth.required"))
+    );
+    let (status, body, _) = send_headers(
+        &app,
+        "POST",
+        "/accounts/acc/commands",
+        Some(open),
+        &[("x-tenant", "acme")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["id"], "acme:acc");
+    let (status, _, _) =
+        send_headers(&app, "GET", "/accounts/acc", None, &[("x-tenant", "other")]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body, _) =
+        send_headers(&app, "GET", "/accounts/acc", None, &[("x-tenant", "acme")]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["state"]["balance_cents"], 0);
+}
+
+#[tokio::test]
+async fn a_stale_expected_version_is_409_with_retry_after() {
+    let app = app();
+    let open = json!({"Open": {"owner": "ada", "overdraft_limit_cents": 0}});
+    let (status, _, _) =
+        send_headers(&app, "POST", "/accounts/acc/commands", Some(open), &[]).await;
+    assert_eq!(status, StatusCode::OK);
+    let deposit = json!({"Deposit": {"amount_cents": 10}});
+    let (status, body, retry) = send_headers(
+        &app,
+        "POST",
+        "/accounts/acc/commands",
+        Some(deposit),
+        &[("x-expected-version", "0")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "triad.conflict");
+    assert_eq!(retry.as_deref(), Some("0"));
+    let (status, body, _) = send_headers(&app, "GET", "/accounts/acc", None, &[]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["version"], 1);
+}
+
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+struct Bomb {
+    n: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+enum BombCmd {
+    Explode,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+enum BombEvt {
+    Ticked,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+struct Nope;
+
+impl std::fmt::Display for Nope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("nope")
+    }
+}
+impl std::error::Error for Nope {}
+impl DomainError for Nope {
+    fn code(&self) -> &'static str {
+        "bomb.nope"
+    }
+}
+
+impl Aggregate for Bomb {
+    const NAME: &'static str = "Bomb";
+    type Id = String;
+    type Command = BombCmd;
+    type Event = BombEvt;
+    type Error = Nope;
+    fn initial() -> Self {
+        Self::default()
+    }
+    fn decide(&self, _: &BombCmd, _: &Ctx) -> Result<Vec<BombEvt>, Nope> {
+        panic!("decide blew up");
+    }
+    fn evolve(&mut self, _: &BombEvt) {}
+    fn declaration() -> Declaration {
+        Declaration::new()
+            .command(CommandDecl::new("Explode").emits(["Ticked"]))
+            .event(EventDecl::new("Ticked"))
+            .error(ErrorDecl::new("bomb.nope"))
+    }
+}
+
+impl Spec for Bomb {
+    fn scenarios() -> Vec<Scenario<Self>> {
+        Vec::new()
+    }
+}
+
+#[tokio::test]
+async fn a_panic_in_decide_is_a_problem_not_a_dropped_connection() {
+    let rt = Arc::new(Runtime::new(
+        &App::new("bombs").aggregate::<Bomb>(Persistence::EventSourced),
+        MemoryStore::new(),
+    ));
+    let app = aggregate_routes::<Bomb, MemoryStore>("/bombs").with_state(Arc::clone(&rt));
+    let (status, body, _) = send_headers(
+        &app,
+        "POST",
+        "/bombs/b1/commands",
+        Some(json!("Explode")),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(body["code"], "triad.internal");
+    assert_eq!(body["detail"], "internal error; see the server log");
+    assert_eq!(rt.load::<Bomb>(&"b1".to_owned()).await.unwrap().version, 0);
 }

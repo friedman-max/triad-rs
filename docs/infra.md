@@ -28,18 +28,22 @@ This page explains how a triad-rs service runs in each environment. One binary, 
 
 ## PostgreSQL
 
-`triad-store-postgres` (sqlx 0.8, rustls, no OpenSSL) runs its embedded migrations on `migrate()`; `bank-server` calls it at startup. It creates three tables:
+`triad-store-postgres` (sqlx 0.8, rustls, no OpenSSL) runs its embedded migrations on `migrate()`; `bank-server` calls it at startup. Migrations are recorded in `triad_schema_migrations`, not in sqlx's `_sqlx_migrations`, so an application can run `sqlx::migrate!` against the same database. They are idempotent and safe to run at every start. Your own tables go in your own sqlx migrations; the bullets under "How writes behave" say how.
 
 | Table | Used for | Key |
 |---|---|---|
-| `triad_events` | Event-sourced aggregates | `(aggregate, stream_id, version)`, the concurrency guard |
+| `triad_events` | Event-sourced aggregates, plus schema version, event id and actor/tenant/correlation | `(aggregate, stream_id, version)`, the concurrency guard |
 | `triad_states` | State-stored aggregates | `(aggregate, stream_id)` plus a `version` column |
 | `triad_outbox` | Every event, written in the same transaction | `id` (bigserial), `published_at` |
+| `triad_log` | Global order of every event, including state-stored ones, for projections | `position` (bigserial) |
+| `triad_schema_migrations` | Triad's own migration history | `version` |
 
 How writes behave:
 
-- **Concurrency.** The writer that loaded an old version gets `StoreError::Conflict`, which becomes HTTP `409 triad.conflict`. The runtime does not retry.
-- **Migrations.** They are idempotent and run at every start. sqlx serializes concurrent runs with an advisory lock.
+- **Concurrency.** The writer that loaded an old version gets `StoreError::Conflict`, which becomes HTTP `409 triad.conflict`. `Runtime::execute` does not retry unless the caller passes `ExecuteOptions::retrying`.
+- **Migrations.** `PostgresStore::migrate` applies the embedded SQL to `triad_schema_migrations` and is safe on every start. It does not take sqlx's advisory lock (that lock belongs to `_sqlx_migrations`). Run one `migrate()` at process start rather than from every request.
+- **Pool.** `PostgresStore::connect` uses a 5-connection pool and a 2-second acquire timeout, so a database outage fails a request (and `/readyz`) in about 2 seconds rather than sqlx's 30-second default. `connect_with` / `connect_configured` change the pool. `/healthz` does not touch the database; point a load balancer that would kill tasks at `/healthz`, and use `/readyz` as a dependency probe.
+- **Own tables.** Add them with your own `sqlx::migrate!("./migrations")` against the same pool. Triad will not see those rows, and your migrator will not see triad's. Do not create tables inside `triad_schema_migrations`.
 - **TLS to RDS.** Use `sslmode=verify-full` and the RDS CA bundle. The Docker image ships it at `/etc/ssl/certs/rds-global-bundle.pem`. The Terraform parameter group sets `rds.force_ssl = 1`, so plain connections are refused.
 
 The TLS path to a real RDS instance is **not verified**: no AWS was used, and no TLS database connection was tested.
@@ -52,7 +56,7 @@ POST /accounts/a/commands ──▶ one DB transaction: events (or state row) + 
                         relay (every 1s, in bank-server) ──▶ SQS SendMessage ──▶ mark published
 ```
 
-- **At-least-once.** A crash after the send but before the mark re-sends the message. `outbox_id` is stable across re-sends of the *same row*, but it is only unique within one database (Postgres `BIGSERIAL`) or one process (`MemoryStore` restarts ids at 1). After an in-memory restart, a rebuilt database, or two environments sharing a queue, the same id can name a different event. For event-sourced aggregates, `(aggregate, stream_id, version)` is unique per event and is the safer key across restarts; for state-stored aggregates all events of one save share the row's new version, so `version` alone is not a dedupe key. A globally unique event id is **planned** (M1b).
+- **At-least-once.** A crash after the send but before the mark re-sends the message. `outbox_id` is stable across re-sends of the *same row*, but it is only unique within one database (Postgres `BIGSERIAL`) or one process (`MemoryStore` restarts ids at 1). Each stored event also has an `event_id` on `triad_events` / `triad_log` (unique within the process that wrote it). For event-sourced aggregates, `(aggregate, stream_id, version)` is unique per event; for state-stored aggregates all events of one save share the row's new version, so `version` alone is not a dedupe key. Projections should read `triad_log` via `read_all`, not the outbox: `mark_published` is one global cursor.
 - **Several replicas.** The Postgres store claims rows for a 30-second lease (`FOR UPDATE SKIP LOCKED`), so two relays do not normally send the same row at the same time. If a batch (up to 100 sends) outlasts the lease — for example under SQS throttling — another replica may re-claim unmarked rows. SQS standard queues do not preserve order; consumers should order event-sourced messages by `version`.
 - **Messages are sent one by one**, each marked right after its send.
 - **SNS fan-out is not built.** Put an SNS topic in front yourself if you need fan-out. A broker abstraction is **planned** (M2b).

@@ -177,9 +177,10 @@ async fn a_separate_password_is_applied_to_the_url() {
         eprintln!("skipped: set TRIAD_TEST_DATABASE_URL to run Postgres integration tests");
         return;
     };
-    // The local test server uses trust auth, so any password is accepted; this checks parsing
-    // and that the options path connects at all.
-    let store = PostgresStore::connect_with_password(&url, Some("p@ss/w:rd?"))
+    // Take the password out of the URL and pass it separately, so a server that checks
+    // passwords (the CI image uses scram-sha-256) only connects if that argument is applied.
+    let (bare, password) = split_url_password(&url);
+    let store = PostgresStore::connect_with_password(&bare, password.as_deref())
         .await
         .expect("connect");
     store.ping().await.expect("ping");
@@ -241,4 +242,148 @@ async fn concurrent_relays_never_claim_the_same_rows() {
     let mut ids = a;
     ids.extend(b);
     store.mark_published(&ids).await.unwrap();
+}
+
+#[test]
+fn split_url_password_keeps_the_host() {
+    let (bare, password) = split_url_password("postgres://triad:triad@localhost:5432/triad");
+    assert_eq!(bare, "postgres://triad@localhost:5432/triad");
+    assert_eq!(password.as_deref(), Some("triad"));
+    assert_eq!(
+        split_url_password("postgres://localhost/triad"),
+        ("postgres://localhost/triad".to_owned(), None)
+    );
+}
+
+#[test]
+fn default_acquire_timeout_fails_fast() {
+    assert!(
+        triad_store_postgres::PoolConfig::default().acquire_timeout
+            <= std::time::Duration::from_secs(2)
+    );
+}
+
+#[tokio::test]
+async fn triad_migrations_leave_sqlx_migrations_alone() {
+    let Some(store) = store().await else {
+        return;
+    };
+    store.migrate().await.expect("second triad migrate");
+
+    let dir = std::env::temp_dir().join(format!(
+        "triad-app-mig-{}-{}",
+        std::process::id(),
+        unique("mig")
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("migrations")).unwrap();
+    std::fs::write(
+        dir.join("migrations/20261203120000_app.sql"),
+        "CREATE TABLE IF NOT EXISTS app_notes (id INT PRIMARY KEY);\n",
+    )
+    .unwrap();
+    let app = sqlx::migrate::Migrator::new(dir.join("migrations"))
+        .await
+        .expect("app migrator");
+    app.run(store.pool())
+        .await
+        .expect("app migrate after triad");
+    app.run(store.pool())
+        .await
+        .expect("app migrate second boot");
+    store.migrate().await.expect("triad migrate after the app");
+
+    let sqlx_versions: Vec<i64> =
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        sqlx_versions,
+        vec![20_261_203_120_000],
+        "triad must not write the application's migration table: {sqlx_versions:?}"
+    );
+    let triad_has_app: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM triad_schema_migrations WHERE version = 20261203120000",
+    )
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        triad_has_app, 0,
+        "the app migration must not land in triad's table"
+    );
+    let triad_versions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM triad_schema_migrations")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert!(triad_versions >= 3, "triad recorded its own migrations");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Splits `postgres://user:password@host/db` into a URL without the password and that password.
+fn split_url_password(url: &str) -> (String, Option<String>) {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return (url.to_owned(), None);
+    };
+    let Some((userinfo, host)) = rest.split_once('@') else {
+        return (url.to_owned(), None);
+    };
+    let Some((user, password)) = userinfo.split_once(':') else {
+        return (url.to_owned(), None);
+    };
+    (
+        format!("{scheme}://{user}@{host}"),
+        Some(password.to_owned()),
+    )
+}
+
+#[tokio::test]
+async fn acquire_timeout_is_the_configured_budget() {
+    let Ok(url) = std::env::var("TRIAD_TEST_DATABASE_URL") else {
+        eprintln!("skipped: set TRIAD_TEST_DATABASE_URL to run Postgres integration tests");
+        return;
+    };
+    let store = triad_store_postgres::PostgresStore::connect_with(
+        &url,
+        triad_store_postgres::PoolConfig {
+            max_connections: 1,
+            acquire_timeout: std::time::Duration::from_millis(200),
+            idle_timeout: None,
+        },
+    )
+    .await
+    .expect("connect");
+    let held = store
+        .pool()
+        .acquire()
+        .await
+        .expect("hold the only connection");
+    let started = std::time::Instant::now();
+    let err = store.ping().await.expect_err("pool is exhausted");
+    let elapsed = started.elapsed();
+    drop(held);
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "acquire waited {elapsed:?}; error was {err}"
+    );
+    assert!(err.to_string().contains("store error"), "{err}");
+}
+
+#[tokio::test]
+async fn read_all_returns_events_in_position_order() {
+    let Some(store) = store().await else {
+        return;
+    };
+    let id = unique("log");
+    store
+        .append_events("Account", &id, 0, &[event(1)])
+        .await
+        .unwrap();
+    let page = store.read_all(0, 10_000).await.unwrap();
+    let mine: Vec<_> = page.iter().filter(|row| row.stream_id == id).collect();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].schema_version, 1);
+    assert!(!mine[0].event_id.is_empty());
+    assert!(mine[0].position > 0);
 }

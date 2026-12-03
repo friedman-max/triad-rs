@@ -19,6 +19,6 @@ Change requested: $ARGUMENTS
 3. **New aggregate:** follow `docs/tutorial.md` steps 2–7, then register it in `app()` with the persistence the user asked for. If they did not say, choose `EventSourced` when history matters and `StateStored` otherwise, and state your choice.
 4. Write scenarios: a happy path, and one per declared error. Repeat until `check --json --strict` exits 0.
 5. Never rename or remove event variants that may already be stored. Event versioning is planned, not built.
-6. Run `TRIAD_UPDATE=1 cargo test -q -p <app> --test snapshot`, then `scripts/check.sh` (exit 0).
+6. If the project has a snapshot test, run `TRIAD_UPDATE=1 cargo test -q -p <app> --test snapshot`. In the triad-rs repository finish with `scripts/check.sh` (exit 0). In a standalone project finish with `cargo test` and `cargo triad check --strict`.
 
 Summarize what was added and paste the new `describe` output.
