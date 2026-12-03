@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+aws_region        = "us-east-1"
+alb_ingress_cidrs = ["203.0.113.10/32"] # who may call the (unauthenticated) API
+image_tag         = "v1"                 # tag you pushed to the ECR repo (see README)
+# certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/..."
+# db_deletion_protection = false        # set before `terraform destroy`
+# allow_destroy_with_data = true     # only for throwaway teardown (empties S3/ECR)
