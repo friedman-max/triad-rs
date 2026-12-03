@@ -1,26 +1,16 @@
-//! The committed `triad.model.json` must match the code. On mismatch, regenerate it with
-//! `TRIAD_UPDATE=1 cargo test -p bank --test snapshot` (or the `describe` command printed below).
+//! The committed `triad.model.json` must match the code. On mismatch the failure is a structural
+//! diff, and a breaking stored-event change is called out separately. Regenerate with
+//! `TRIAD_UPDATE=1 cargo test -p bank --test snapshot` (refused when the diff is breaking,
+//! unless `TRIAD_ACCEPT_BREAKING=1` is set as well).
 
 use std::path::Path;
 
 #[test]
 fn committed_model_matches_the_code() {
-    let catalog = bank::app().catalog().without_locations();
-    let mut actual = serde_json::to_string_pretty(&catalog).unwrap();
-    actual.push('\n');
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("triad.model.json");
-    if std::env::var_os("TRIAD_UPDATE").is_some() {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "TRIAD_UPDATE rewrites the snapshot and must not be set in CI"
-        );
-        std::fs::write(&path, &actual).unwrap();
-        return;
-    }
-    let expected = std::fs::read_to_string(&path).unwrap_or_default();
-    assert_eq!(
-        expected, actual,
-        "examples/bank/triad.model.json is out of date.\n         Regenerate: cargo run -q -p bank-triad -- describe --json --no-locations \
-         > examples/bank/triad.model.json\n         (or TRIAD_UPDATE=1 cargo test -p bank --test snapshot)"
+    triad_core::assert_model_snapshot(
+        &bank::app().catalog(),
+        &path,
+        "cargo run -q -p bank-triad -- describe --json --no-locations > examples/bank/triad.model.json",
     );
 }

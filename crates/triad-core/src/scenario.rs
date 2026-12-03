@@ -186,6 +186,10 @@ impl<A: Aggregate> Scenario<A> {
                     ctx: (step.ctx != default_ctx).then(|| CtxModel {
                         now_ms: step.ctx.now_ms,
                         actor: step.ctx.actor.clone(),
+                        tenant: step.ctx.tenant.clone(),
+                        aggregate_id: step.ctx.aggregate_id.clone(),
+                        correlation_id: step.ctx.correlation_id.clone(),
+                        causation_id: step.ctx.causation_id.clone(),
                     }),
                     then: step.expect.iter().map(Expect::to_json).collect(),
                 })

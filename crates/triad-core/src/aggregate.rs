@@ -14,15 +14,27 @@ use crate::scenario::Scenario;
 /// Deterministic inputs the caller supplies to `decide`.
 ///
 /// Anything non-deterministic (clock, randomness, ids) is decided by the caller and passed in
-/// here or inside the command, which keeps `decide` pure. `#[non_exhaustive]`: M1 adds fields
-/// (aggregate id, tenant, correlation id), so build values with [`Ctx::new`] / [`Ctx::default`].
+/// here or inside the command, which keeps `decide` pure. `#[non_exhaustive]`: further fields
+/// may be added, so build values with [`Ctx::new`] / [`Ctx::default`] and the `with_*` methods.
+///
+/// `tenant`, `aggregate_id`, `correlation_id` and `causation_id` are optional context the edge
+/// fills in. The runtime copies them onto stored events, and sets `aggregate_id` from the id it
+/// was called with when the caller left it empty, so `decide` can see its own id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Ctx {
     /// Milliseconds since the Unix epoch, as seen by the caller.
     pub now_ms: i64,
-    /// Authenticated actor, if any.
+    /// Authenticated actor, if any. The HTTP `x-actor` header is not authenticated by itself.
     pub actor: Option<String>,
+    /// Tenant the caller is acting in, when the service is multi-tenant.
+    pub tenant: Option<String>,
+    /// Id of the aggregate instance the command targets.
+    pub aggregate_id: Option<String>,
+    /// Id that ties this command to the rest of a request or business process.
+    pub correlation_id: Option<String>,
+    /// Id of the event or command that caused this one, when a policy dispatched it.
+    pub causation_id: Option<String>,
 }
 
 impl Ctx {
@@ -31,6 +43,10 @@ impl Ctx {
         Self {
             now_ms,
             actor: None,
+            tenant: None,
+            aggregate_id: None,
+            correlation_id: None,
+            causation_id: None,
         }
     }
 
@@ -39,6 +55,66 @@ impl Ctx {
     pub fn with_actor(mut self, actor: impl Into<String>) -> Self {
         self.actor = Some(actor.into());
         self
+    }
+
+    /// Sets the tenant.
+    #[must_use]
+    pub fn with_tenant(mut self, tenant: impl Into<String>) -> Self {
+        self.tenant = Some(tenant.into());
+        self
+    }
+
+    /// Sets the aggregate id.
+    #[must_use]
+    pub fn with_aggregate_id(mut self, id: impl Into<String>) -> Self {
+        self.aggregate_id = Some(id.into());
+        self
+    }
+
+    /// Sets the correlation id.
+    #[must_use]
+    pub fn with_correlation_id(mut self, id: impl Into<String>) -> Self {
+        self.correlation_id = Some(id.into());
+        self
+    }
+
+    /// Sets the causation id.
+    #[must_use]
+    pub fn with_causation_id(mut self, id: impl Into<String>) -> Self {
+        self.causation_id = Some(id.into());
+        self
+    }
+}
+
+/// Rewrites one stored event payload into a newer schema.
+///
+/// The function receives the full externally tagged JSON (`{"TrialStarted": {..}}`) and returns
+/// the same shape at `to_version`. It must be pure. A panic is reported as corrupt data.
+pub type UpcastFn = fn(Value) -> Result<Value, String>;
+
+/// One step of an event upcaster chain. Build it with [`EventDecl::upcast_from`] or
+/// [`EventDecl::upcast_renamed_from`]; those set `to_version` to `from_version + 1`.
+#[derive(Clone, Copy)]
+pub struct UpcastStep {
+    /// Wire name of the stored event this step reads (the current name, or the name before a rename).
+    pub from_name: &'static str,
+    /// Schema version this step reads.
+    pub from_version: u32,
+    /// Schema version of the payload the function returns. The chain stops when this equals the
+    /// event's declared [`EventDecl::version`].
+    pub to_version: u32,
+    /// Pure rewrite of the full event JSON.
+    pub apply: UpcastFn,
+}
+
+impl std::fmt::Debug for UpcastStep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UpcastStep")
+            .field("from_name", &self.from_name)
+            .field("from_version", &self.from_version)
+            .field("to_version", &self.to_version)
+            .field("apply", &"<fn>")
+            .finish()
     }
 }
 
@@ -138,8 +214,11 @@ pub struct EventDecl {
     pub name: &'static str,
     /// Human explanation.
     pub doc: &'static str,
-    /// Schema version of this event (bump on breaking change).
+    /// Schema version of this event. Bump it when a stored payload would no longer deserialize,
+    /// and register an [`UpcastStep`] for every older version that may already be stored.
     pub version: u32,
+    /// Upcasters from older stored payloads (and from a previous wire name, after a rename).
+    pub upcasters: Vec<UpcastStep>,
 }
 
 impl EventDecl {
@@ -149,6 +228,7 @@ impl EventDecl {
             name,
             doc: "",
             version: 1,
+            upcasters: Vec::new(),
         }
     }
     /// Sets the doc string.
@@ -157,8 +237,49 @@ impl EventDecl {
         self
     }
     /// Sets the event schema version.
+    ///
+    /// New events are stored at this version. Payloads stored at an older version are passed
+    /// through the upcasters before they are deserialized.
     pub fn version(mut self, version: u32) -> Self {
         self.version = version;
+        self
+    }
+
+    /// Rewrites a stored payload of this event at `from_version` into `from_version + 1`.
+    ///
+    /// `apply` receives and returns the full externally tagged JSON. Call this once per stored
+    /// version the chain must cross (`1 → 2`, then `2 → 3`). The gate treats a new required
+    /// field or a type change as safe only when the chain reaches [`version`](Self::version)
+    /// from the previously released version. A `#[serde(default)]` (so the field is not
+    /// required) needs no upcaster and no version bump.
+    #[must_use]
+    pub fn upcast_from(mut self, from_version: u32, apply: UpcastFn) -> Self {
+        let to_version = from_version.saturating_add(1);
+        self.upcasters.push(UpcastStep {
+            from_name: self.name,
+            from_version,
+            to_version,
+            apply,
+        });
+        self
+    }
+
+    /// Like [`upcast_from`](Self::upcast_from), but the stored event used the wire name `old_name`
+    /// (a rename or a split). `apply` must return JSON tagged with this event's current name.
+    #[must_use]
+    pub fn upcast_renamed_from(
+        mut self,
+        old_name: &'static str,
+        from_version: u32,
+        apply: UpcastFn,
+    ) -> Self {
+        let to_version = from_version.saturating_add(1);
+        self.upcasters.push(UpcastStep {
+            from_name: old_name,
+            from_version,
+            to_version,
+            apply,
+        });
         self
     }
 }

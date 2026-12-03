@@ -7,7 +7,8 @@ use serde::Serialize;
 use crate::app::App;
 use crate::catalog::{AggregateModel, Catalog};
 use crate::naming::{
-    VariantShape, is_pascal_case, is_valid_error_code, schema_variant_names, variant_shape,
+    VariantShape, command_struct_fields, is_pascal_case, is_valid_error_code, schema_variant_names,
+    variant_shape,
 };
 use crate::scenario::ScenarioResult;
 
@@ -95,6 +96,9 @@ pub enum ViolationKind {
     /// An `Aggregate`/`Spec` associated function (`declaration`, `scenarios`, `invariants`,
     /// `state_schema`, or a `JsonSchema` impl) panicked while the model was built.
     SpecPanicked,
+    /// A stored event (or an opted-in state schema) changed in a way that existing rows will
+    /// not deserialize, and no upcaster or `#[serde(default)]` covers the change.
+    EventBreakingChange,
 }
 
 /// A problem found by [`check`].
@@ -136,13 +140,13 @@ impl Violation {
             stub: None,
         }
     }
-    fn error(kind: ViolationKind, message: String) -> Self {
+    pub(crate) fn error(kind: ViolationKind, message: String) -> Self {
         Self::new(kind, Severity::Error, message)
     }
-    fn warning(kind: ViolationKind, message: String) -> Self {
+    pub(crate) fn warning(kind: ViolationKind, message: String) -> Self {
         Self::new(kind, Severity::Warning, message)
     }
-    fn aggregate(mut self, name: &str) -> Self {
+    pub(crate) fn aggregate(mut self, name: &str) -> Self {
         self.aggregate = Some(name.to_owned());
         self
     }
@@ -390,8 +394,30 @@ fn check_declaration(aggregate: &AggregateModel, violations: &mut Vec<Violation>
             .aggregate(name);
             if what == "command" {
                 violation = violation.command(variant);
+                let events = aggregate
+                    .events
+                    .iter()
+                    .map(|event| format!("\"{}\"", event.name))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let errors = aggregate
+                    .errors
+                    .iter()
+                    .map(|error| format!("\"{}\"", error.code))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let emits = if events.is_empty() {
+                    "/* event variant names this command may emit */".to_owned()
+                } else {
+                    events
+                };
+                let error_list = if errors.is_empty() {
+                    "/* error codes this command may return */".to_owned()
+                } else {
+                    errors
+                };
                 violation.stub = Some(format!(
-                    ".command(CommandDecl::new(\"{variant}\").doc(\"\").emits([/* */]).errors([/* */]))"
+                    ".command(CommandDecl::new(\"{variant}\").doc(\"\").emits([{emits}]).errors([{error_list}]))"
                 ));
             } else {
                 violation.stub = Some(format!(".event(EventDecl::new(\"{variant}\"))"));
@@ -570,7 +596,21 @@ fn check_uncovered(aggregate: &AggregateModel, violations: &mut Vec<Violation>) 
             Some(VariantShape::Tuple) => {
                 "(/* payload: see `describe --aggregate` schemas.command */)".to_owned()
             }
-            _ => " { /* fields: see `describe --aggregate` schemas.command */ }".to_owned(),
+            _ => aggregate
+                .schemas
+                .as_ref()
+                .and_then(|schemas| command_struct_fields(&schemas.command, &command.name))
+                .map(|fields| {
+                    let body = fields
+                        .iter()
+                        .map(|(name, hint)| format!("{name}: /* {hint} */"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!(" {{ {body} }}")
+                })
+                .unwrap_or_else(|| {
+                    " { /* fields: see `describe --aggregate` schemas.command */ }".to_owned()
+                }),
         };
         violation.stub = Some(format!(
             "Self::scenario(\"TODO {cmd}: describe the behaviour\")\n    .given([/* events */])\n    .when({ty}::{cmd}{payload})\n    .then_events([/* events */])",

@@ -121,6 +121,17 @@ pub struct CommandModel {
     pub scenarios: Vec<String>,
 }
 
+/// An upcaster step recorded in the catalog (the function itself stays in the domain crate).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpcastSource {
+    /// Stored wire name this step reads.
+    pub name: String,
+    /// Schema version this step reads.
+    pub from_version: u32,
+    /// Schema version the step produces.
+    pub to_version: u32,
+}
+
 /// An event.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EventModel {
@@ -130,6 +141,10 @@ pub struct EventModel {
     pub doc: String,
     /// Schema version.
     pub version: u32,
+    /// Upcaster steps. Omitted when empty so older catalogs stay valid and the model hash of an
+    /// aggregate with no upcasters does not change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub upcast_from: Vec<UpcastSource>,
 }
 
 /// An error.
@@ -196,6 +211,18 @@ pub struct CtxModel {
     pub now_ms: i64,
     /// Actor passed to `decide`.
     pub actor: Option<String>,
+    /// Tenant passed to `decide`, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant: Option<String>,
+    /// Aggregate id passed to `decide`, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aggregate_id: Option<String>,
+    /// Correlation id passed to `decide`, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correlation_id: Option<String>,
+    /// Causation id passed to `decide`, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub causation_id: Option<String>,
 }
 
 /// Coverage that can be known without running anything.

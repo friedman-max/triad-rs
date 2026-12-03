@@ -107,6 +107,52 @@ pub fn variant_shape(schema: &Value, name: &str) -> Option<VariantShape> {
     None
 }
 
+/// Field names and a short type hint for a struct-shaped externally tagged variant.
+///
+/// Returns `None` when the variant is missing or is not a JSON object. Hints come from the
+/// schema (`string`, `integer`, …) so a scenario stub can name the fields it must fill in.
+pub fn command_struct_fields(schema: &Value, variant: &str) -> Option<Vec<(String, String)>> {
+    let payload = variant_payload(schema, variant)?;
+    let properties = payload.get("properties")?.as_object()?;
+    if properties.is_empty() && payload.get("type").and_then(Value::as_str) != Some("object") {
+        return None;
+    }
+    let mut fields: Vec<(String, String)> = properties
+        .iter()
+        .map(|(name, child)| (name.clone(), schema_type_hint(child)))
+        .collect();
+    fields.sort_by(|a, b| a.0.cmp(&b.0));
+    Some(fields)
+}
+
+fn variant_payload<'a>(schema: &'a Value, variant: &str) -> Option<&'a Value> {
+    let mut candidates: Vec<&Value> = vec![schema];
+    for key in ["oneOf", "anyOf"] {
+        if let Some(entries) = schema.get(key).and_then(Value::as_array) {
+            candidates.extend(entries);
+        }
+    }
+    for entry in candidates {
+        if let Some(payload) = entry.get("properties").and_then(|p| p.get(variant)) {
+            return Some(payload);
+        }
+    }
+    None
+}
+
+fn schema_type_hint(schema: &Value) -> String {
+    match schema.get("type").and_then(Value::as_str) {
+        Some("string") => "String".to_owned(),
+        Some("integer") => "integer".to_owned(),
+        Some("number") => "number".to_owned(),
+        Some("boolean") => "bool".to_owned(),
+        Some("array") => "array".to_owned(),
+        Some("object") => "object".to_owned(),
+        _ if schema.get("$ref").is_some() => "object".to_owned(),
+        _ => "value".to_owned(),
+    }
+}
+
 /// `true` for `PascalCase` identifiers (`Account`, `WasReset`): starts uppercase ASCII,
 /// then ASCII letters and digits only.
 pub fn is_pascal_case(name: &str) -> bool {
@@ -188,6 +234,22 @@ mod tests {
         assert_eq!(variant_shape(&schema, "Struct"), Some(VariantShape::Struct));
         assert_eq!(variant_shape(&schema, "Tuple"), Some(VariantShape::Tuple));
         assert_eq!(variant_shape(&schema, "Nope"), None);
+        assert_eq!(command_struct_fields(&schema, "Struct").unwrap(), vec![]);
+        let with_fields = json!({ "oneOf": [{
+            "type": "object",
+            "properties": { "Open": { "type": "object", "properties": {
+                "owner": { "type": "string" },
+                "limit": { "type": "integer" }
+            }, "required": ["owner", "limit"] } },
+            "required": ["Open"]
+        }]});
+        assert_eq!(
+            command_struct_fields(&with_fields, "Open").unwrap(),
+            vec![
+                ("limit".to_owned(), "integer".to_owned()),
+                ("owner".to_owned(), "String".to_owned()),
+            ]
+        );
         assert!(
             is_pascal_case("WasReset")
                 && !is_pascal_case("was_reset")
