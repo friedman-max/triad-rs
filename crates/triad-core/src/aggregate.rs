@@ -1,6 +1,7 @@
 //! The aggregate contract: pure `decide` and `evolve`, plus declarations.
 
 use std::fmt::{Debug, Display};
+use std::hash::Hash;
 use std::str::FromStr;
 
 use schemars::JsonSchema;
@@ -117,14 +118,15 @@ impl CommandDecl {
         self.doc = doc;
         self
     }
-    /// Declares the events this command may emit.
-    pub fn emits<const N: usize>(mut self, events: [&'static str; N]) -> Self {
-        self.emits = events.to_vec();
+    /// Declares the events this command may emit (repeated calls extend; accepts arrays,
+    /// slices of `&'static str` and shared consts).
+    pub fn emits(mut self, events: impl IntoIterator<Item = &'static str>) -> Self {
+        self.emits.extend(events);
         self
     }
     /// Declares the error codes this command may return.
-    pub fn errors<const N: usize>(mut self, codes: [&'static str; N]) -> Self {
-        self.errors = codes.to_vec();
+    pub fn errors(mut self, codes: impl IntoIterator<Item = &'static str>) -> Self {
+        self.errors.extend(codes);
         self
     }
 }
@@ -242,8 +244,11 @@ pub trait Aggregate: Clone + Debug + Serialize + DeserializeOwned + Send + Sync 
     const NAME: &'static str;
     /// Aggregate identity. Minted at the edge (never by `decide`); the catalog lists its schema.
     type Id: Clone
+        + Debug
+        + Eq
+        + Hash
         + Display
-        + FromStr
+        + FromStr<Err: Display>
         + Serialize
         + DeserializeOwned
         + JsonSchema

@@ -30,8 +30,10 @@ pub struct Catalog {
     /// Aggregates.
     pub aggregates: Vec<AggregateModel>,
     /// Infra resources (reserved; filled from M1).
+    #[serde(default)]
     pub resources: Vec<Value>,
     /// Declared coverage computed statically from scenarios. Measured results come from `check`.
+    #[serde(default)]
     pub coverage: DeclaredCoverage,
 }
 
@@ -153,11 +155,16 @@ pub struct ScenarioModel {
     pub source: String,
     /// `"command"` today; `"projection"` and `"reactor"` are reserved for M1/M2 so the shared
     /// TriadJS shape does not need a breaking change.
+    #[serde(default = "default_kind")]
     pub kind: String,
     /// Given events.
     pub given: Vec<Value>,
     /// Steps, each `when` a command `then` expectations.
     pub steps: Vec<StepModel>,
+}
+
+fn default_kind() -> String {
+    "command".to_owned()
 }
 
 /// One `when` + `then` step.
@@ -193,6 +200,10 @@ pub struct DeclaredCoverage {
     pub uncovered_commands: Vec<String>,
     /// Declared error codes that no scenario expects.
     pub errors_without_scenario: Vec<String>,
+    /// `Aggregate.Command` enum variants that exist but are missing from `declaration()`
+    /// (read from the command schema). Also part of the to-do list.
+    #[serde(default)]
+    pub undeclared_variants: Vec<String>,
 }
 
 /// Compact aggregate summary for `list_aggregates`.
@@ -312,7 +323,20 @@ pub(crate) fn compute_coverage(aggregates: &[AggregateModel]) -> DeclaredCoverag
             }
         }
     }
+    let mut undeclared = Vec::new();
+    for aggregate in aggregates {
+        let variants = aggregate
+            .schemas
+            .as_ref()
+            .and_then(|schemas| crate::naming::schema_variant_names(&schemas.command));
+        for variant in variants.unwrap_or_default() {
+            if !aggregate.commands.iter().any(|c| c.name == variant) {
+                undeclared.push(format!("{}.{}", aggregate.name, variant));
+            }
+        }
+    }
     DeclaredCoverage {
+        undeclared_variants: undeclared,
         commands_with_scenarios: format!("{}/{}", total - uncovered.len(), total),
         uncovered_commands: uncovered,
         errors_without_scenario: errors_without,
@@ -336,7 +360,11 @@ pub(crate) fn model_hash(aggregates: &[AggregateModel], resources: &[Value]) -> 
             aggregate
         })
         .collect();
-    let canonical = serde_json::to_string(&(blanked, resources)).unwrap_or_default();
+    // Round-trip through `Value` and write it with recursively sorted keys, so the hash does not
+    // depend on map ordering even if another crate enables serde_json's `preserve_order`.
+    let value = serde_json::to_value((blanked, resources)).unwrap_or_default();
+    let mut canonical = String::new();
+    write_canonical(&value, &mut canonical);
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in canonical.bytes() {
         hash ^= u64::from(byte);
@@ -384,5 +412,35 @@ mod tests {
             model_hash(&[changed], &[]),
             "user `source` fields must be hashed"
         );
+    }
+}
+
+fn write_canonical(value: &Value, out: &mut String) {
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<_> = map.iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(b.0));
+            out.push('{');
+            for (index, (key, inner)) in entries.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::String(key.clone()).to_string());
+                out.push(':');
+                write_canonical(inner, out);
+            }
+            out.push('}');
+        }
+        Value::Array(items) => {
+            out.push('[');
+            for (index, inner) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_canonical(inner, out);
+            }
+            out.push(']');
+        }
+        other => out.push_str(&other.to_string()),
     }
 }

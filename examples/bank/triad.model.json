@@ -3,7 +3,7 @@
   "generator": "triad-rs 0.0.1",
   "language": "rust",
   "app": "bank",
-  "model_hash": "fnv1a64:e506321a71253433",
+  "model_hash": "fnv1a64:884fa0dd74f57143",
   "aggregates": [
     {
       "name": "Account",
@@ -534,6 +534,7 @@
   "coverage": {
     "commands_with_scenarios": "3/3",
     "uncovered_commands": [],
-    "errors_without_scenario": []
+    "errors_without_scenario": [],
+    "undeclared_variants": []
   }
 }
