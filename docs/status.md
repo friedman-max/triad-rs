@@ -6,7 +6,7 @@ triad-rs is pre-release: there is no published crate and no stable API. Every ot
 - **Written, not yet run** means the files exist and have been checked statically (hadolint, `compose config`, `terraform fmt`/`validate`, trivy), but the containers have never been built or started and the Terraform has never been applied. Do not treat these as verified.
 - **Planned** means it is in [DESIGN.md](DESIGN.md) §13 and **does not exist yet**. Do not write code that expects it.
 
-Last checked against the code: 2026-12-03 (branch `docs-examples`).
+Last checked against the code: 2026-12-03.
 
 ## Works today
 

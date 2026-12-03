@@ -5,7 +5,7 @@ description: Use when running or interpreting the per-app triad-rs CLI (`cargo t
 
 # `cargo triad` and the per-app model binary
 
-Install the tool once: `cargo install --git https://github.com/justhamade/triad-rs cargo-triad`. The repository is private: if Cargo cannot authenticate, ask the user before running `gh auth setup-git` (it edits their global `~/.gitconfig`), or set `CARGO_NET_GIT_FETCH_WITH_CLI=true` for the one command. Until the work is merged to `main`, add `--branch docs-examples`. Never run `cargo add triad-core` or `triad-cli` from crates.io: those names belong to an unrelated project. `cargo install cargo-triad` from crates.io is **planned** (not published). `cargo triad` is a Cargo external subcommand with three jobs:
+Install the tool once: `cargo install --git https://github.com/justhamade/triad-rs cargo-triad`. The repository is private: if Cargo cannot authenticate, ask the user before running `gh auth setup-git` (it edits their global `~/.gitconfig`), or set `CARGO_NET_GIT_FETCH_WITH_CLI=true` for the one command. Never run `cargo add triad-core` or `triad-cli` from crates.io: those names belong to an unrelated project. `cargo install cargo-triad` from crates.io is **planned** (not published). `cargo triad` is a Cargo external subcommand with three jobs:
 
 | Command | Does |
 |---|---|

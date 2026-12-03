@@ -34,7 +34,7 @@ Aggregate + Spec + app()  ──▶  Runtime + Store + triad-http  ──▶  ba
 
 ## Golden rules
 
-0. **Install, don't clone.** The tooling is `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` (if that fails with `no matching package named cargo-triad`, the work has not reached `main` yet: add `--branch docs-examples`). The repository is private: if Cargo cannot authenticate, **ask the user** before running `gh auth setup-git` (it edits their global `~/.gitconfig`), or prefix the one command with `CARGO_NET_GIT_FETCH_WITH_CLI=true`. A new project is `cargo triad new <name>`. Cloning triad-rs is for contributors. `cargo triad doctor` checks the setup.
+0. **Install, don't clone.** The tooling is `cargo install --git https://github.com/justhamade/triad-rs cargo-triad`. The repository is private: if Cargo cannot authenticate, **ask the user** before running `gh auth setup-git` (it edits their global `~/.gitconfig`), or prefix the one command with `CARGO_NET_GIT_FETCH_WITH_CLI=true`. A new project is `cargo triad new <name>`. Cloning triad-rs is for contributors. `cargo triad doctor` checks the setup.
 1. **Orient before you edit.** Read `app()` in `src/lib.rs` (in this repository's examples: `examples/<app>/src/lib.rs`), then run `cargo triad describe --json --no-schemas` and `query uncovered_commands`.
 2. **Domain crates are pure and synchronous.** They may not use tokio, axum, sqlx and the like; `scripts/check.sh` enforces this. Async code goes in crates marked `[package.metadata.triad] role = "adapter"`.
 3. **Every command** is declared (`emits`, `errors`) and has scenarios. **Every declared error and event** is exercised (strict).

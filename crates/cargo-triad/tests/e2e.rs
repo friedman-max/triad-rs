@@ -283,16 +283,22 @@ fn the_default_source_is_a_git_dependency() {
     let parent = fresh_dir("git");
     let out = tool()
         .current_dir(&parent)
-        .args(["triad", "new", "g", "--branch", "docs-examples"])
+        .args(["triad", "new", "g"])
         .output()
         .unwrap();
     assert!(out.status.success());
     let manifest = std::fs::read_to_string(parent.join("g/Cargo.toml")).unwrap();
     assert!(
         manifest.contains(
-            r#"triad-core = { package = "triad-rs-core", git = "https://github.com/justhamade/triad-rs", branch = "docs-examples" }"#
+            r#"triad-core = { package = "triad-rs-core", git = "https://github.com/justhamade/triad-rs" }"#
         ),
         "{manifest}"
+    );
+    assert!(
+        "branch" not in manifest.split("triad-rs-core", 1)[-1].split("
+    ", 1)[0],
+        "default source should not pin a branch:
+    {manifest}"
     );
 }
 

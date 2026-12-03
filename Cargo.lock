@@ -543,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "bank"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "schemars",
  "serde",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "bank-server"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -575,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "bank-triad"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "bank",
  "serde_json",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "cargo-triad"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde_json",
 ]
@@ -1590,7 +1590,7 @@ dependencies = [
 
 [[package]]
 name = "ledger"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "schemars",
  "serde",
@@ -1601,7 +1601,7 @@ dependencies = [
 
 [[package]]
 name = "ledger-triad"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ledger",
  "serde_json",
@@ -2825,7 +2825,7 @@ dependencies = [
 
 [[package]]
 name = "tasks"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "schemars",
  "serde",
@@ -2836,7 +2836,7 @@ dependencies = [
 
 [[package]]
 name = "tasks-server"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "tasks",
@@ -2848,7 +2848,7 @@ dependencies = [
 
 [[package]]
 name = "tasks-triad"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "tasks",
  "triad-rs-cli",
@@ -3105,7 +3105,7 @@ dependencies = [
 
 [[package]]
 name = "triad-rs-cli"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "bank",
  "schemars",
@@ -3116,7 +3116,7 @@ dependencies = [
 
 [[package]]
 name = "triad-rs-core"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "schemars",
  "serde",
@@ -3125,7 +3125,7 @@ dependencies = [
 
 [[package]]
 name = "triad-rs-http"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "bank",
@@ -3141,7 +3141,7 @@ dependencies = [
 
 [[package]]
 name = "triad-rs-runtime"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "bank",
  "ledger",
@@ -3155,7 +3155,7 @@ dependencies = [
 
 [[package]]
 name = "triad-rs-store-postgres"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "bank",
  "ledger",

@@ -17,7 +17,7 @@ triad-rs is a framework, so you install its tooling and depend on its crates ins
 cargo install --git https://github.com/justhamade/triad-rs cargo-triad
 ```
 
-Until the `docs-examples` branch is merged to `main`, add `--branch docs-examples` to that command (and to `cargo triad new` below). Once the crates are on crates.io (**planned**, [publishing.md](publishing.md)), this becomes `cargo install cargo-triad`.
+Once the crates are on crates.io (**planned**, [publishing.md](publishing.md)), this becomes `cargo install cargo-triad`.
 
 The build takes a few seconds (one small crate and `serde_json`). Make sure `~/.cargo/bin` is on your `PATH`; rustup adds it for you. Check it:
 
@@ -56,7 +56,7 @@ Next:
 
 `my-app` is an ordinary standalone Cargo package (no workspace). It contains a small `Task` aggregate with six scenarios, a two-line `triad` binary that `cargo triad` runs, `tests/spec.rs` so `cargo test` runs the scenarios too, `AGENTS.md` and `CLAUDE.md` for coding agents, and the triad skills in `.claude/skills/`. `cargo triad doctor` checks the toolchain and the wiring.
 
-`cargo triad new` takes the source of the framework crates as options: `--git URL` and one of `--branch`/`--tag`/`--rev`. (`--version` is refused until the crates are published; the published names are `triad-rs-core` and `triad-rs-cli`, see [publishing.md](publishing.md#crate-names).) The generated `Cargo.toml` depends on the framework like any other Rust project (shown for the default source; with `--branch docs-examples` each git dependency also carries `branch = "docs-examples"`):
+`cargo triad new` takes the source of the framework crates as options: `--git URL` and one of `--branch`/`--tag`/`--rev`. (`--version` is refused until the crates are published; the published names are `triad-rs-core` and `triad-rs-cli`, see [publishing.md](publishing.md#crate-names).) The generated `Cargo.toml` depends on the framework like any other Rust project (shown for the default source, which tracks the repository's default branch):
 
 ```toml
 [dependencies]

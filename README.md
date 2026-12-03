@@ -52,7 +52,7 @@ cargo triad describe       # the model, for humans (add --json for tools)
 cargo triad query uncovered_commands    # [] when every command has a scenario
 ```
 
-Until the `docs-examples` branch is merged to `main`, add `--branch docs-examples` to the `cargo install` and `cargo triad new` commands. These commands were run and their output is in the [quickstart](docs/quickstart.md#1-install). The next step there is adding a command and a scenario and watching the gate fail, then pass.
+These commands were run and their output is in the [quickstart](docs/quickstart.md#1-install). The next step there is adding a command and a scenario and watching the gate fail, then pass.
 
 ## Start here
 
