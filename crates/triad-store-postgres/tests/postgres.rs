@@ -177,9 +177,10 @@ async fn a_separate_password_is_applied_to_the_url() {
         eprintln!("skipped: set TRIAD_TEST_DATABASE_URL to run Postgres integration tests");
         return;
     };
-    // The local test server uses trust auth, so any password is accepted; this checks parsing
-    // and that the options path connects at all.
-    let store = PostgresStore::connect_with_password(&url, Some("p@ss/w:rd?"))
+    // Take the password out of the URL and pass it separately, so a server that checks
+    // passwords (the CI image uses scram-sha-256) only connects if that argument is applied.
+    let (bare, password) = split_url_password(&url);
+    let store = PostgresStore::connect_with_password(&bare, password.as_deref())
         .await
         .expect("connect");
     store.ping().await.expect("ping");
@@ -244,6 +245,17 @@ async fn concurrent_relays_never_claim_the_same_rows() {
 }
 
 #[test]
+fn split_url_password_keeps_the_host() {
+    let (bare, password) = split_url_password("postgres://triad:triad@localhost:5432/triad");
+    assert_eq!(bare, "postgres://triad@localhost:5432/triad");
+    assert_eq!(password.as_deref(), Some("triad"));
+    assert_eq!(
+        split_url_password("postgres://localhost/triad"),
+        ("postgres://localhost/triad".to_owned(), None)
+    );
+}
+
+#[test]
 fn default_acquire_timeout_fails_fast() {
     assert!(
         triad_store_postgres::PoolConfig::default().acquire_timeout
@@ -256,47 +268,13 @@ async fn triad_migrations_leave_sqlx_migrations_alone() {
     let Some(store) = store().await else {
         return;
     };
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS _sqlx_migrations (
-            version BIGINT PRIMARY KEY,
-            description TEXT NOT NULL,
-            installed_on TIMESTAMPTZ NOT NULL DEFAULT now(),
-            success BOOLEAN NOT NULL,
-            checksum BYTEA NOT NULL,
-            execution_time BIGINT NOT NULL
-        )",
-    )
-    .execute(store.pool())
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
-         VALUES (1, 'app table', true, $1, 0)
-         ON CONFLICT (version) DO NOTHING",
-    )
-    .bind([9u8, 9, 9].as_slice())
-    .execute(store.pool())
-    .await
-    .unwrap();
-
-    // The second boot is what used to fail inside triad when the app owned row version 1.
     store.migrate().await.expect("second triad migrate");
 
-    let triad_versions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM triad_schema_migrations")
-        .fetch_one(store.pool())
-        .await
-        .unwrap();
-    assert!(triad_versions >= 3, "triad recorded its own migrations");
-    let app_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
-        .fetch_one(store.pool())
-        .await
-        .unwrap();
-    assert_eq!(
-        app_rows, 1,
-        "triad must not write the application's migration table"
-    );
-
-    let dir = std::env::temp_dir().join(format!("triad-app-mig-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "triad-app-mig-{}-{}",
+        std::process::id(),
+        unique("mig")
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("migrations")).unwrap();
     std::fs::write(
@@ -314,7 +292,50 @@ async fn triad_migrations_leave_sqlx_migrations_alone() {
         .await
         .expect("app migrate second boot");
     store.migrate().await.expect("triad migrate after the app");
+
+    let sqlx_versions: Vec<i64> =
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        sqlx_versions,
+        vec![20_261_203_120_000],
+        "triad must not write the application's migration table: {sqlx_versions:?}"
+    );
+    let triad_has_app: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM triad_schema_migrations WHERE version = 20261203120000",
+    )
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        triad_has_app, 0,
+        "the app migration must not land in triad's table"
+    );
+    let triad_versions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM triad_schema_migrations")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert!(triad_versions >= 3, "triad recorded its own migrations");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Splits `postgres://user:password@host/db` into a URL without the password and that password.
+fn split_url_password(url: &str) -> (String, Option<String>) {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return (url.to_owned(), None);
+    };
+    let Some((userinfo, host)) = rest.split_once('@') else {
+        return (url.to_owned(), None);
+    };
+    let Some((user, password)) = userinfo.split_once(':') else {
+        return (url.to_owned(), None);
+    };
+    (
+        format!("{scheme}://{user}@{host}"),
+        Some(password.to_owned()),
+    )
 }
 
 #[tokio::test]
