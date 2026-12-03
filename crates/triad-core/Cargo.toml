@@ -5,7 +5,11 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["triad","ddd","event-sourcing","bdd","testing"]
+categories = ["development-tools", "development-tools::testing"]
 
 [dependencies]
 serde.workspace = true

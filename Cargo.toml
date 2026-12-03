@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/triad-core", "crates/triad-cli", "examples/bank", "examples/bank-triad", "examples/ledger", "examples/ledger-triad", "crates/triad-runtime", "crates/triad-store-postgres", "crates/triad-http", "examples/bank-server", "examples/tasks", "examples/tasks-triad", "examples/tasks-server", "crates/cargo-triad"]
+members = ["crates/triad-core", "crates/triad-cli", "crates/cargo-triad", "examples/bank", "examples/bank-triad", "examples/ledger", "examples/ledger-triad", "crates/triad-runtime", "crates/triad-store-postgres", "crates/triad-http", "examples/bank-server", "examples/tasks", "examples/tasks-triad", "examples/tasks-server"]
 
 [workspace.package]
 version = "0.0.1"
@@ -9,15 +9,14 @@ rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/justhamade/triad-rs"
 authors = ["triad-rs contributors"]
-publish = false
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"
 thiserror = "2"
-triad-core = { path = "crates/triad-core" }
-triad-cli = { path = "crates/triad-cli" }
+triad-core = { path = "crates/triad-core", version = "0.0.1" }
+triad-cli = { path = "crates/triad-cli", version = "0.0.1" }
 triad-runtime = { path = "crates/triad-runtime", version = "0.0.1" }
 
 [workspace.lints.rust]

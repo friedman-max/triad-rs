@@ -1,0 +1,87 @@
+name: release
+# DRY RUN ONLY. On a version tag (v*) this verifies the release and runs `cargo publish --dry-run`
+# for every publishable crate. Nothing is uploaded. The real publish job is at the bottom,
+# commented out; see docs/publishing.md for what must be decided before enabling it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: triad
+          POSTGRES_PASSWORD: triad
+          POSTGRES_DB: triad
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U triad -d triad"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-release-${{ hashFiles('**/Cargo.lock') }}
+      - name: The tag matches the workspace version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 \
+            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="triad-core"))')"
+          test "${GITHUB_REF_NAME}" = "v${version}" || { echo "tag ${GITHUB_REF_NAME} != v${version}" >&2; exit 1; }
+      - name: fmt, clippy, tests, dependency denylist
+        run: scripts/check.sh
+        env:
+          TRIAD_TEST_DATABASE_URL: postgres://triad:triad@localhost:5432/triad
+
+  dry-run:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # `--workspace` orders the crates by their dependencies (triad-core, triad-cli,
+      # triad-runtime, triad-http, triad-store-postgres; cargo-triad has no path dependencies).
+      # Examples are `publish = false` and are skipped. `--dry-run` never uploads.
+      - name: cargo publish --dry-run (all publishable crates, in dependency order)
+        run: cargo publish --workspace --dry-run --locked
+
+  # ---------------------------------------------------------------------------------------
+  # REAL PUBLISH: DISABLED. Do not uncomment without Justin's go-ahead. Before enabling:
+  #  1. Resolve the crate names (triad-core / triad-cli are taken on crates.io), see
+  #     docs/publishing.md.
+  #  2. Publish the first version of each crate once by hand with an API token (crates.io
+  #     Trusted Publishing needs the crate to exist already).
+  #  3. In each crate's crates.io settings, add a Trusted Publisher: owner `justhamade`,
+  #     repository `triad-rs`, workflow `release.yml`, environment `release`.
+  #  4. Create a GitHub environment named `release` with required reviewers.
+  # Then replace `if: false` with the tag condition below and delete this notice.
+  #
+  # publish:
+  #   needs: dry-run
+  #   if: false   # replace with: startsWith(github.ref, 'refs/tags/v')
+  #   runs-on: ubuntu-latest
+  #   environment: release
+  #   permissions:
+  #     id-token: write   # OIDC token for crates.io Trusted Publishing
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: dtolnay/rust-toolchain@stable
+  #     - uses: rust-lang/crates-io-auth-action@v1
+  #       id: auth
+  #     - run: cargo publish --workspace --locked
+  #       env:
+  #         CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
