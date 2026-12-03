@@ -1,0 +1,24 @@
+# {{name}}
+
+A [triad-rs](https://github.com/justhamade/triad-rs) project, created with `cargo triad new`.
+
+```sh
+cargo triad check            # run every scenario and the coverage gate
+cargo triad check --strict   # warnings fail too (what CI and agents run)
+cargo triad describe         # the model: aggregates, commands, events
+cargo triad query uncovered_commands
+cargo test                   # the same gate as a normal test
+cargo triad doctor           # toolchain and project wiring
+```
+
+Where things are:
+
+| Path | What |
+|---|---|
+| `src/lib.rs` | The `Task` aggregate: state, commands, events, errors, `decide`, `evolve`, declaration, scenarios, `app()` |
+| `src/bin/triad.rs` | The model binary that `cargo triad` builds and runs |
+| `tests/spec.rs` | Runs the strict gate under `cargo test` |
+| `AGENTS.md`, `CLAUDE.md`, `.claude/skills/` | Instructions and skills for AI coding agents |
+
+Next: read `src/lib.rs`, then change `Task` into your own aggregate. The triad-rs
+[tutorial](https://github.com/justhamade/triad-rs/blob/main/docs/tutorial.md) explains every part.

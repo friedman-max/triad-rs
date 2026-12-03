@@ -1,0 +1,5 @@
+//! The `triad` binary for this project: `cargo triad describe | check | query ...` builds and
+//! runs it. Kept in its own file so the domain code in `lib.rs` never touches the CLI.
+fn main() -> std::process::ExitCode {
+    triad_cli::run({{ident}}::app(), std::env::args().skip(1))
+}

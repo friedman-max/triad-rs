@@ -1,0 +1,12 @@
+# CLAUDE.md
+
+Read [AGENTS.md](AGENTS.md) first. Its rules and commands apply unchanged.
+
+- **Done** means `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo test` and `cargo triad check --strict` all exit 0.
+- **Ask the model, don't grep it:** `cargo triad describe --json --no-schemas`,
+  `cargo triad query uncovered_commands`, `cargo triad check --json --strict`.
+- **Skills:** `.claude/skills/*/SKILL.md` in this project (`using-triad` first). Claude Code loads
+  them automatically.
+- **Only real features.** Planned, not built: `#[derive(Model)]`, property tests, simulation,
+  OpenAPI, MCP and authentication.

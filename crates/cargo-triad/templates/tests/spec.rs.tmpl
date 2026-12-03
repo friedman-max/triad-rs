@@ -1,0 +1,6 @@
+//! Runs every scenario and the coverage gate (strict: warnings fail too) as a normal test.
+
+#[test]
+fn spec() {
+    triad_core::assert_passes(&{{ident}}::app());
+}

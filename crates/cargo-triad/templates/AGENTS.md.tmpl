@@ -1,0 +1,45 @@
+# AGENTS.md — working in {{name}}
+
+{{name}} is a triad-rs project: a Rust domain model (pure `decide`/`evolve` aggregates,
+declarations, scenarios) that is also the test suite, the coverage gate and a JSON catalog.
+`cargo triad` is installed once (`cargo install --git https://github.com/justhamade/triad-rs cargo-triad`)
+and runs this project's model binary. Skills for agents are in `.claude/skills/` (plain Markdown;
+start with `using-triad`). No model yet? Use the `triad-discovery` skill; migrating an existing
+service? Use `triad-migration`.
+
+Run these before you say you are done:
+
+    cargo fmt --all --check
+    cargo clippy --all-targets -- -D warnings
+    cargo test
+    cargo triad check --strict
+
+Ask the model, don't grep for it:
+
+    cargo triad describe --json --no-schemas      # whole model, small
+    cargo triad describe --json --aggregate Task
+    cargo triad query uncovered_commands          # your to-do list
+    cargo triad query scenarios_for Task.Complete
+    cargo triad check --json --strict
+    cargo triad doctor                            # toolchain and project wiring
+
+Exit codes of `cargo triad check`: 0 = pass, 1 = failed gate, 2 = usage error. `101` means the
+project did not compile.
+
+Rules (the gate enforces most of them):
+
+1. Keep `decide` and `evolve` pure and synchronous: no async, IO, clocks or randomness. Time and
+   actor come from `ctx`.
+2. Every command needs at least one scenario. Adding a command variant means: add it to
+   `declaration()`, add a scenario. `check` tells you exactly what is missing (with a stub).
+3. Declare what each command may `emits` and `errors`; undeclared behaviour fails.
+4. Commands and events are enums with serde's default external tagging. No `#[serde(tag = ..)]`,
+   `untagged`, `flatten`, `#[serde(skip)]` or `#[schemars(skip)]` on them.
+5. Error codes look like `task.not_created` and are unique per application.
+6. Start scenarios with `Self::scenario("name")` inside `impl Spec`. Every scenario step needs an
+   outcome: `then_events`, `then_no_events` or `then_error`. Put `.at(now_ms)` / `.as_actor(..)`
+   *before* the `when` they apply to. Rename `TODO…` stub scenarios.
+7. `evolve` must be total (use saturating or checked arithmetic).
+8. Only use features that exist. triad-rs is pre-release; `#[derive(Model)]`, property tests,
+   simulation, OpenAPI and `triad dev` are planned, not built (see the triad-rs docs/status.md).
+9. Never run anything against real cloud accounts unless the user asked for exactly that.

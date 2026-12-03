@@ -1,0 +1,26 @@
+[package]
+name = "{{name}}"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A triad-rs domain model: aggregates, scenarios and a gate."
+publish = false
+
+# `cargo triad ...` runs the binary named here. Without this key it looks for a bin named `triad`.
+[package.metadata.triad]
+bin = "triad"
+
+[[bin]]
+name = "triad"
+path = "src/bin/triad.rs"
+
+[dependencies]
+{{deps}}
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1"
+thiserror = "2"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
