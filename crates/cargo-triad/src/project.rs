@@ -135,8 +135,9 @@ pub fn select(
                     Ok((*target).clone())
                 }
                 _ => Err(format!(
-                    "several triad model binaries found: {}. Run from inside one package, or \
-                     choose with `cargo triad -p <package> <command>`",
+                    "several triad model binaries found: {}. Run from inside one package, \
+                     choose with `cargo triad -p <package> <command>`, or run every app with \
+                     `cargo triad --workspace <command>`",
                     many.iter()
                         .map(|t| t.package.as_str())
                         .collect::<Vec<_>>()
@@ -265,6 +266,60 @@ pub fn run_model(
         .status()
         .map_err(|e| format!("could not run {}: {e}", exe.display()))?;
     Ok(exit_code(status))
+}
+
+/// Builds and runs every model binary with `args`, returning the worst exit code.
+///
+/// Each binary runs with its package directory as the working directory, so
+/// `check --against triad.model.json` resolves that file inside the package.
+///
+/// # Errors
+/// Setup errors (no project, no binary, cannot spawn). A failed build is an exit code, not an error.
+pub fn run_all(args: &[String], manifest_path: Option<&Path>) -> Result<u8, String> {
+    let meta = metadata(manifest_path)?;
+    let found = candidates(&meta);
+    if found.is_empty() {
+        return Err(
+            "no triad model binary found. Add `[package.metadata.triad] bin = \"triad\"` \
+             to Cargo.toml, or create a project with `cargo triad new <name>`"
+                .into(),
+        );
+    }
+    let mut worst = 0u8;
+    for target in &found {
+        println!("== {} ==", target.package);
+        let exe = match build(target) {
+            Ok(exe) => exe,
+            Err((code, message)) => {
+                eprintln!("cargo triad: {message}");
+                worst = worse(worst, code);
+                continue;
+            }
+        };
+        let status = Command::new(&exe)
+            .args(args)
+            .current_dir(&target.dir)
+            .status()
+            .map_err(|e| format!("could not run {}: {e}", exe.display()))?;
+        worst = worse(worst, exit_code(status));
+    }
+    Ok(worst)
+}
+
+fn worse(current: u8, next: u8) -> u8 {
+    fn rank(code: u8) -> u8 {
+        match code {
+            0 => 0,
+            1 => 1,
+            101 => 3,
+            _ => 2,
+        }
+    }
+    if rank(next) > rank(current) {
+        next
+    } else {
+        current
+    }
 }
 
 #[cfg(unix)]

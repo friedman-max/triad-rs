@@ -23,8 +23,10 @@ triad <command>
   describe [--json] [--aggregate NAME] [--no-schemas] [--no-locations]
                                    print the model catalog (schemas dominate its size;
                                    --no-locations gives the committable form)
-  check [--json] [--strict] [--all-results]
+  check [--json] [--strict] [--all-results] [--against FILE]
                                    run scenarios + coverage gate (exit 1 on failure);
+                                   --against compares stored events to a committed catalog
+                                   (triad.model.json) and fails on a breaking change;
                                    --json lists only failing scenarios unless --all-results
   query list_aggregates            compact aggregate list (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
@@ -202,7 +204,12 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
 }
 
 fn run_check(app: &App, args: &[String]) -> Result<Output, String> {
-    let parsed = parse(args, &["--json", "--strict", "--all-results"], &[], 0)?;
+    let parsed = parse(
+        args,
+        &["--json", "--strict", "--all-results"],
+        &["--against"],
+        0,
+    )?;
     if parsed.flag("--all-results") && !parsed.flag("--json") {
         return Err("`--all-results` only applies together with `--json`".to_owned());
     }
@@ -214,6 +221,20 @@ fn run_check(app: &App, args: &[String]) -> Result<Output, String> {
             CheckOptions::lenient()
         },
     );
+    if let Some(path) = parsed.value("--against") {
+        let text =
+            std::fs::read_to_string(path).map_err(|err| format!("--against {path}: {err}"))?;
+        let previous: triad_core::Catalog = serde_json::from_str(&text)
+            .map_err(|err| format!("--against {path} is not a triad catalog: {err}"))?;
+        let breaking = triad_core::breaking_event_changes(&previous, &app.catalog());
+        let failed = breaking
+            .iter()
+            .any(|violation| violation.severity == triad_core::Severity::Error);
+        report.violations.extend(breaking);
+        if failed {
+            report.passed = false;
+        }
+    }
     let exit = u8::from(!report.passed);
     if parsed.flag("--json") {
         if !parsed.flag("--all-results") {
