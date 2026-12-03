@@ -9,9 +9,9 @@
 | **Doc date** | 2 Dec 2026 (America/Los_Angeles) |
 | **Owner** | Justin Hamade |
 | **Audience** | A coding agent (or human) who must build this without further questions. §12 says exactly what to build first; §15 lists every decision made on Justin's behalf; §18 records the review. |
-| **Inputs merged** | `docs/research/claude-opus.md` (shape), `docs/research/codex-astra.md` (cautions), `docs/research/research.md` (prior art), `research-code-context.md` (agent context tooling), `research-infra-from-code.md` (infra + bundling), `review-design.md` (Opus review), plus a compiled M0 spike (`docs/spike/`). |
+| **Inputs merged** | `docs/research/claude-opus.md` (shape), `docs/research/codex-astra.md` (cautions), `docs/research/research.md` (prior art), `research-code-context.md` (agent context tooling), `research-infra-from-code.md` (infra + bundling), `review-design.md` (Opus review), plus the compiled M0 prototype (workspace root of the `m0-prototype` branch: `crates/`, `examples/`). |
 
-**How to read this doc if you are the building agent.** (1) Read §1–§4 for intent and §4.7/§4.8 for the rules and the runtime contract; (2) read §12 (M0) and open `docs/spike/` — a compiled, tested implementation of most of M0 (`cd docs/spike && scripts/check.sh`; 25 tests; clippy `-D warnings` and `fmt --check` clean). Code in §9 is **abridged** from it (the files are the source of truth). Code in §10 (M1+) is labelled **sketch, not compiled**. (3) Everything marked *Decision (D-n)* is final unless Justin overrides it; the full list is §15. Paths: the spike lives at `docs/spike/` in the repo; research files at `docs/research/`.
+**How to read this doc if you are the building agent.** (1) Read §1–§4 for intent and §4.7/§4.8 for the rules and the runtime contract; (2) read §12 (M0) and open the workspace root (`crates/`, `examples/`) on the `m0-prototype` branch — a compiled, tested implementation of M0 (`scripts/check.sh`; 58 tests; clippy `-D warnings` and `fmt --check` clean). Code in §9 is **abridged** from it (the files are the source of truth). Code in §10 (M1+) is labelled **sketch, not compiled**. (3) Everything marked *Decision (D-n)* is final unless Justin overrides it; the full list is §15. Paths: the prototype lives at the repo root on `m0-prototype` (on `design-doc` only this document and the research exist); research files at `docs/research/`. Later review rounds are recorded in `docs/REVIEW-LOG.md`.
 
 ---
 
@@ -320,7 +320,7 @@ Measured on the spike: the bank aggregate (3 commands, 12 scenarios) is 14 KB wi
 
 **Field rules.**
 
-- `catalog_version` bumps on breaking schema changes; consumers must reject unknown major versions. **Every catalog struct tolerates missing optional fields (`#[serde(default)]`)** so newer readers load older files (and `schemas` is `Option`, omitted by `--no-schemas`, so CLI output round-trips into `Catalog`: tested).
+- `catalog_version` bumps on breaking schema changes; consumers must reject unknown major versions. **Catalog structs carry `#[serde(default)]` on fields added after v1 (`resources`, `coverage`, `kind`, …)** so newer readers load older files; `catalog_version` is not yet validated on load (M1a) (and `schemas` is `Option`, omitted by `--no-schemas`, so CLI output round-trips into `Catalog`: tested).
 - `language` (`"rust"` here, `"typescript"` for TriadJS) is part of the envelope from M0.
 - `model_hash` is FNV-1a-64 over the serialized **static model** (aggregates incl. schemas, resources). It is computed by serializing a **location-free copy of the structs** (`registered_at`, scenario `source` and `rust_types` blanked) — not by deleting keys from JSON (an earlier version deleted every key named `source`/`registered_at` at any depth, which also deleted user fields in scenario data; review D12; unit test `hash_ignores_source_locations_but_not_user_fields_named_source`). Canonical order comes from struct field order plus `serde_json`'s sorted maps for embedded values (**no `preserve_order` feature**: it would be unified across the user's whole dependency graph). **Decision D-12 stands: FNV, no SHA-256 switch** (change detection does not need cryptography; a format switch would churn every committed `triad.model.json`). Because schemas are hashed, a schemars upgrade that changes its output changes the hash; that is the intended signal. A *slice* keeps the whole app's `model_hash` (it identifies the model the slice came from).
 - `source` / `registered_at` are `file:line` from `#[track_caller]` (scenarios, registration). Command/event source locations arrive with the derive. Locations are **not** part of the hash.
@@ -459,7 +459,7 @@ Self::scenario("Lifecycle: open, deposit, then overdraw is rejected")
 
 Expectation vocabulary: `then_events`, `then_no_events`, `then_error(code)`, `then_state_eq(&expected_state)` (**serializable**: the expected state appears in the catalog and in failure context), `then_state(label, closure)` (arbitrary predicate; boxed `Fn`, so capturing closures work; only the label reaches the catalog). Builders: `.given`, `.at(now_ms)`, `.as_actor(..)`. Contradictory expectations (`then_error` + `then_events`) and steps with no expectation are reported as failures.
 
-For each scenario the harness: (1) folds `given` through `evolve` from `initial()`, checking invariants after every event and **serde round-tripping each event**; then, per step, (2) round-trips the command; (3) looks up the command declaration; (4) calls `decide` **twice and compares** (determinism: a `decide` that reads a clock or RNG fails); (5) on success verifies every emitted event is declared, listed in the command's `emits` and round-trips, folds the events and re-checks invariants; (6) on rejection verifies the error code is declared and listed in the command's `errors`; (7) evaluates the expectations. (The earlier "state unchanged on rejection" check was dropped: `decide(&self)` cannot mutate, so it verified nothing.) Every scenario records its `file:line` via `#[track_caller]`; helper functions that return scenarios need `#[track_caller]` too.
+For each scenario the harness: (1) folds `given` through `evolve` from `initial()`, checking invariants after every event and **serde round-tripping each event**; then, per step, (2) round-trips the command; (3) looks up the command declaration; (4) calls `decide` **twice and compares** (a cheap determinism *smoke check*: it reliably catches counters, interior mutability and RNG use, but not a clock read twice within the same tick; the real defence is the `check --lints` grep and the M2c simulation); (5) on success verifies every emitted event is declared, listed in the command's `emits` and round-trips, folds the events and re-checks invariants; (6) on rejection verifies the error code is declared and listed in the command's `errors`; (7) evaluates the expectations. (The earlier "state unchanged on rejection" check was dropped: `decide(&self)` cannot mutate, so it verified nothing.) Every scenario records its `file:line` via `#[track_caller]`; helper functions that return scenarios need `#[track_caller]` too.
 
 Scenarios are **data**: the same value runs as a test, appears in the catalog (given/steps as JSON), and (M1a) renders as Gherkin.
 
@@ -479,7 +479,7 @@ Scenarios are **data**: the same value runs as a test, appears in the catalog (g
 | `registration_error` | error | e.g. aggregate registered twice |
 | `error_never_exercised`, `event_never_emitted` | warning (error with `--strict`) | declared but no scenario triggers it |
 
-Errors for the aggregate's **error enum** variants are checked by code (`Error: JsonSchema` is available; variant-level completeness for errors arrives with the derive, because codes are not variant names). A one-line test wires the gate into `cargo test`:
+Error-enum completeness is only approximated in M0: the gate warns (`error_declaration_mismatch`) when the number of variants in the error schema differs from the number of declared codes; exact variant→code completeness arrives with the derive, because codes are not variant names. A one-line test wires the gate into `cargo test`:
 
 ```rust
 #[test] fn spec() { triad_core::assert_passes(&bank::app()); }
@@ -487,7 +487,7 @@ Errors for the aggregate's **error enum** variants are checked by code (`Error: 
 
 ### 7.3 Failing tests print JSON context (M0)
 
-Context is built **on failure only** (passing scenarios add nothing to `check --json`). `assert_passes` panics with the error violations and each failing scenario's context. Real output of the negative test `crates/triad-core/tests/gate.rs::assert_passes_panics_with_context` (abridged: one failing scenario, one of two violations):
+Context is built **on failure only** (passing scenarios add nothing to `check --json` unless `--all-results` is given). `assert_passes` panics with the error violations and each failing scenario's context. Real output of the negative test `crates/triad-core/tests/gate.rs::assert_passes_panics_with_context` (abridged: one failing scenario, one of two violations):
 
 ```json
 {
@@ -680,11 +680,11 @@ Justin asked whether the Rust server could run in a container, kept as low-level
 **Phased path:** (1) `triad dev` = process supervisor shelling out to docker/podman, generated compose; (2) app image = distroless/cc (glibc) or musl+distroless with a non-musl allocator, in CI (M3); (3) optional Nix flake/devcontainer for reproducible toolchains; (4) **revisit libcontainer only if** a proven need appears for a Linux-only daemonless supervisor (e.g. self-managed CI runners or an opt-in "no Docker socket" mode) *and* you accept supporting it as a product.
 
 
-## 9. Verified M0 code (excerpts from `docs/spike/`, compiled and tested)
+## 9. Verified M0 code (excerpts from the prototype, compiled and tested)
 
-**These excerpts are abridged** (derives, `use` lines and bodies elided where marked); the files under `docs/spike/` are the source of truth and are what "verified to compile" refers to. Copy from the files, not from this document.
+**These excerpts are abridged** (derives, `use` lines and bodies elided where marked); the files under `crates/` and `examples/` on `m0-prototype` are the source of truth (the excerpts below are from the first spike and have since been hardened; see `docs/REVIEW-LOG.md`) and are what "verified to compile" refers to. Copy from the files, not from this document.
 
-Toolchain: stable rustc/cargo 1.100.1 (rustup, in `~/.cargo`), edition 2024, MSRV 1.85 **verified** by running the full test suite with the box's system cargo 1.85.1. Dependencies of `triad-core`: `serde`, `serde_json` (no `preserve_order`), `schemars` 1.2.3 (the lockfile has 23 packages including the 4 workspace members; `syn`/`quote`/`proc-macro2` come in through serde/schemars derives). Clean `cargo test --workspace` took about 4.5 s on an 8-core box (one run). `scripts/check.sh` (fmt, clippy `-D warnings`, test, denylist) passes; **25 tests pass**; `crates/*/src` is 2342 lines (core + cli).
+Toolchain: stable rustc/cargo 1.100.1 (rustup, in `~/.cargo`), edition 2024, MSRV 1.85 **verified** by running the full test suite with the box's system cargo 1.85.1. Dependencies of `triad-core`: `serde`, `serde_json` (no `preserve_order`), `schemars` 1.2.3 (the lockfile has 25 packages including the 6 workspace members; `syn`/`quote`/`proc-macro2` come in through serde/schemars derives). Clean `cargo test --workspace` took about 4.5 s on an 8-core box (one run). `scripts/check.sh` (fmt, clippy `-D warnings`, test, denylist) passes; **58 tests pass** (also with `--locked` on 1.85.1); `crates/*/src` is about 2900 lines (core + cli).
 
 ### 9.1 The contract (`crates/triad-core/src/aggregate.rs`)
 
@@ -1161,7 +1161,7 @@ Scenario kinds lower to the same `ScenarioModel` with `kind`: `ProjectionScenari
 
 ## 11. Crate and repository layout
 
-Target layout (the spike under `docs/spike/` already has the `crates/` and `examples/` parts, plus `scripts/`, `rust-toolchain.toml`, `AGENTS.md`):
+Target layout (the `m0-prototype` branch already has the `crates/` and `examples/` parts, plus `scripts/`, `rust-toolchain.toml`, `AGENTS.md`):
 
 ```
 triad-rs/
@@ -1190,7 +1190,7 @@ triad-rs/
 │   └── …                      # M1b ledger (state-stored) + HTTP demo; M1c Postgres demo
 └── docs/
     ├── DESIGN.md              # this file
-    ├── spike/                 # the compiled M0 reference (promoted to the layout above in M0 task T11)
+    ├── REVIEW-LOG.md          # Opus review rounds on the prototype: found / fixed / rejected
     └── research/              # research*.md, claude-opus.md, codex-astra.md, prompt.md, review-design.md
 ```
 
@@ -1198,9 +1198,9 @@ Dependency rules: `triad-core` → (serde, serde_json, schemars) only. Domain cr
 
 ## 12. Milestone M0 — what to build tonight
 
-**State:** the reference implementation exists in `docs/spike/` and is green. M0 = *promote the spike to the real repo layout and finish the ☐ items*, not rewrite it. Acceptance is a checklist, not a feeling. **M0 contains nothing that needs async, I/O or a macro of ours.**
+**State:** the reference implementation exists at the repo root on `m0-prototype` and is green. M0 = *finish the ☐ items on top of it*, not rewrite it. Acceptance is a checklist, not a feeling. **M0 contains nothing that needs async, I/O or a macro of ours.**
 
-Everything below marked ✅ is implemented and tested in `docs/spike/` (run `cd docs/spike && scripts/check.sh`).
+Everything below marked ✅ is implemented and tested on `m0-prototype` (run `scripts/check.sh`).
 
 ### 12.1 Scope
 
@@ -1226,7 +1226,7 @@ Everything below marked ✅ is implemented and tested in `docs/spike/` (run `cd 
 
 ### 12.2 Acceptance criteria
 
-1. From a clean checkout: `scripts/check.sh` exits 0 (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, denylist). The spike has 25 tests.
+1. From a clean checkout: `scripts/check.sh` exits 0 (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, denylist). The prototype has 58 tests.
 2. `cargo run -q -p bank-triad -- check --strict` prints PASS and exits 0.
 3. Deleting **all** scenarios for `Withdraw` makes `check` exit 1 with a `command_without_scenario` violation naming `Account.Withdraw` and carrying a stub (test: `gate_fails_when_a_command_has_no_scenario`).
 4. Adding a `Close` variant to `AccountCommand` without touching `declaration()` makes `check` exit 1 with `command_not_declared` (test: `enum_and_declaration_drift_is_caught_in_both_directions`).
@@ -1338,7 +1338,7 @@ Re-sequenced around a **vertical slice**, so a real agent trial (§16 Q1) can st
 
 ## 18. Review log
 
-**Reviewer:** Claude Code (Opus, high effort, plan mode), 2 Dec 2026, over DESIGN.md v0 and the first spike (`review-design.md`, kept in `docs/research/`; it found 5 blockers in §A, 5 in §B and a top-10 change list). The spike and this document were revised in the same pass; everything marked ✅ is in `docs/spike/` and tested.
+**Reviewer:** Claude Code (Opus, high effort, plan mode), 2 Dec 2026, over DESIGN.md v0 and the first spike (`review-design.md`, kept in `docs/research/`; it found 5 blockers in §A, 5 in §B and a top-10 change list). The spike and this document were revised in the same pass; everything marked ✅ is in the prototype and tested.
 
 ### Accepted and applied
 

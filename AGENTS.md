@@ -25,4 +25,10 @@ Rules (the gate enforces most of them):
 5. Error codes look like `account.not_open` and are unique per application.
 6. Start scenarios with `Self::scenario("name")` (not `Scenario::new`) inside `impl Spec`.
    Helper functions that build scenarios need `#[track_caller]`.
-7. Never edit `examples/bank/triad.model.json` by hand; regenerate with `TRIAD_UPDATE=1 cargo test -p bank --test snapshot`.
+7. Never edit a committed `triad.model.json` by hand; regenerate with
+   `TRIAD_UPDATE=1 cargo test -p bank --test snapshot` (same for `-p ledger`).
+8. Every scenario step needs an outcome: `then_events`, `then_no_events` or `then_error`
+   (`then_state*` is an extra check, not an outcome). Rename `TODO…` stub scenarios.
+9. `evolve` must be total (use saturating/checked arithmetic); a panic in user code is reported as
+   a failed scenario, not a crash, but it is still a bug.
+10. `check` exits 0 = pass, 1 = failed gate, 2 = usage error. `--strict` turns warnings into errors.
