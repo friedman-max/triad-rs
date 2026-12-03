@@ -1,12 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/triad-core", "crates/triad-cli", "examples/bank", "examples/bank-triad", "examples/ledger", "examples/ledger-triad"]
+members = ["crates/triad-core", "crates/triad-cli", "examples/bank", "examples/bank-triad", "examples/ledger", "examples/ledger-triad", "crates/triad-runtime"]
 
 [workspace.package]
 version = "0.0.1"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/justhamade/triad-rs"
+authors = ["triad-rs contributors"]
 publish = false
 
 [workspace.dependencies]
@@ -16,6 +18,7 @@ schemars = "1"
 thiserror = "2"
 triad-core = { path = "crates/triad-core" }
 triad-cli = { path = "crates/triad-cli" }
+triad-runtime = { path = "crates/triad-runtime", version = "0.0.1" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

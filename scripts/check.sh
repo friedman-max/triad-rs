@@ -8,14 +8,16 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
 # Dependency denylist. The pure core and every domain crate must stay free of async runtimes,
-# web/IO crates and CLI crates. Domain crates = all workspace members except the per-app
-# `*-triad` binaries and `triad-cli` (derived from `cargo metadata`, so new crates are covered).
+# web/IO crates and CLI crates. Domain crates = all workspace members EXCEPT the per-app `*-triad`
+# binaries, `triad-cli`, and crates that opt out with `[package.metadata.triad] role = "adapter"`
+# (runtime, stores, HTTP, servers). Fail-closed: a new crate is treated as domain until marked.
 DOMAIN_CRATES=$(cargo metadata --no-deps --format-version 1 | python3 -c '
 import json, sys
 members = json.load(sys.stdin)["packages"]
 for p in members:
     n = p["name"]
-    if n.endswith("-triad") or n == "triad-cli":
+    role = ((p.get("metadata") or {}).get("triad") or {}).get("role")
+    if n.endswith("-triad") or n == "triad-cli" or role == "adapter":
         continue
     print(n)
 ')
