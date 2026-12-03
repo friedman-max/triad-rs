@@ -1,0 +1,162 @@
+//! Names are the join keys of the whole catalog, so the rules live in one place.
+//!
+//! * Commands and events are enums using serde's default (externally tagged) representation.
+//!   The variant name is the serde wire name (`#[serde(rename)]` therefore changes it).
+//! * Error codes match `^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$` and are unique per application.
+//! * Scenario names are unique per aggregate.
+//!
+//! M0 learns variant names without a macro (from values, and from the JSON Schema for
+//! completeness checks); the M1 `#[derive(Model)]` generates them statically.
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+/// Returns the variant name of an externally tagged enum value, if it has one.
+///
+/// Serializes the value, so use it in tests/tooling, not on a hot path.
+pub fn variant_name<T: Serialize>(value: &T) -> Option<String> {
+    match serde_json::to_value(value).ok()? {
+        Value::String(name) => Some(name),
+        Value::Object(map) if map.len() == 1 => map.into_iter().next().map(|(k, _)| k),
+        _ => None,
+    }
+}
+
+/// Like [`variant_name`] but never fails; used for messages.
+pub fn variant_name_or_unknown<T: Serialize>(value: &T) -> String {
+    variant_name(value).unwrap_or_else(|| "<unnamed>".to_owned())
+}
+
+/// Variant names of an externally tagged enum, read from its JSON Schema.
+///
+/// Returns `None` when the schema is not in the shape schemars produces for externally tagged
+/// enums (e.g. internally tagged or untagged enums), which `check` reports as unsupported.
+pub fn schema_variant_names(schema: &Value) -> Option<Vec<String>> {
+    let mut names: Vec<String> = Vec::new();
+    push_enum_values(schema, &mut names);
+    for key in ["oneOf", "anyOf"] {
+        let Some(entries) = schema.get(key).and_then(Value::as_array) else {
+            continue;
+        };
+        for entry in entries {
+            if let Some(constant) = entry.get("const").and_then(Value::as_str) {
+                names.push(constant.to_owned());
+            } else if entry.get("enum").is_some() {
+                push_enum_values(entry, &mut names);
+            } else {
+                let properties = entry.get("properties").and_then(Value::as_object)?;
+                let required_one = entry
+                    .get("required")
+                    .and_then(Value::as_array)
+                    .is_some_and(|r| r.len() == 1);
+                // Internally tagged enums also have one required property, but its schema is a
+                // constant (the tag value); externally tagged payloads never are.
+                let tag_like = properties
+                    .values()
+                    .any(|p| p.get("const").is_some() || p.get("enum").is_some());
+                match (properties.len(), required_one, properties.keys().next()) {
+                    (1, true, Some(name)) if !tag_like => names.push(name.clone()),
+                    _ => return None,
+                }
+            }
+        }
+    }
+    if names.is_empty() { None } else { Some(names) }
+}
+
+fn push_enum_values(schema: &Value, names: &mut Vec<String>) {
+    if let Some(values) = schema.get("enum").and_then(Value::as_array) {
+        names.extend(values.iter().filter_map(Value::as_str).map(str::to_owned));
+    }
+}
+
+/// `true` if `code` matches `^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`.
+pub fn is_valid_error_code(code: &str) -> bool {
+    fn segment_ok(segment: &str) -> bool {
+        let mut chars = segment.chars();
+        chars.next().is_some_and(|c| c.is_ascii_lowercase())
+            && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    }
+    match code.split_once('.') {
+        Some((namespace, name)) => segment_ok(namespace) && segment_ok(name),
+        None => false,
+    }
+}
+
+/// Checks that a value survives `serialize -> deserialize -> serialize` unchanged, comparing
+/// the typed values (catches `#[serde(skip)]` fields that would be lost on replay).
+pub(crate) fn round_trip_typed<T>(value: &T) -> Result<(), String>
+where
+    T: Serialize + DeserializeOwned + PartialEq,
+{
+    let json = serde_json::to_value(value).map_err(|e| format!("serialize failed: {e}"))?;
+    let back: T = serde_json::from_value(json).map_err(|e| format!("deserialize failed: {e}"))?;
+    if &back == value {
+        Ok(())
+    } else {
+        Err("value changed after a serde round trip (a `#[serde(skip)]` field?)".to_owned())
+    }
+}
+
+/// JSON-level round trip for types without `PartialEq` (commands, state).
+pub(crate) fn round_trip_json<T>(value: &T) -> Result<(), String>
+where
+    T: Serialize + DeserializeOwned,
+{
+    let json = serde_json::to_value(value).map_err(|e| format!("serialize failed: {e}"))?;
+    let back: T =
+        serde_json::from_value(json.clone()).map_err(|e| format!("deserialize failed: {e}"))?;
+    let again = serde_json::to_value(&back).map_err(|e| format!("serialize failed: {e}"))?;
+    if json == again {
+        Ok(())
+    } else {
+        Err("JSON changed after a serde round trip".to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn error_code_pattern() {
+        assert!(is_valid_error_code("account.not_open"));
+        assert!(is_valid_error_code("triad.conflict"));
+        assert!(!is_valid_error_code("NotOpen"));
+        assert!(!is_valid_error_code("account."));
+        assert!(!is_valid_error_code("account.Not_open"));
+        assert!(!is_valid_error_code("a.b.c"));
+    }
+
+    #[test]
+    fn schema_names_from_mixed_enum() {
+        let schema = json!({"oneOf": [
+            {"type": "string", "const": "Reset"},
+            {"type": "object", "properties": {"Add": {"type": "object"}}, "required": ["Add"]}
+        ]});
+        assert_eq!(
+            schema_variant_names(&schema),
+            Some(vec!["Reset".into(), "Add".into()])
+        );
+    }
+
+    #[test]
+    fn schema_names_from_all_unit_enum() {
+        let schema = json!({"type": "string", "enum": ["A", "B"]});
+        assert_eq!(
+            schema_variant_names(&schema),
+            Some(vec!["A".into(), "B".into()])
+        );
+    }
+
+    #[test]
+    fn unsupported_shapes_return_none() {
+        let internally_tagged = json!({"oneOf": [
+            {"type": "object", "properties": {"type": {"const": "Add"}, "n": {"type": "integer"}},
+             "required": ["type", "n"]}
+        ]});
+        assert_eq!(schema_variant_names(&internally_tagged), None);
+    }
+}

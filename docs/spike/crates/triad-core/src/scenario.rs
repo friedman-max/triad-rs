@@ -1,0 +1,498 @@
+//! Given/when/then scenarios as data.
+
+use std::panic::Location;
+
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::aggregate::{Aggregate, Ctx, Declaration, DomainError, Invariant, check_invariants};
+use crate::catalog::{CtxModel, ScenarioModel, StepModel};
+use crate::naming::{round_trip_json, round_trip_typed, variant_name, variant_name_or_unknown};
+
+/// One expectation attached to a step.
+enum Expect<A: Aggregate> {
+    Events(Vec<A::Event>),
+    NoEvents,
+    Error(String),
+    StateEq(Value),
+    State {
+        label: String,
+        holds: Box<dyn Fn(&A) -> bool>,
+    },
+}
+
+struct Step<A: Aggregate> {
+    ctx: Ctx,
+    command: A::Command,
+    expect: Vec<Expect<A>>,
+}
+
+/// A given/when/then example. Runs as a test, is listed in the catalog, and can be rendered
+/// as Gherkin. Build it with [`Scenario::new`]; each `when` starts a step and the `then_*` calls
+/// after it attach to that step. State carries forward from step to step.
+pub struct Scenario<A: Aggregate> {
+    name: String,
+    source: &'static Location<'static>,
+    given: Vec<A::Event>,
+    default_ctx: Ctx,
+    steps: Vec<Step<A>>,
+    build_errors: Vec<String>,
+}
+
+impl<A: Aggregate> Scenario<A> {
+    /// Starts a scenario. Records the caller's `file:line` for the catalog. Helper functions
+    /// that construct scenarios for you should themselves be `#[track_caller]`.
+    #[track_caller]
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            source: Location::caller(),
+            given: Vec::new(),
+            default_ctx: Ctx::default(),
+            steps: Vec::new(),
+            build_errors: Vec::new(),
+        }
+    }
+
+    /// Past events that build the starting state.
+    #[must_use]
+    pub fn given(mut self, events: impl IntoIterator<Item = A::Event>) -> Self {
+        self.given.extend(events);
+        self
+    }
+
+    /// Sets the clock passed to `decide` for the current step (or for the next `when` if no
+    /// step has started yet).
+    #[must_use]
+    pub fn at(mut self, now_ms: i64) -> Self {
+        self.ctx_mut().now_ms = now_ms;
+        self
+    }
+
+    /// Sets the actor passed to `decide` for the current step (or the next `when`).
+    #[must_use]
+    pub fn as_actor(mut self, actor: impl Into<String>) -> Self {
+        self.ctx_mut().actor = Some(actor.into());
+        self
+    }
+
+    /// Starts a step: the command under test.
+    #[must_use]
+    pub fn when(mut self, command: A::Command) -> Self {
+        let ctx = self.default_ctx.clone();
+        self.steps.push(Step {
+            ctx,
+            command,
+            expect: Vec::new(),
+        });
+        self
+    }
+
+    /// Expects exactly these events, in order.
+    #[must_use]
+    pub fn then_events(self, events: impl IntoIterator<Item = A::Event>) -> Self {
+        self.expect("then_events", Expect::Events(events.into_iter().collect()))
+    }
+
+    /// Expects the command to succeed without emitting events.
+    #[must_use]
+    pub fn then_no_events(self) -> Self {
+        self.expect("then_no_events", Expect::NoEvents)
+    }
+
+    /// Expects rejection with this error code (also implies no events).
+    #[must_use]
+    pub fn then_error(self, code: impl Into<String>) -> Self {
+        self.expect("then_error", Expect::Error(code.into()))
+    }
+
+    /// Expects the state after the step to equal `expected` (compared as JSON; the expected
+    /// state appears in the catalog and in failure context).
+    #[must_use]
+    pub fn then_state_eq(self, expected: &A) -> Self {
+        let json = to_json(expected);
+        self.expect("then_state_eq", Expect::StateEq(json))
+    }
+
+    /// Expects a predicate over the state after the step. Only the label reaches the catalog;
+    /// prefer [`Scenario::then_state_eq`] when the full state is easy to write.
+    #[must_use]
+    pub fn then_state(
+        self,
+        label: impl Into<String>,
+        holds: impl Fn(&A) -> bool + 'static,
+    ) -> Self {
+        self.expect(
+            "then_state",
+            Expect::State {
+                label: label.into(),
+                holds: Box::new(holds),
+            },
+        )
+    }
+
+    fn ctx_mut(&mut self) -> &mut Ctx {
+        match self.steps.last_mut() {
+            Some(step) => &mut step.ctx,
+            None => &mut self.default_ctx,
+        }
+    }
+
+    fn expect(mut self, what: &str, expectation: Expect<A>) -> Self {
+        match self.steps.last_mut() {
+            Some(step) => step.expect.push(expectation),
+            None => self
+                .build_errors
+                .push(format!("`{what}` was called before `when`")),
+        }
+        self
+    }
+
+    pub(crate) fn to_model(&self) -> ScenarioModel {
+        let default_ctx = Ctx::default();
+        ScenarioModel {
+            name: self.name.clone(),
+            source: format!("{}:{}", self.source.file(), self.source.line()),
+            kind: "command".to_owned(),
+            given: self.given.iter().map(to_json).collect(),
+            steps: self
+                .steps
+                .iter()
+                .map(|step| StepModel {
+                    command: variant_name(&step.command),
+                    when: to_json(&step.command),
+                    ctx: (step.ctx != default_ctx).then(|| CtxModel {
+                        now_ms: step.ctx.now_ms,
+                        actor: step.ctx.actor.clone(),
+                    }),
+                    then: step.expect.iter().map(Expect::to_json).collect(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Executes the scenario with full enforcement of declarations and invariants.
+    pub(crate) fn run(&self, runner: &str) -> ScenarioResult {
+        let declaration = A::declaration();
+        let invariants = A::invariants();
+        let mut failures: Vec<String> = self.build_errors.clone();
+        let mut result = ScenarioResult {
+            aggregate: A::NAME.to_owned(),
+            scenario: self.name.clone(),
+            source: format!("{}:{}", self.source.file(), self.source.line()),
+            commands: Vec::new(),
+            passed: false,
+            failures: Vec::new(),
+            emitted_events: Vec::new(),
+            errors_observed: Vec::new(),
+            context: None,
+        };
+
+        let mut state = A::initial();
+        if let Err(v) = check_invariants(&state, &invariants, None) {
+            failures.push(format!(
+                "initial state violates invariant `{}`",
+                v.invariant
+            ));
+        }
+        for (index, event) in self.given.iter().enumerate() {
+            if let Err(e) = round_trip_typed(event) {
+                failures.push(format!("`given` event #{index} does not round-trip: {e}"));
+            }
+            state.evolve(event);
+            if let Err(v) = check_invariants(&state, &invariants, Some(index)) {
+                failures.push(format!(
+                    "`given` history violates invariant `{}` after event #{index}",
+                    v.invariant
+                ));
+                break;
+            }
+        }
+        let state_before = to_json(&state);
+
+        if self.steps.is_empty() {
+            failures.push("scenario has no `when` command".to_owned());
+        }
+        let multi = self.steps.len() > 1;
+        let mut step_contexts = Vec::new();
+        for (index, step) in self.steps.iter().enumerate() {
+            let prefix = if multi {
+                format!("step {}: ", index + 1)
+            } else {
+                String::new()
+            };
+            let mut step_failures = Vec::new();
+            let context = self.run_step(
+                step,
+                &mut state,
+                &declaration,
+                &invariants,
+                &mut step_failures,
+                &mut result,
+            );
+            failures.extend(step_failures.into_iter().map(|f| format!("{prefix}{f}")));
+            step_contexts.push(json!({ "step": index + 1, "detail": context }));
+        }
+
+        result.passed = failures.is_empty();
+        if !result.passed {
+            result.context = Some(json!({
+                "aggregate": A::NAME,
+                "scenario": self.name,
+                "source": result.source,
+                "rust_types": {
+                    "command": std::any::type_name::<A::Command>(),
+                    "event": std::any::type_name::<A::Event>(),
+                },
+                "given": self.given.iter().map(to_json).collect::<Vec<_>>(),
+                "state_before": state_before,
+                "steps": step_contexts,
+                "failures": failures,
+                "next": format!(
+                    "{runner} describe --json --no-schemas --aggregate {}",
+                    A::NAME
+                ),
+            }));
+        }
+        result.failures = failures;
+        result
+    }
+
+    fn run_step(
+        &self,
+        step: &Step<A>,
+        state: &mut A,
+        declaration: &Declaration,
+        invariants: &[Invariant<A>],
+        failures: &mut Vec<String>,
+        result: &mut ScenarioResult,
+    ) -> Value {
+        let command = &step.command;
+        if let Err(e) = round_trip_json(command) {
+            failures.push(format!("command does not round-trip: {e}"));
+        }
+        if has_contradiction(&step.expect) {
+            failures.push(
+                "contradictory expectations: `then_error` cannot be combined with \
+                 `then_events`/`then_no_events`/`then_state*`"
+                    .to_owned(),
+            );
+        }
+        if step.expect.is_empty() {
+            failures.push("step has no `then_*` expectation".to_owned());
+        }
+        if variant_name(command).is_none() {
+            failures.push(UNNAMED_HINT.to_owned());
+        }
+        let command_name = variant_name_or_unknown(command);
+        result.commands.push(command_name.clone());
+        let command_decl = declaration.commands.iter().find(|c| c.name == command_name);
+        if command_decl.is_none() {
+            failures.push(format!(
+                "command `{command_name}` is not declared in `{}::declaration()` \
+                 (if the enum uses `#[serde(tag = ..)]`, `untagged` or `flatten`, switch to serde's \
+                 default external tagging)",
+                A::NAME
+            ));
+        }
+
+        let first = state.decide(command, &step.ctx);
+        let second = state.decide(command, &step.ctx);
+        if outcome_json::<A>(&first) != outcome_json::<A>(&second) {
+            failures.push(
+                "`decide` is not deterministic: two calls with identical inputs differ \
+                 (clock, randomness or interior mutability?)"
+                    .to_owned(),
+            );
+        }
+
+        let state_before_step = to_json(state);
+        let (actual, state_after) = match first {
+            Ok(events) => {
+                for event in &events {
+                    if let Err(e) = round_trip_typed(event) {
+                        failures.push(format!("emitted event does not round-trip: {e}"));
+                    }
+                    if variant_name(event).is_none() {
+                        failures.push(UNNAMED_HINT.to_owned());
+                    }
+                    let name = variant_name_or_unknown(event);
+                    if !declaration.events.iter().any(|e| e.name == name) {
+                        failures.push(format!("event `{name}` is not declared"));
+                    }
+                    if let Some(decl) = command_decl {
+                        if !decl.emits.contains(&name.as_str()) {
+                            failures.push(format!(
+                                "command `{command_name}` emitted `{name}` but declares emits {:?}",
+                                decl.emits
+                            ));
+                        }
+                    }
+                    result.emitted_events.push(name);
+                }
+                let mut after = state.clone();
+                for (index, event) in events.iter().enumerate() {
+                    after.evolve(event);
+                    if let Err(v) = check_invariants(&after, invariants, Some(index)) {
+                        failures.push(format!(
+                            "invariant `{}` violated after emitted event #{index}",
+                            v.invariant
+                        ));
+                        break;
+                    }
+                }
+                if let Err(e) = round_trip_json(&after) {
+                    failures.push(format!(
+                        "state does not round-trip (needed for StateStored): {e}"
+                    ));
+                }
+                self.check_expectations(step, Ok(&events), &after, failures);
+                let actual = json!({ "events": events.iter().map(to_json).collect::<Vec<_>>() });
+                *state = after;
+                (actual, to_json(state))
+            }
+            Err(error) => {
+                let code = error.code();
+                result.errors_observed.push(code.to_owned());
+                if !declaration.errors.iter().any(|e| e.code == code) {
+                    failures.push(format!("error `{code}` is not declared"));
+                }
+                if let Some(decl) = command_decl {
+                    if !decl.errors.contains(&code) {
+                        failures.push(format!(
+                            "command `{command_name}` returned `{code}` but declares errors {:?}",
+                            decl.errors
+                        ));
+                    }
+                }
+                self.check_expectations(step, Err(code), state, failures);
+                (
+                    json!({ "error": code, "message": error.to_string(), "details": to_json(&error) }),
+                    to_json(state),
+                )
+            }
+        };
+
+        json!({
+            "command": to_json(command),
+            "ctx": { "now_ms": step.ctx.now_ms, "actor": step.ctx.actor },
+            "declaration": command_decl.map(|c| json!({ "emits": c.emits, "errors": c.errors })),
+            "state_before": state_before_step,
+            "expected": step.expect.iter().map(Expect::to_json).collect::<Vec<_>>(),
+            "actual": actual,
+            "state_after": state_after,
+        })
+    }
+
+    fn check_expectations(
+        &self,
+        step: &Step<A>,
+        outcome: Result<&[A::Event], &str>,
+        state_after: &A,
+        failures: &mut Vec<String>,
+    ) {
+        for expectation in &step.expect {
+            match (expectation, outcome) {
+                (Expect::Events(want), Ok(got)) if want.as_slice() != got => {
+                    failures.push(format!("expected events {want:?}, got {got:?}"));
+                }
+                (Expect::Events(want), Err(code)) => {
+                    failures.push(format!("expected events {want:?}, got error `{code}`"));
+                }
+                (Expect::NoEvents, Ok(got)) if !got.is_empty() => {
+                    failures.push(format!("expected no events, got {got:?}"));
+                }
+                (Expect::NoEvents, Err(code)) => {
+                    failures.push(format!("expected no events, got error `{code}`"));
+                }
+                (Expect::Error(want), Ok(got)) => {
+                    failures.push(format!("expected error `{want}`, got events {got:?}"));
+                }
+                (Expect::Error(want), Err(code)) if want != code => {
+                    failures.push(format!("expected error `{want}`, got `{code}`"));
+                }
+                (Expect::StateEq(want), Ok(_)) if *want != to_json(state_after) => {
+                    failures.push(format!(
+                        "expected state {want}, got {}",
+                        to_json(state_after)
+                    ));
+                }
+                (Expect::State { label, holds }, Ok(_)) if !holds(state_after) => {
+                    failures.push(format!(
+                        "state expectation `{label}` failed: {state_after:?}"
+                    ));
+                }
+                (Expect::StateEq(_) | Expect::State { .. }, Err(code)) => {
+                    failures.push(format!(
+                        "state expectation needs success, got error `{code}`"
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+const UNNAMED_HINT: &str = "cannot determine the variant name: commands and events must be \
+    enums using serde's default external tagging (no `#[serde(tag = ..)]`, `untagged` or \
+    `flatten`)";
+
+fn has_contradiction<A: Aggregate>(expect: &[Expect<A>]) -> bool {
+    let has_error = expect.iter().any(|e| matches!(e, Expect::Error(_)));
+    let has_success = expect.iter().any(|e| {
+        matches!(
+            e,
+            Expect::Events(_) | Expect::NoEvents | Expect::StateEq(_) | Expect::State { .. }
+        )
+    });
+    has_error && has_success
+}
+
+fn outcome_json<A: Aggregate>(outcome: &Result<Vec<A::Event>, A::Error>) -> Value {
+    match outcome {
+        Ok(events) => json!({ "events": events.iter().map(to_json).collect::<Vec<_>>() }),
+        Err(error) => json!({ "error": error.code(), "details": to_json(error) }),
+    }
+}
+
+impl<A: Aggregate> Expect<A> {
+    fn to_json(&self) -> Value {
+        match self {
+            Self::Events(events) => {
+                json!({ "events": events.iter().map(to_json).collect::<Vec<_>>() })
+            }
+            Self::NoEvents => json!({ "events": [] }),
+            Self::Error(code) => json!({ "error": code }),
+            Self::StateEq(state) => json!({ "state_eq": state }),
+            Self::State { label, .. } => json!({ "state": label }),
+        }
+    }
+}
+
+fn to_json<T: Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap_or(Value::Null)
+}
+
+/// Outcome of running one scenario. Failures carry a JSON context for agents.
+#[derive(Clone, Debug, Serialize)]
+pub struct ScenarioResult {
+    /// Aggregate name.
+    pub aggregate: String,
+    /// Scenario name.
+    pub scenario: String,
+    /// `file:line` where the scenario is defined.
+    pub source: String,
+    /// Command variants exercised, one per step.
+    pub commands: Vec<String>,
+    /// Whether every check passed.
+    pub passed: bool,
+    /// Human-readable failures.
+    pub failures: Vec<String>,
+    /// Names of events actually emitted (across steps).
+    pub emitted_events: Vec<String>,
+    /// Error codes actually returned (across steps).
+    pub errors_observed: Vec<String>,
+    /// Structured context for agents; present only for failing scenarios.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<Value>,
+}

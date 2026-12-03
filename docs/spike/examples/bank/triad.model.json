@@ -1,0 +1,535 @@
+{
+  "catalog_version": 1,
+  "generator": "triad-rs 0.0.1",
+  "language": "rust",
+  "app": "bank",
+  "model_hash": "fnv1a64:a439da156be8c9a4",
+  "aggregates": [
+    {
+      "name": "Account",
+      "doc": "A customer's bank account. The balance may go negative down to the overdraft limit.",
+      "persistence": "event_sourced",
+      "registered_at": "",
+      "rust_types": {
+        "state": "",
+        "command": "",
+        "event": "",
+        "error": ""
+      },
+      "commands": [
+        {
+          "name": "Open",
+          "doc": "Open the account with an overdraft limit.",
+          "emits": [
+            "Opened"
+          ],
+          "errors": [
+            "account.already_open",
+            "account.amount_too_large"
+          ],
+          "scenarios": [
+            "Open a new account",
+            "Lifecycle: open, deposit, then overdraw is rejected",
+            "Opening an open account is rejected",
+            "Overdraft limit above the maximum is rejected"
+          ]
+        },
+        {
+          "name": "Deposit",
+          "doc": "Deposit funds into an open account.",
+          "emits": [
+            "Deposited"
+          ],
+          "errors": [
+            "account.not_open",
+            "account.amount_too_large",
+            "account.balance_limit_exceeded"
+          ],
+          "scenarios": [
+            "Lifecycle: open, deposit, then overdraw is rejected",
+            "Deposit increases the balance",
+            "Deposit into an unopened account is rejected",
+            "Deposit above the per-operation maximum is rejected",
+            "Deposit that would exceed the balance cap is rejected"
+          ]
+        },
+        {
+          "name": "Withdraw",
+          "doc": "Withdraw funds; rejected if the balance would drop below minus the overdraft limit.",
+          "emits": [
+            "Withdrawn"
+          ],
+          "errors": [
+            "account.not_open",
+            "account.amount_too_large",
+            "account.insufficient_funds"
+          ],
+          "scenarios": [
+            "Lifecycle: open, deposit, then overdraw is rejected",
+            "Withdrawal within the overdraft succeeds",
+            "Withdrawal beyond the overdraft is rejected",
+            "Withdrawal from an unopened account is rejected",
+            "Withdrawal above the per-operation maximum is rejected"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "name": "Opened",
+          "doc": "The account was opened.",
+          "version": 1
+        },
+        {
+          "name": "Deposited",
+          "doc": "Funds were deposited.",
+          "version": 1
+        },
+        {
+          "name": "Withdrawn",
+          "doc": "Funds were withdrawn.",
+          "version": 1
+        }
+      ],
+      "errors": [
+        {
+          "code": "account.not_open",
+          "http": 409,
+          "hint": "Send Open first."
+        },
+        {
+          "code": "account.already_open",
+          "http": 409,
+          "hint": "The account exists; do not re-open it."
+        },
+        {
+          "code": "account.insufficient_funds",
+          "http": 422,
+          "hint": "Retry with an amount <= available_cents in the error."
+        },
+        {
+          "code": "account.balance_limit_exceeded",
+          "http": 422,
+          "hint": "Deposit a smaller amount."
+        },
+        {
+          "code": "account.amount_too_large",
+          "http": 422,
+          "hint": "Split the amount into smaller operations."
+        }
+      ],
+      "invariants": [
+        {
+          "id": "balance_within_overdraft",
+          "doc": "Balance never drops below minus the overdraft limit."
+        },
+        {
+          "id": "balance_within_cap",
+          "doc": "Balance never exceeds the maximum balance."
+        }
+      ],
+      "scenarios": [
+        {
+          "name": "Open a new account",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Open",
+              "when": {
+                "Open": {
+                  "overdraft_limit_cents": 100,
+                  "owner": "alice"
+                }
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "Opened": {
+                        "overdraft_limit_cents": 100,
+                        "owner": "alice"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "state_eq": {
+                    "balance_cents": 0,
+                    "overdraft_limit_cents": 100,
+                    "status": "Open"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Lifecycle: open, deposit, then overdraw is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Open",
+              "when": {
+                "Open": {
+                  "overdraft_limit_cents": 0,
+                  "owner": "alice"
+                }
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "Opened": {
+                        "overdraft_limit_cents": 0,
+                        "owner": "alice"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "Deposit",
+              "when": {
+                "Deposit": {
+                  "amount_cents": 50
+                }
+              },
+              "ctx": {
+                "now_ms": 0,
+                "actor": "alice"
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "Deposited": {
+                        "amount_cents": 50
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "command": "Withdraw",
+              "when": {
+                "Withdraw": {
+                  "amount_cents": 51
+                }
+              },
+              "then": [
+                {
+                  "error": "account.insufficient_funds"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Opening an open account is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Opened": {
+                "overdraft_limit_cents": 0,
+                "owner": "alice"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Open",
+              "when": {
+                "Open": {
+                  "overdraft_limit_cents": 0,
+                  "owner": "alice"
+                }
+              },
+              "then": [
+                {
+                  "error": "account.already_open"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Overdraft limit above the maximum is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Open",
+              "when": {
+                "Open": {
+                  "overdraft_limit_cents": 1000001,
+                  "owner": "alice"
+                }
+              },
+              "then": [
+                {
+                  "error": "account.amount_too_large"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Deposit increases the balance",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Opened": {
+                "overdraft_limit_cents": 0,
+                "owner": "alice"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Deposit",
+              "when": {
+                "Deposit": {
+                  "amount_cents": 50
+                }
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "Deposited": {
+                        "amount_cents": 50
+                      }
+                    }
+                  ]
+                },
+                {
+                  "state": "balance is 50"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Deposit into an unopened account is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Deposit",
+              "when": {
+                "Deposit": {
+                  "amount_cents": 50
+                }
+              },
+              "then": [
+                {
+                  "error": "account.not_open"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Deposit above the per-operation maximum is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Opened": {
+                "overdraft_limit_cents": 0,
+                "owner": "alice"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Deposit",
+              "when": {
+                "Deposit": {
+                  "amount_cents": 1000001
+                }
+              },
+              "then": [
+                {
+                  "error": "account.amount_too_large"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Deposit that would exceed the balance cap is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Opened": {
+                "overdraft_limit_cents": 0,
+                "owner": "alice"
+              }
+            },
+            {
+              "Deposited": {
+                "amount_cents": 1000000
+              }
+            },
+            {
+              "Deposited": {
+                "amount_cents": 1000000
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Deposit",
+              "when": {
+                "Deposit": {
+                  "amount_cents": 1
+                }
+              },
+              "then": [
+                {
+                  "error": "account.balance_limit_exceeded"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Withdrawal within the overdraft succeeds",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Opened": {
+                "overdraft_limit_cents": 100,
+                "owner": "alice"
+              }
+            },
+            {
+              "Deposited": {
+                "amount_cents": 50
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Withdraw",
+              "when": {
+                "Withdraw": {
+                  "amount_cents": 120
+                }
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "Withdrawn": {
+                        "amount_cents": 120
+                      }
+                    }
+                  ]
+                },
+                {
+                  "state": "balance is -70"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Withdrawal beyond the overdraft is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Opened": {
+                "overdraft_limit_cents": 100,
+                "owner": "alice"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Withdraw",
+              "when": {
+                "Withdraw": {
+                  "amount_cents": 101
+                }
+              },
+              "then": [
+                {
+                  "error": "account.insufficient_funds"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Withdrawal from an unopened account is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Withdraw",
+              "when": {
+                "Withdraw": {
+                  "amount_cents": 1
+                }
+              },
+              "then": [
+                {
+                  "error": "account.not_open"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Withdrawal above the per-operation maximum is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Opened": {
+                "overdraft_limit_cents": 0,
+                "owner": "alice"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Withdraw",
+              "when": {
+                "Withdraw": {
+                  "amount_cents": 1000001
+                }
+              },
+              "then": [
+                {
+                  "error": "account.amount_too_large"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "resources": [],
+  "coverage": {
+    "commands_with_scenarios": "3/3",
+    "uncovered_commands": [],
+    "errors_without_scenario": []
+  }
+}

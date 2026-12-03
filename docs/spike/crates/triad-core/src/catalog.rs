@@ -1,0 +1,388 @@
+//! The model catalog: a serializable description of the whole application, produced by
+//! executing the registry. This is the single artifact agents, docs and codegen consume.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::aggregate::Persistence;
+
+/// Version of the catalog JSON format. Bump on breaking changes.
+pub const CATALOG_VERSION: u32 = 1;
+
+/// The whole application model.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Catalog {
+    /// Catalog format version.
+    pub catalog_version: u32,
+    /// Producer, e.g. `triad-rs 0.0.1`.
+    pub generator: String,
+    /// Implementation language of the producer (`"rust"`; TriadJS would say `"typescript"`).
+    #[serde(default)]
+    pub language: String,
+    /// Application name.
+    pub app: String,
+    /// Stable hash of the static model (aggregates and resources) of the **whole application**,
+    /// not of results; source locations and Rust type paths are excluded. A slice keeps the
+    /// hash of the full model it was cut from. Changing the algorithm bumps `catalog_version`.
+    pub model_hash: String,
+    /// Aggregates.
+    pub aggregates: Vec<AggregateModel>,
+    /// Infra resources (reserved; filled from M1).
+    pub resources: Vec<Value>,
+    /// Declared coverage computed statically from scenarios. Measured results come from `check`.
+    pub coverage: DeclaredCoverage,
+}
+
+/// One aggregate.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AggregateModel {
+    /// Aggregate name.
+    pub name: String,
+    /// Explanation.
+    pub doc: String,
+    /// Persistence strategy chosen at registration.
+    pub persistence: Persistence,
+    /// `file:line` of the registration call.
+    pub registered_at: String,
+    /// Rust type paths, for tooling that generates code stubs (not part of the model hash).
+    #[serde(default)]
+    pub rust_types: RustTypes,
+    /// JSON Schemas (2020-12). Omitted by `describe --no-schemas`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schemas: Option<Schemas>,
+    /// Commands.
+    pub commands: Vec<CommandModel>,
+    /// Events.
+    pub events: Vec<EventModel>,
+    /// Errors.
+    pub errors: Vec<ErrorModel>,
+    /// Invariants.
+    pub invariants: Vec<InvariantModel>,
+    /// Scenarios.
+    pub scenarios: Vec<ScenarioModel>,
+}
+
+/// Rust type paths of an aggregate (from `std::any::type_name`; informational).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RustTypes {
+    /// State type.
+    #[serde(default)]
+    pub state: String,
+    /// Command enum.
+    #[serde(default)]
+    pub command: String,
+    /// Event enum.
+    #[serde(default)]
+    pub event: String,
+    /// Error enum.
+    #[serde(default)]
+    pub error: String,
+}
+
+/// JSON Schemas for an aggregate's types.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Schemas {
+    /// Aggregate id.
+    pub id: Value,
+    /// State (present only when the aggregate opts in via `Aggregate::state_schema`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<Value>,
+    /// Command enum.
+    pub command: Value,
+    /// Event enum.
+    pub event: Value,
+    /// Error enum.
+    pub error: Value,
+}
+
+/// A command.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CommandModel {
+    /// Variant name.
+    pub name: String,
+    /// Explanation.
+    pub doc: String,
+    /// Events it may emit.
+    pub emits: Vec<String>,
+    /// Error codes it may return.
+    pub errors: Vec<String>,
+    /// Names of scenarios that exercise this command.
+    pub scenarios: Vec<String>,
+}
+
+/// An event.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EventModel {
+    /// Variant name.
+    pub name: String,
+    /// Explanation.
+    pub doc: String,
+    /// Schema version.
+    pub version: u32,
+}
+
+/// An error.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ErrorModel {
+    /// Stable code.
+    pub code: String,
+    /// Suggested HTTP status.
+    pub http: Option<u16>,
+    /// Next-step hint.
+    pub hint: String,
+}
+
+/// An invariant.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InvariantModel {
+    /// Stable id.
+    pub id: String,
+    /// Explanation.
+    pub doc: String,
+}
+
+/// A scenario as data. Single-step scenarios are the common case; multi-step scenarios carry
+/// state forward from step to step.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ScenarioModel {
+    /// Name; unique per aggregate.
+    pub name: String,
+    /// `file:line`.
+    pub source: String,
+    /// `"command"` today; `"projection"` and `"reactor"` are reserved for M1/M2 so the shared
+    /// TriadJS shape does not need a breaking change.
+    pub kind: String,
+    /// Given events.
+    pub given: Vec<Value>,
+    /// Steps, each `when` a command `then` expectations.
+    pub steps: Vec<StepModel>,
+}
+
+/// One `when` + `then` step.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StepModel {
+    /// Command variant name, if it could be determined.
+    pub command: Option<String>,
+    /// Command payload.
+    pub when: Value,
+    /// Context, present only when it differs from the default (clock or actor set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ctx: Option<CtxModel>,
+    /// Expectations: `{"events": [...]}`, `{"error": code}`, `{"state_eq": {...}}`,
+    /// `{"state": label}`.
+    pub then: Vec<Value>,
+}
+
+/// Non-default context of a step.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CtxModel {
+    /// Clock passed to `decide`.
+    pub now_ms: i64,
+    /// Actor passed to `decide`.
+    pub actor: Option<String>,
+}
+
+/// Coverage that can be known without running anything.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DeclaredCoverage {
+    /// `"covered/total"` commands that have at least one scenario.
+    pub commands_with_scenarios: String,
+    /// `Aggregate.Command` entries with no scenario. This is the agent's to-do list.
+    pub uncovered_commands: Vec<String>,
+    /// Declared error codes that no scenario expects.
+    pub errors_without_scenario: Vec<String>,
+}
+
+/// Compact aggregate summary for `list_aggregates`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct AggregateSummary {
+    /// Name.
+    pub name: String,
+    /// Doc.
+    pub doc: String,
+    /// Persistence.
+    pub persistence: Persistence,
+    /// Command names.
+    pub commands: Vec<String>,
+    /// Event names.
+    pub events: Vec<String>,
+}
+
+impl Catalog {
+    /// Compact list of aggregates (an agent's first call).
+    pub fn list_aggregates(&self) -> Vec<AggregateSummary> {
+        self.aggregates
+            .iter()
+            .map(|a| AggregateSummary {
+                name: a.name.clone(),
+                doc: a.doc.clone(),
+                persistence: a.persistence,
+                commands: a.commands.iter().map(|c| c.name.clone()).collect(),
+                events: a.events.iter().map(|e| e.name.clone()).collect(),
+            })
+            .collect()
+    }
+
+    /// One aggregate by name.
+    pub fn aggregate(&self, name: &str) -> Option<&AggregateModel> {
+        self.aggregates.iter().find(|a| a.name == name)
+    }
+
+    /// Scenarios exercising `Aggregate.Command` (given as `aggregate` and `command`).
+    pub fn scenarios_for(&self, aggregate: &str, command: &str) -> Vec<&ScenarioModel> {
+        self.aggregate(aggregate)
+            .map(|a| {
+                a.scenarios
+                    .iter()
+                    .filter(|s| {
+                        s.steps
+                            .iter()
+                            .any(|st| st.command.as_deref() == Some(command))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Commands that have no scenario, as `Aggregate.Command`.
+    pub fn uncovered_commands(&self) -> Vec<String> {
+        self.coverage.uncovered_commands.clone()
+    }
+
+    /// The same catalog without JSON Schemas (they dominate its size).
+    #[must_use]
+    pub fn without_schemas(&self) -> Catalog {
+        let mut catalog = self.clone();
+        for aggregate in &mut catalog.aggregates {
+            aggregate.schemas = None;
+        }
+        catalog
+    }
+
+    /// The same catalog with `file:line` locations and Rust type paths blanked: the form to
+    /// commit as `triad.model.json`, so moving code around does not churn the file.
+    #[must_use]
+    pub fn without_locations(&self) -> Catalog {
+        let mut catalog = self.clone();
+        for aggregate in &mut catalog.aggregates {
+            aggregate.registered_at = String::new();
+            aggregate.rust_types = RustTypes::default();
+            for scenario in &mut aggregate.scenarios {
+                scenario.source = String::new();
+            }
+        }
+        catalog
+    }
+
+    /// A catalog containing only one aggregate (a slice for agent context). Keeps the
+    /// whole-application `model_hash`.
+    #[must_use]
+    pub fn slice_aggregate(&self, name: &str) -> Option<Catalog> {
+        let aggregate = self.aggregate(name)?.clone();
+        let mut slice = self.clone();
+        slice.aggregates = vec![aggregate];
+        slice.coverage = compute_coverage(&slice.aggregates);
+        Some(slice)
+    }
+}
+
+pub(crate) fn compute_coverage(aggregates: &[AggregateModel]) -> DeclaredCoverage {
+    let mut total = 0usize;
+    let mut uncovered = Vec::new();
+    let mut errors_without = Vec::new();
+    for aggregate in aggregates {
+        let expected_errors: BTreeSet<String> = aggregate
+            .scenarios
+            .iter()
+            .flat_map(|s| s.steps.iter())
+            .flat_map(|st| st.then.iter())
+            .filter_map(|t| t.get("error").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        for command in &aggregate.commands {
+            total += 1;
+            if command.scenarios.is_empty() {
+                uncovered.push(format!("{}.{}", aggregate.name, command.name));
+            }
+        }
+        for error in &aggregate.errors {
+            if !expected_errors.contains(&error.code) {
+                errors_without.push(error.code.clone());
+            }
+        }
+    }
+    DeclaredCoverage {
+        commands_with_scenarios: format!("{}/{}", total - uncovered.len(), total),
+        uncovered_commands: uncovered,
+        errors_without_scenario: errors_without,
+    }
+}
+
+/// FNV-1a 64-bit over the canonical JSON of the location-free model. Canonical because the
+/// model is serialized from structs (fixed field order) and every embedded `serde_json::Value`
+/// is a sorted map (the `preserve_order` feature is deliberately **not** enabled). Stable across
+/// Rust versions (unlike `DefaultHasher`). Not cryptographic: it is for change detection only.
+pub(crate) fn model_hash(aggregates: &[AggregateModel], resources: &[Value]) -> String {
+    let blanked: Vec<AggregateModel> = aggregates
+        .iter()
+        .map(|aggregate| {
+            let mut aggregate = aggregate.clone();
+            aggregate.registered_at = String::new();
+            aggregate.rust_types = RustTypes::default();
+            for scenario in &mut aggregate.scenarios {
+                scenario.source = String::new();
+            }
+            aggregate
+        })
+        .collect();
+    let canonical = serde_json::to_string(&(blanked, resources)).unwrap_or_default();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in canonical.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("fnv1a64:{hash:016x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn aggregate(source_field: &str) -> AggregateModel {
+        let scenario: ScenarioModel = serde_json::from_value(serde_json::json!({
+            "name": "s", "source": source_field, "kind": "command",
+            "given": [{ "Evt": { "source": "user data, must stay in the hash" } }],
+            "steps": []
+        }))
+        .unwrap();
+        AggregateModel {
+            name: "A".into(),
+            doc: String::new(),
+            persistence: Persistence::EventSourced,
+            registered_at: format!("{source_field}:1"),
+            rust_types: RustTypes::default(),
+            schemas: None,
+            commands: vec![],
+            events: vec![],
+            errors: vec![],
+            invariants: vec![],
+            scenarios: vec![scenario],
+        }
+    }
+
+    #[test]
+    fn hash_ignores_source_locations_but_not_user_fields_named_source() {
+        let a = model_hash(&[aggregate("a.rs")], &[]);
+        let b = model_hash(&[aggregate("b.rs")], &[]);
+        assert_eq!(a, b, "locations must not change the hash");
+
+        let mut changed = aggregate("a.rs");
+        changed.scenarios[0].given = vec![serde_json::json!({ "Evt": { "source": "other" } })];
+        assert_ne!(
+            a,
+            model_hash(&[changed], &[]),
+            "user `source` fields must be hashed"
+        );
+    }
+}

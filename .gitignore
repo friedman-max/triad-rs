@@ -1,0 +1,13 @@
+# Rust
+/target
+**/target/
+**/*.rs.bk
+# Cargo.lock is committed (the workspace contains binaries).
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+# Local dev stack state (M1+)
+.triad/
+.env.local

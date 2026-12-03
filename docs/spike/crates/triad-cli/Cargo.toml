@@ -1,0 +1,19 @@
+[package]
+name = "triad-cli"
+description = "Argument handling for the per-app `triad` binary (describe, check, query)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+triad-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+bank = { path = "../../examples/bank" }

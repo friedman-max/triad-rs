@@ -1,0 +1,200 @@
+//! The explicit registry. One `app()` function in the domain crate is the map of the system.
+
+use std::panic::Location;
+
+use serde_json::Value;
+
+use crate::aggregate::{Persistence, Spec};
+use crate::catalog::{
+    AggregateModel, CATALOG_VERSION, Catalog, CommandModel, ErrorModel, EventModel, InvariantModel,
+    RustTypes, Schemas, compute_coverage, model_hash,
+};
+use crate::scenario::ScenarioResult;
+use crate::schema::schema_for;
+
+/// Default command prefix used in `next` hints. Override with [`App::runner`].
+const DEFAULT_RUNNER: &str = "cargo run -q --bin triad --";
+
+/// Type-erased view of a registered aggregate.
+pub(crate) trait Registered: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn model(&self) -> AggregateModel;
+    fn run_scenarios(&self, runner: &str) -> Vec<ScenarioResult>;
+}
+
+struct Entry<A: Spec> {
+    persistence: Persistence,
+    registered_at: &'static Location<'static>,
+    _marker: std::marker::PhantomData<fn() -> A>,
+}
+
+impl<A: Spec> Registered for Entry<A> {
+    fn name(&self) -> &'static str {
+        A::NAME
+    }
+
+    fn model(&self) -> AggregateModel {
+        let declaration = A::declaration();
+        let scenarios: Vec<_> = A::scenarios().iter().map(|s| s.to_model()).collect();
+        let commands = declaration
+            .commands
+            .iter()
+            .map(|c| CommandModel {
+                name: c.name.to_owned(),
+                doc: c.doc.to_owned(),
+                emits: c.emits.iter().map(|s| (*s).to_owned()).collect(),
+                errors: c.errors.iter().map(|s| (*s).to_owned()).collect(),
+                scenarios: scenarios
+                    .iter()
+                    .filter(|s| {
+                        s.steps
+                            .iter()
+                            .any(|st| st.command.as_deref() == Some(c.name))
+                    })
+                    .map(|s| s.name.clone())
+                    .collect(),
+            })
+            .collect();
+        AggregateModel {
+            name: A::NAME.to_owned(),
+            doc: declaration.doc.to_owned(),
+            persistence: self.persistence,
+            registered_at: format!(
+                "{}:{}",
+                self.registered_at.file(),
+                self.registered_at.line()
+            ),
+            rust_types: RustTypes {
+                state: std::any::type_name::<A>().to_owned(),
+                command: std::any::type_name::<A::Command>().to_owned(),
+                event: std::any::type_name::<A::Event>().to_owned(),
+                error: std::any::type_name::<A::Error>().to_owned(),
+            },
+            schemas: Some(Schemas {
+                id: schema_for::<A::Id>(),
+                state: A::state_schema(),
+                command: schema_for::<A::Command>(),
+                event: schema_for::<A::Event>(),
+                error: schema_for::<A::Error>(),
+            }),
+            commands,
+            events: declaration
+                .events
+                .iter()
+                .map(|e| EventModel {
+                    name: e.name.to_owned(),
+                    doc: e.doc.to_owned(),
+                    version: e.version,
+                })
+                .collect(),
+            errors: declaration
+                .errors
+                .iter()
+                .map(|e| ErrorModel {
+                    code: e.code.to_owned(),
+                    http: e.http,
+                    hint: e.hint.to_owned(),
+                })
+                .collect(),
+            invariants: A::invariants()
+                .iter()
+                .map(|i| InvariantModel {
+                    id: i.id.to_owned(),
+                    doc: i.doc.to_owned(),
+                })
+                .collect(),
+            scenarios,
+        }
+    }
+
+    fn run_scenarios(&self, runner: &str) -> Vec<ScenarioResult> {
+        A::scenarios().iter().map(|s| s.run(runner)).collect()
+    }
+}
+
+/// The application: a named list of registered aggregates.
+pub struct App {
+    name: String,
+    aggregates: Vec<Box<dyn Registered>>,
+    registration_errors: Vec<String>,
+    runner: String,
+}
+
+impl App {
+    /// Creates an empty application.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            aggregates: Vec::new(),
+            registration_errors: Vec::new(),
+            runner: DEFAULT_RUNNER.to_owned(),
+        }
+    }
+
+    /// Sets the shell command prefix that runs this app's `triad` binary, used in the `next`
+    /// hints of failure output (default: `cargo run -q --bin triad --`; with several apps in one
+    /// workspace use e.g. `cargo run -q -p bank-triad --`).
+    #[must_use]
+    pub fn runner(mut self, command_prefix: impl Into<String>) -> Self {
+        self.runner = command_prefix.into();
+        self
+    }
+
+    /// Registers an aggregate and chooses how it is persisted.
+    ///
+    /// A duplicate name is recorded as a registration error (reported by `check`) instead of
+    /// panicking, so `describe` still works.
+    #[must_use]
+    #[track_caller]
+    pub fn aggregate<A: Spec>(mut self, persistence: Persistence) -> Self {
+        if self.aggregates.iter().any(|a| a.name() == A::NAME) {
+            let at = Location::caller();
+            self.registration_errors.push(format!(
+                "aggregate `{}` is registered twice (second registration at {}:{})",
+                A::NAME,
+                at.file(),
+                at.line()
+            ));
+            return self;
+        }
+        self.aggregates.push(Box::new(Entry::<A> {
+            persistence,
+            registered_at: Location::caller(),
+            _marker: std::marker::PhantomData,
+        }));
+        self
+    }
+
+    /// Application name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Problems found while building the registry (reported by `check`).
+    pub fn registration_errors(&self) -> &[String] {
+        &self.registration_errors
+    }
+
+    /// Builds the catalog. Pure: connects to nothing and runs no scenarios.
+    pub fn catalog(&self) -> Catalog {
+        let aggregates: Vec<AggregateModel> = self.aggregates.iter().map(|a| a.model()).collect();
+        let resources: Vec<Value> = Vec::new();
+        Catalog {
+            catalog_version: CATALOG_VERSION,
+            generator: format!("triad-rs {}", env!("CARGO_PKG_VERSION")),
+            language: "rust".to_owned(),
+            app: self.name.clone(),
+            model_hash: model_hash(&aggregates, &resources),
+            coverage: compute_coverage(&aggregates),
+            aggregates,
+            resources,
+        }
+    }
+
+    pub(crate) fn run_all(&self) -> Vec<ScenarioResult> {
+        self.aggregates
+            .iter()
+            .flat_map(|a| a.run_scenarios(&self.runner))
+            .collect()
+    }
+}
