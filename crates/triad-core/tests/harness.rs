@@ -14,7 +14,7 @@ struct Probe {
     n: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 enum Cmd {
     Ok,
     Reject,
@@ -62,6 +62,21 @@ thread_local! {
     static FLIP: Cell<u32> = const { Cell::new(0) };
     static SCENARIOS: RefCell<fn() -> Vec<Scenario<Probe>>> = const { RefCell::new(Vec::new) };
     static DECL: RefCell<fn(Declaration) -> Declaration> = const { RefCell::new(|d| d) };
+    static PANIC_INVARIANTS: Cell<bool> = const { Cell::new(false) };
+    static PANIC_STATE_SCHEMA: Cell<bool> = const { Cell::new(false) };
+}
+
+struct FlagGuard(&'static std::thread::LocalKey<Cell<bool>>);
+impl FlagGuard {
+    fn set(flag: &'static std::thread::LocalKey<Cell<bool>>) -> Self {
+        flag.with(|c| c.set(true));
+        Self(flag)
+    }
+}
+impl Drop for FlagGuard {
+    fn drop(&mut self) {
+        self.0.with(|c| c.set(false));
+    }
 }
 
 impl Aggregate for Probe {
@@ -125,9 +140,19 @@ impl Aggregate for Probe {
     }
 
     fn invariants() -> Vec<Invariant<Self>> {
+        if PANIC_INVARIANTS.with(Cell::get) {
+            panic!("invariants exploded");
+        }
         vec![Invariant::new("n_within_max", "n never exceeds 10.", |s| {
             s.n <= 10
         })]
+    }
+
+    fn state_schema() -> Option<serde_json::Value> {
+        if PANIC_STATE_SCHEMA.with(Cell::get) {
+            panic!("state_schema exploded");
+        }
+        None
     }
 }
 
@@ -407,9 +432,9 @@ fn clock_and_actor_carry_forward_between_steps() {
         *s.borrow_mut() = || {
             vec![
                 Probe::scenario("x")
-                    .when(Cmd::Noop)
                     .at(1_000)
                     .as_actor("alice")
+                    .when(Cmd::Noop)
                     .then_no_events()
                     .when(Cmd::Noop)
                     .then_no_events(),
@@ -420,9 +445,11 @@ fn clock_and_actor_carry_forward_between_steps() {
         .aggregate::<Probe>(Persistence::EventSourced)
         .catalog();
     let steps = &catalog.aggregates[0].scenarios[0].steps;
-    let ctx = steps[1].ctx.as_ref().expect("ctx carried to step 2");
-    assert_eq!(ctx.now_ms, 1_000);
-    assert_eq!(ctx.actor.as_deref(), Some("alice"));
+    for (i, step) in steps.iter().enumerate() {
+        let ctx = step.ctx.as_ref().expect("ctx on every step");
+        assert_eq!(ctx.now_ms, 1_000, "step {i}");
+        assert_eq!(ctx.actor.as_deref(), Some("alice"), "step {i}");
+    }
 }
 
 #[test]
@@ -468,7 +495,7 @@ fn a_command_variant_missing_from_the_declaration_is_in_the_todo_list() {
 }
 
 #[test]
-fn todo_named_scenarios_warn_and_unexercised_things_warn() {
+fn a_todo_stub_name_is_an_error_and_fails_the_gate() {
     let report = run(|| {
         vec![
             Probe::scenario("TODO: fill me in")
@@ -476,6 +503,13 @@ fn todo_named_scenarios_warn_and_unexercised_things_warn() {
                 .then_events([Evt::Done]),
         ]
     });
+    let todo = report
+        .violations
+        .iter()
+        .find(|v| v.kind == ViolationKind::TodoScenarioName)
+        .expect("todo_scenario_name");
+    assert_eq!(todo.severity, triad_core::Severity::Error);
+    assert!(!report.passed, "an unedited stub name must fail the check");
     assert!(has_kind(&report, ViolationKind::TodoScenarioName));
     assert!(has_kind(&report, ViolationKind::ErrorNeverExercised));
     assert!(has_kind(&report, ViolationKind::EventNeverEmitted));
@@ -600,4 +634,55 @@ fn at_after_the_last_step_is_reported_because_it_has_no_effect() {
         ]
     });
     assert!(failures(&report).contains("after the last step"));
+}
+
+#[test]
+fn a_legitimate_name_starting_with_todo_is_not_flagged() {
+    let report = run(|| {
+        vec![
+            Probe::scenario("Todo item is created")
+                .when(Cmd::Ok)
+                .then_events([Evt::Done]),
+        ]
+    });
+    assert!(!has_kind(&report, ViolationKind::TodoScenarioName));
+}
+
+#[test]
+fn at_between_when_and_then_is_a_build_error() {
+    let report = run(|| {
+        vec![
+            Probe::scenario("x")
+                .when(Cmd::Ok)
+                .at(1_000)
+                .then_events([Evt::Done]),
+        ]
+    });
+    assert!(failures(&report).contains("between `when` and `then_*`"));
+}
+
+#[test]
+fn a_panic_in_invariants_is_a_structured_violation_not_a_crash() {
+    let _g = FlagGuard::set(&PANIC_INVARIANTS);
+    let report = run(|| vec![Probe::scenario("x").when(Cmd::Ok).then_events([Evt::Done])]);
+    assert!(!report.passed);
+    let v = report
+        .violations
+        .iter()
+        .find(|v| v.kind == ViolationKind::SpecPanicked)
+        .expect("spec_panicked");
+    assert!(v.message.contains("invariants exploded"), "{}", v.message);
+}
+
+#[test]
+fn a_panic_in_state_schema_is_a_structured_violation_not_a_crash() {
+    let _g = FlagGuard::set(&PANIC_STATE_SCHEMA);
+    let report = run(|| vec![Probe::scenario("x").when(Cmd::Ok).then_events([Evt::Done])]);
+    assert!(!report.passed);
+    let v = report
+        .violations
+        .iter()
+        .find(|v| v.kind == ViolationKind::SpecPanicked)
+        .expect("spec_panicked");
+    assert!(v.message.contains("state_schema exploded"), "{}", v.message);
 }

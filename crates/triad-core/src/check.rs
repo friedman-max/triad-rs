@@ -86,13 +86,14 @@ pub enum ViolationKind {
     ReservedErrorCode,
     /// The error enum has a different number of variants than declared error codes.
     ErrorDeclarationMismatch,
-    /// A scenario name still starts with `TODO` (an unedited stub; any case).
+    /// A scenario name is still an unedited stub (`TODO`, `TODO …`, or `TODO:…`).
     TodoScenarioName,
     /// A command declares an error that is returned, but never by a scenario of that command.
     CommandErrorNeverExercised,
     /// A command declares an event that is emitted, but never by a scenario of that command.
     CommandEmitNeverObserved,
-    /// `declaration()` or `Spec::scenarios()` panicked while the model was built.
+    /// An `Aggregate`/`Spec` associated function (`declaration`, `scenarios`, `invariants`,
+    /// `state_schema`, or a `JsonSchema` impl) panicked while the model was built.
     SpecPanicked,
 }
 
@@ -216,7 +217,7 @@ pub fn check(app: &App, options: CheckOptions) -> CheckReport {
                 Violation::error(
                     ViolationKind::SpecPanicked,
                     format!(
-                        "`declaration()` or `Spec::scenarios()` of `{}` panicked: {message}",
+                        "an associated function of `{}` panicked while the model was built: {message}",
                         aggregate.name
                     ),
                 )
@@ -380,26 +381,35 @@ fn check_declaration(aggregate: &AggregateModel, violations: &mut Vec<Violation>
         let variants_set: BTreeSet<&String> = variants.iter().collect();
         let declared_set: BTreeSet<&String> = declared.iter().collect();
         for variant in variants_set.difference(&declared_set) {
-            violations.push(
-                Violation::error(
-                    missing_kind,
-                    format!(
-                        "{what} variant `{variant}` exists on the enum but is not in `{name}::declaration()`; declare it (and give it a scenario)"
-                    ),
-                )
-                .aggregate(name),
-            );
+            let mut violation = Violation::error(
+                missing_kind,
+                format!(
+                    "{what} variant `{variant}` exists on the enum but is not in `{name}::declaration()`; declare it (and give it a scenario)"
+                ),
+            )
+            .aggregate(name);
+            if what == "command" {
+                violation = violation.command(variant);
+                violation.stub = Some(format!(
+                    ".command(CommandDecl::new(\"{variant}\").doc(\"\").emits([/* */]).errors([/* */]))"
+                ));
+            } else {
+                violation.stub = Some(format!(".event(EventDecl::new(\"{variant}\"))"));
+            }
+            violations.push(violation);
         }
         for entry in declared_set.difference(&variants_set) {
-            violations.push(
-                Violation::error(
-                    ViolationKind::DeclaredWithoutVariant,
-                    format!(
-                        "`{name}::declaration()` declares {what} `{entry}` but the enum has no such variant (serde wire names count: `#[serde(rename)]`)"
-                    ),
-                )
-                .aggregate(name),
-            );
+            let mut violation = Violation::error(
+                ViolationKind::DeclaredWithoutVariant,
+                format!(
+                    "`{name}::declaration()` declares {what} `{entry}` but the enum has no such variant (serde wire names count: `#[serde(rename)]`)"
+                ),
+            )
+            .aggregate(name);
+            if what == "command" {
+                violation = violation.command(entry);
+            }
+            violations.push(violation);
         }
     }
 }
@@ -416,16 +426,18 @@ fn check_naming(aggregate: &AggregateModel, violations: &mut Vec<Violation>) {
         .chain(aggregate.events.iter().map(|e| ("event", e.name.as_str())));
     for (what, candidate) in pascal_names {
         if !is_pascal_case(candidate) {
-            violations.push(
-                Violation::error(
-                    ViolationKind::InvalidName,
-                    format!(
-                        "{what} name `{candidate}` must be PascalCase (ASCII letters and digits, e.g. `WasReset`); \
-                         names are join keys (`Aggregate.Command`)"
-                    ),
-                )
-                .aggregate(name),
-            );
+            let mut violation = Violation::error(
+                ViolationKind::InvalidName,
+                format!(
+                    "{what} name `{candidate}` must be PascalCase (ASCII letters and digits, e.g. `WasReset`); \
+                     names are join keys (`Aggregate.Command`)"
+                ),
+            )
+            .aggregate(name);
+            if what == "command" {
+                violation = violation.command(candidate);
+            }
+            violations.push(violation);
         }
     }
     for (what, names) in [
@@ -449,13 +461,17 @@ fn check_naming(aggregate: &AggregateModel, violations: &mut Vec<Violation>) {
         let mut seen = BTreeSet::new();
         for declared in names {
             if !seen.insert(declared) {
-                violations.push(
-                    Violation::error(
-                        ViolationKind::DuplicateDeclaration,
-                        format!("{what} `{declared}` is declared more than once in `{name}::declaration()`"),
-                    )
-                    .aggregate(name),
-                );
+                let mut violation = Violation::error(
+                    ViolationKind::DuplicateDeclaration,
+                    format!(
+                        "{what} `{declared}` is declared more than once in `{name}::declaration()`"
+                    ),
+                )
+                .aggregate(name);
+                if what == "command" {
+                    violation = violation.command(declared);
+                }
+                violations.push(violation);
             }
         }
     }
@@ -476,7 +492,7 @@ fn check_naming(aggregate: &AggregateModel, violations: &mut Vec<Violation>) {
     for scenario in aggregate
         .scenarios
         .iter()
-        .filter(|s| s.name.trim_start().to_ascii_lowercase().starts_with("todo"))
+        .filter(|s| is_todo_stub_name(&s.name))
     {
         violations.push(
             Violation::error(
@@ -520,6 +536,11 @@ fn check_naming(aggregate: &AggregateModel, violations: &mut Vec<Violation>) {
             );
         }
     }
+}
+
+fn is_todo_stub_name(name: &str) -> bool {
+    let rest = name.trim_start();
+    rest == "TODO" || rest.starts_with("TODO ") || rest.starts_with("TODO:")
 }
 
 fn check_uncovered(aggregate: &AggregateModel, violations: &mut Vec<Violation>) {

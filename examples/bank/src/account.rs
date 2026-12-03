@@ -32,7 +32,7 @@ pub struct Account {
 }
 
 /// Commands accepted by [`Account`].
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub enum AccountCommand {
     /// Open the account with an overdraft limit.
     Open {

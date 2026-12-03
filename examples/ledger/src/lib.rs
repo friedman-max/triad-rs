@@ -17,7 +17,7 @@ pub struct Ledger {
 }
 
 /// Commands accepted by [`Ledger`].
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub enum LedgerCommand {
     /// Record one entry.
     Record {

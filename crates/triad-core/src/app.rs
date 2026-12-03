@@ -4,7 +4,7 @@ use std::panic::{AssertUnwindSafe, Location, catch_unwind};
 
 use serde_json::Value;
 
-use crate::aggregate::{Declaration, Persistence, Spec};
+use crate::aggregate::{Persistence, Spec};
 use crate::catalog::{
     AggregateModel, CATALOG_VERSION, Catalog, CommandModel, ErrorModel, EventModel, InvariantModel,
     RustTypes, Schemas, compute_coverage, model_hash,
@@ -31,25 +31,67 @@ impl<A: Spec> Registered for Entry<A> {
     }
 
     fn model(&self) -> AggregateModel {
-        // `declaration()` and `Spec::scenarios()` are user code; a panic there must not take down
-        // `describe` or `check` (it is reported as `spec_panicked`).
-        let built = catch_unwind(AssertUnwindSafe(|| {
-            (
-                A::declaration(),
-                A::scenarios()
-                    .iter()
-                    .map(|s| s.to_model())
-                    .collect::<Vec<_>>(),
-            )
-        }));
-        let (declaration, scenarios, build_error) = match built {
-            Ok((declaration, scenarios)) => (declaration, scenarios, None),
-            Err(payload) => (
-                Declaration::new(),
-                Vec::new(),
-                Some(panic_message(payload.as_ref())),
-            ),
+        // Every `Aggregate`/`Spec` associated function is user code (including `invariants()`,
+        // `state_schema()` and `JsonSchema` impls). A panic must not take down `describe` or
+        // `check`; it is reported as `spec_panicked`.
+        catch_unwind(AssertUnwindSafe(|| self.build_model())).unwrap_or_else(|payload| {
+            AggregateModel {
+                name: A::NAME.to_owned(),
+                doc: String::new(),
+                persistence: self.persistence,
+                registered_at: format!(
+                    "{}:{}",
+                    self.registered_at.file(),
+                    self.registered_at.line()
+                ),
+                rust_types: RustTypes {
+                    state: std::any::type_name::<A>().to_owned(),
+                    command: std::any::type_name::<A::Command>().to_owned(),
+                    event: std::any::type_name::<A::Event>().to_owned(),
+                    error: std::any::type_name::<A::Error>().to_owned(),
+                },
+                schemas: None,
+                commands: Vec::new(),
+                events: Vec::new(),
+                errors: Vec::new(),
+                invariants: Vec::new(),
+                scenarios: Vec::new(),
+                build_error: Some(panic_message(payload.as_ref())),
+            }
+        })
+    }
+
+    fn run_scenarios(&self, runner: &str) -> Vec<ScenarioResult> {
+        // User code (`decide`, `evolve`, invariants, closures) can panic; one panic must not take
+        // down the whole gate, so each scenario runs under `catch_unwind` and a panic becomes a
+        // structured failure.
+        let scenarios = match catch_unwind(AssertUnwindSafe(A::scenarios)) {
+            Ok(scenarios) => scenarios,
+            Err(payload) => {
+                return vec![ScenarioResult::panicked(
+                    A::NAME,
+                    "<Spec::scenarios()>",
+                    "",
+                    &panic_message(payload.as_ref()),
+                    runner,
+                )];
+            }
         };
+        scenarios
+            .iter()
+            .map(|s| {
+                catch_unwind(AssertUnwindSafe(|| s.run(runner))).unwrap_or_else(|payload| {
+                    s.panicked_result(&panic_message(payload.as_ref()), runner)
+                })
+            })
+            .collect()
+    }
+}
+
+impl<A: Spec> Entry<A> {
+    fn build_model(&self) -> AggregateModel {
+        let declaration = A::declaration();
+        let scenarios: Vec<_> = A::scenarios().iter().map(|s| s.to_model()).collect();
         let commands = declaration
             .commands
             .iter()
@@ -118,34 +160,8 @@ impl<A: Spec> Registered for Entry<A> {
                 })
                 .collect(),
             scenarios,
-            build_error,
+            build_error: None,
         }
-    }
-
-    fn run_scenarios(&self, runner: &str) -> Vec<ScenarioResult> {
-        // User code (`decide`, `evolve`, invariants, closures) can panic; one panic must not take
-        // down the whole gate, so each scenario runs under `catch_unwind` and a panic becomes a
-        // structured failure.
-        let scenarios = match catch_unwind(AssertUnwindSafe(A::scenarios)) {
-            Ok(scenarios) => scenarios,
-            Err(payload) => {
-                return vec![ScenarioResult::panicked(
-                    A::NAME,
-                    "<Spec::scenarios()>",
-                    "",
-                    &panic_message(payload.as_ref()),
-                    runner,
-                )];
-            }
-        };
-        scenarios
-            .iter()
-            .map(|s| {
-                catch_unwind(AssertUnwindSafe(|| s.run(runner))).unwrap_or_else(|payload| {
-                    s.panicked_result(&panic_message(payload.as_ref()), runner)
-                })
-            })
-            .collect()
     }
 }
 
@@ -225,6 +241,7 @@ impl App {
             coverage: compute_coverage(&aggregates),
             aggregates,
             resources,
+            registration_errors: self.registration_errors.clone(),
         }
     }
 

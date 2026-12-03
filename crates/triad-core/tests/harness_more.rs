@@ -14,7 +14,7 @@ struct Mini {
     scratch: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 enum Cmd {
     Bump,
     Keep {
@@ -197,13 +197,31 @@ fn a_command_variant_missing_from_the_declaration_is_reported() {
     assert!(
         failures(&report).contains("command `Undeclared` is not declared in `Mini::declaration()`")
     );
+    let undeclared = report
+        .violations
+        .iter()
+        .find(|v| v.kind == ViolationKind::CommandNotDeclared)
+        .expect("command_not_declared");
     assert!(
-        report
+        undeclared.message.contains("Undeclared"),
+        "{}",
+        undeclared.message
+    );
+    assert_eq!(undeclared.command.as_deref(), Some("Undeclared"));
+    assert!(
+        undeclared
+            .stub
+            .as_deref()
+            .unwrap_or("")
+            .contains("CommandDecl::new(\"Undeclared\")"),
+        "{:?}",
+        undeclared.stub
+    );
+    assert!(
+        !report
             .violations
             .iter()
-            .any(|v| v.kind == ViolationKind::UnsupportedRepresentation
-                || v.kind == ViolationKind::DeclaredWithoutVariant
-                || v.kind == ViolationKind::CommandNotDeclared)
+            .any(|v| v.kind == ViolationKind::UnsupportedRepresentation)
     );
 }
 

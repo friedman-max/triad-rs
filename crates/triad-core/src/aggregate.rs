@@ -239,7 +239,9 @@ impl Declaration {
 /// Commands and events must be enums using serde's default (externally tagged)
 /// representation; the variant name is the serde wire name (see [`crate::naming`]).
 /// Everything is `Send + Sync + 'static` so the M1 async runtime can hold them across `.await`.
-pub trait Aggregate: Clone + Debug + Serialize + DeserializeOwned + Send + Sync + 'static {
+pub trait Aggregate:
+    Clone + Debug + PartialEq + Serialize + DeserializeOwned + Send + Sync + 'static
+{
     /// Stable aggregate name used in the catalog and in stream keys (`"{NAME}/{id}"`).
     const NAME: &'static str;
     /// Aggregate identity. Minted at the edge (never by `decide`); the catalog lists its schema.
@@ -256,7 +258,15 @@ pub trait Aggregate: Clone + Debug + Serialize + DeserializeOwned + Send + Sync 
         + Sync
         + 'static;
     /// Command enum.
-    type Command: Clone + Debug + Serialize + DeserializeOwned + JsonSchema + Send + Sync + 'static;
+    type Command: Clone
+        + Debug
+        + PartialEq
+        + Serialize
+        + DeserializeOwned
+        + JsonSchema
+        + Send
+        + Sync
+        + 'static;
     /// Event enum.
     type Event: Clone
         + Debug

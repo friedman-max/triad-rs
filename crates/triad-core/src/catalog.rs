@@ -35,6 +35,9 @@ pub struct Catalog {
     /// Declared coverage computed statically from scenarios. Measured results come from `check`.
     #[serde(default)]
     pub coverage: DeclaredCoverage,
+    /// Problems found while building the registry (duplicate aggregate names, …). Empty is omitted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub registration_errors: Vec<String>,
 }
 
 /// One aggregate.

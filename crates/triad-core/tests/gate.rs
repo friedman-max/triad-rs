@@ -5,12 +5,12 @@ use serde::{Deserialize, Serialize};
 use triad_core::prelude::*;
 use triad_core::{CheckOptions, ViolationKind, check};
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 struct Counter {
     n: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 enum Cmd {
     Inc,
     Reset,
@@ -106,7 +106,7 @@ fn gate_fails_when_a_command_has_no_scenario() {
     );
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 struct Bad {
     n: u32,
 }
@@ -219,9 +219,14 @@ fn duplicate_registration_is_reported_by_check() {
     assert!(report.violations.iter().any(|v| {
         v.kind == ViolationKind::RegistrationError && v.message.contains("registered twice")
     }));
+    let errors = app.catalog().registration_errors;
+    assert!(
+        errors.iter().any(|m| m.contains("registered twice")),
+        "{errors:?}"
+    );
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 struct Dangling {
     n: u32,
 }
@@ -272,13 +277,13 @@ fn dangling_declaration_references_are_reported() {
     assert_eq!(dangling.len(), 2, "{:#?}", report.violations);
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type")]
 enum InternallyTagged {
     Inc,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 struct Unnamed {
     n: u32,
 }
@@ -325,7 +330,7 @@ fn non_externally_tagged_commands_get_a_clear_message() {
     );
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 struct Drift {
     n: u32,
 }
@@ -399,7 +404,7 @@ fn enum_and_declaration_drift_is_caught_in_both_directions() {
     assert!(has(ViolationKind::CommandWithoutScenario, "Drift.Phantom"));
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 struct Warny {
     n: u32,
 }
@@ -451,4 +456,14 @@ fn warnings_fail_only_in_strict_mode() {
     );
     let strict = check(&app, CheckOptions::strict());
     assert!(!strict.passed);
+}
+
+#[test]
+fn assert_passes_is_strict_and_fails_on_warnings_only() {
+    let app = App::new("t").aggregate::<Warny>(Persistence::EventSourced);
+    let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        triad_core::assert_passes(&app)
+    }));
+    assert!(err.is_err(), "assert_passes must fail a warnings-only app");
+    triad_core::assert_passes_with(&app, CheckOptions::lenient());
 }

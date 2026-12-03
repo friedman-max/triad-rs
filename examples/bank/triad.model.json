@@ -16,6 +16,278 @@
         "event": "",
         "error": ""
       },
+      "schemas": {
+        "id": {
+          "title": "string",
+          "type": "string"
+        },
+        "state": {
+          "$defs": {
+            "Status": {
+              "description": "Lifecycle of an account.",
+              "oneOf": [
+                {
+                  "const": "New",
+                  "description": "Not opened yet (initial state).",
+                  "type": "string"
+                },
+                {
+                  "const": "Open",
+                  "description": "Open for deposits and withdrawals.",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "description": "A customer's bank account. The balance may go negative down to the overdraft limit.",
+          "properties": {
+            "balance_cents": {
+              "description": "Balance in cents (negative while overdrawn).",
+              "format": "int64",
+              "type": "integer"
+            },
+            "overdraft_limit_cents": {
+              "description": "How far below zero the balance may go, in cents.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "$ref": "#/$defs/Status",
+              "description": "Lifecycle status."
+            }
+          },
+          "required": [
+            "status",
+            "balance_cents",
+            "overdraft_limit_cents"
+          ],
+          "title": "Account",
+          "type": "object"
+        },
+        "command": {
+          "description": "Commands accepted by [`Account`].",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "Open the account with an overdraft limit.",
+              "properties": {
+                "Open": {
+                  "properties": {
+                    "overdraft_limit_cents": {
+                      "description": "Allowed overdraft in cents.",
+                      "format": "uint64",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "owner": {
+                      "description": "Owner reference.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "owner",
+                    "overdraft_limit_cents"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "Open"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Deposit funds.",
+              "properties": {
+                "Deposit": {
+                  "properties": {
+                    "amount_cents": {
+                      "description": "Strictly positive amount in cents.",
+                      "format": "uint64",
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "amount_cents"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "Deposit"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Withdraw funds.",
+              "properties": {
+                "Withdraw": {
+                  "properties": {
+                    "amount_cents": {
+                      "description": "Strictly positive amount in cents.",
+                      "format": "uint64",
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "amount_cents"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "Withdraw"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "AccountCommand"
+        },
+        "event": {
+          "description": "Events emitted by [`Account`].",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "The account was opened.",
+              "properties": {
+                "Opened": {
+                  "properties": {
+                    "overdraft_limit_cents": {
+                      "description": "Allowed overdraft in cents.",
+                      "format": "uint64",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "owner": {
+                      "description": "Owner reference.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "owner",
+                    "overdraft_limit_cents"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "Opened"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Funds were deposited.",
+              "properties": {
+                "Deposited": {
+                  "properties": {
+                    "amount_cents": {
+                      "description": "Amount in cents.",
+                      "format": "uint64",
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "amount_cents"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "Deposited"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Funds were withdrawn.",
+              "properties": {
+                "Withdrawn": {
+                  "properties": {
+                    "amount_cents": {
+                      "description": "Amount in cents.",
+                      "format": "uint64",
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "amount_cents"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "Withdrawn"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "AccountEvent"
+        },
+        "error": {
+          "description": "Domain errors for [`Account`].",
+          "oneOf": [
+            {
+              "const": "NotOpen",
+              "description": "The account has not been opened.",
+              "type": "string"
+            },
+            {
+              "const": "AlreadyOpen",
+              "description": "The account is already open.",
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Not enough funds, including overdraft.",
+              "properties": {
+                "InsufficientFunds": {
+                  "properties": {
+                    "available_cents": {
+                      "description": "Currently available amount in cents (balance plus overdraft).",
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "requested_cents": {
+                      "description": "Requested amount in cents.",
+                      "format": "uint64",
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "requested_cents",
+                    "available_cents"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "InsufficientFunds"
+              ],
+              "type": "object"
+            },
+            {
+              "const": "BalanceLimitExceeded",
+              "description": "The deposit would exceed the maximum balance.",
+              "type": "string"
+            },
+            {
+              "const": "AmountTooLarge",
+              "description": "An amount exceeds the per-operation maximum.",
+              "type": "string"
+            }
+          ],
+          "title": "AccountError"
+        }
+      },
       "commands": [
         {
           "name": "Open",

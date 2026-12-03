@@ -67,7 +67,7 @@ mod failing_app {
     pub struct Broken {
         n: u32,
     }
-    #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
     pub enum Cmd {
         Go,
         Stay,

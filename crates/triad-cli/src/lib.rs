@@ -170,6 +170,9 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
         return json_output(&catalog, 0);
     }
     let mut out = format!("{} ({})\n", catalog.app, catalog.model_hash);
+    for message in &catalog.registration_errors {
+        out.push_str(&format!("error registration_error: {message}\n"));
+    }
     for a in catalog.list_aggregates() {
         out.push_str(&format!(
             "- {} [{}]: {}\n",
@@ -177,6 +180,14 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
             snake(&a.persistence),
             a.doc
         ));
+        if let Some(error) = catalog
+            .aggregates
+            .iter()
+            .find(|agg| agg.name == a.name)
+            .and_then(|agg| agg.build_error.as_deref())
+        {
+            out.push_str(&format!("    build error: {error}\n"));
+        }
         out.push_str(&format!("    commands: {}\n", a.commands.join(", ")));
         out.push_str(&format!("    events:   {}\n", a.events.join(", ")));
     }

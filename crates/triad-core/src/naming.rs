@@ -148,12 +148,13 @@ where
     }
 }
 
-/// Round trip for types without `PartialEq` (commands, state): the JSON must be stable *and*
-/// the `Debug` form of the original must equal that of the deserialized value. The second check
+/// Round trip for types without a JSON-visible `PartialEq` story (commands, state): the JSON
+/// must be stable *and* the typed values must compare equal. Equality (not `Debug`) is used
+/// so a `HashMap`/`HashSet` field does not fail when iteration order changes; it still
 /// catches `#[serde(skip)]` fields, which vanish from the JSON on both sides.
 pub(crate) fn round_trip_json<T>(value: &T) -> Result<(), String>
 where
-    T: Serialize + DeserializeOwned + std::fmt::Debug,
+    T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug,
 {
     let json = serde_json::to_value(value).map_err(|e| format!("serialize failed: {e}"))?;
     let back: T =
@@ -162,10 +163,9 @@ where
     if json != again {
         return Err("JSON changed after a serde round trip".to_owned());
     }
-    if format!("{value:?}") != format!("{back:?}") {
+    if value != &back {
         return Err(
-            "value changed after a serde round trip (a `#[serde(skip)]` field or a lossy \
-             custom serializer?)"
+            "value changed after a serde round trip (a `#[serde(skip)]` field or a lossy custom serializer?)"
                 .to_owned(),
         );
     }
@@ -233,5 +233,22 @@ mod tests {
              "required": ["type", "n"]}
         ]});
         assert_eq!(schema_variant_names(&internally_tagged), None);
+    }
+    #[test]
+    fn hashmap_fields_round_trip_stably() {
+        use std::collections::HashMap;
+        #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+        struct WithMap {
+            m: HashMap<String, i32>,
+        }
+        let value = WithMap {
+            m: [("a", 1), ("b", 2), ("c", 3)]
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v))
+                .collect(),
+        };
+        for _ in 0..64 {
+            round_trip_json(&value).expect("HashMap field must not flap");
+        }
     }
 }

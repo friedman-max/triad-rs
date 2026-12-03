@@ -78,23 +78,36 @@ impl<A: Aggregate> Scenario<A> {
     /// a failure, because it would have no effect.
     #[must_use]
     pub fn at(mut self, now_ms: i64) -> Self {
+        self.record_ctx_placement();
         self.next_ctx.now_ms = now_ms;
-        self.ctx_unused = !self.steps.is_empty();
         self
     }
 
     /// Sets the actor passed to `decide` from the **next** `when` on; same rules as [`Scenario::at`].
     #[must_use]
     pub fn as_actor(mut self, actor: impl Into<String>) -> Self {
+        self.record_ctx_placement();
         self.next_ctx.actor = Some(actor.into());
-        self.ctx_unused = !self.steps.is_empty();
         self
+    }
+
+    fn record_ctx_placement(&mut self) {
+        if let Some(step) = self.steps.last() {
+            if step.expect.is_empty() {
+                self.build_errors.push(
+                    "`at`/`as_actor` was called between `when` and `then_*`; put it before the `when` it applies to"
+                        .to_owned(),
+                );
+            } else {
+                self.ctx_unused = true;
+            }
+        }
     }
 
     /// Starts a step: the command under test.
     #[must_use]
     pub fn when(mut self, command: A::Command) -> Self {
-        // The clock and actor carry forward from step to step (the clock never goes back).
+        // The clock and actor carry forward from step to step until the next `.at`/`.as_actor`.
         self.ctx_unused = false;
         self.steps.push(Step {
             ctx: self.next_ctx.clone(),

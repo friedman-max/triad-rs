@@ -5,7 +5,7 @@ use std::path::Path;
 
 #[test]
 fn committed_model_matches_the_code() {
-    let catalog = bank::app().catalog().without_schemas().without_locations();
+    let catalog = bank::app().catalog().without_locations();
     let mut actual = serde_json::to_string_pretty(&catalog).unwrap();
     actual.push('\n');
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("triad.model.json");
@@ -18,11 +18,9 @@ fn committed_model_matches_the_code() {
         return;
     }
     let expected = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(
-        expected == actual,
-        "examples/bank/triad.model.json is out of date.\n\
-         Regenerate: cargo run -q -p bank-triad -- describe --json --no-schemas --no-locations \
-         > examples/bank/triad.model.json\n\
-         (or TRIAD_UPDATE=1 cargo test -p bank --test snapshot)"
+    assert_eq!(
+        expected, actual,
+        "examples/bank/triad.model.json is out of date.\n         Regenerate: cargo run -q -p bank-triad -- describe --json --no-locations \
+         > examples/bank/triad.model.json\n         (or TRIAD_UPDATE=1 cargo test -p bank --test snapshot)"
     );
 }

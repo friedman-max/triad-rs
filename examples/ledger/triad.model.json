@@ -16,6 +16,96 @@
         "event": "",
         "error": ""
       },
+      "schemas": {
+        "id": {
+          "title": "string",
+          "type": "string"
+        },
+        "command": {
+          "description": "Commands accepted by [`Ledger`].",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "Record one entry.",
+              "properties": {
+                "Record": {
+                  "properties": {
+                    "amount_cents": {
+                      "description": "Signed, non-zero amount in cents.",
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "memo": {
+                      "description": "Free-text memo.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "memo",
+                    "amount_cents"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "Record"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "LedgerCommand"
+        },
+        "event": {
+          "description": "Events emitted by [`Ledger`].",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "An entry was recorded.",
+              "properties": {
+                "Recorded": {
+                  "properties": {
+                    "amount_cents": {
+                      "description": "Signed amount in cents.",
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "memo": {
+                      "description": "Free-text memo.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "memo",
+                    "amount_cents"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "Recorded"
+              ],
+              "type": "object"
+            }
+          ],
+          "title": "LedgerEvent"
+        },
+        "error": {
+          "description": "Domain errors for [`Ledger`].",
+          "oneOf": [
+            {
+              "const": "ZeroAmount",
+              "description": "Zero-amount entries are meaningless.",
+              "type": "string"
+            },
+            {
+              "const": "Full",
+              "description": "The ledger is full.",
+              "type": "string"
+            }
+          ],
+          "title": "LedgerError"
+        }
+      },
       "commands": [
         {
           "name": "Record",

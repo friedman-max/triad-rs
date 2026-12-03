@@ -78,3 +78,33 @@ stable (#20), and that the `describe --aggregate` error did not list valid names
 | 24 | LOW | TODO check case-sensitive | **Fixed.** |
 | 25 | LOW | Panic hook noise on stderr | **Deferred** (needs a global panic-hook swap; do it in the M1a reporter). |
 | 26 | LOW | AC3/AC4 tested on toy aggregates | **Rejected as stated** (a filtered `Spec` wrapper over the bank adds machinery for no new coverage); the criteria's text in §12.2 should say "an aggregate like `Account`". Not yet reworded. |
+
+## Round 3 — 21 issues (1 high, 11 medium, 9 low); one of round 2's "Fixed" claims was incomplete
+
+The reviewer confirmed most of the round-2 fixes, and found that R2#1 still left `invariants()`, `state_schema()` and `JsonSchema` impls outside `catch_unwind`. Three round-2 fixes created new problems (Debug compare vs `HashMap`, TODO names matching any "todo" prefix, `.at()` between `when` and `then`).
+
+| # | Sev | Issue | Outcome |
+|---|-----|-------|---------|
+| H1 | HIGH | Panic in `invariants()`, `state_schema()` or a `JsonSchema` impl still crashed `check`/`describe`/`assert_passes` | **Fixed.** The whole of `model()` (including schemas and invariants) runs under `catch_unwind` and is reported as `spec_panicked`. Tests for a panicking `invariants()` and `state_schema()`. The R2#1 log row overstated the fix and is superseded by this one. |
+| M1 | MED | `Debug` round-trip compare flaps on `HashMap`/`HashSet` | **Fixed.** State and command now require `PartialEq`; the check compares typed values (order-independent for maps) instead of `Debug`. 64-iteration regression test with a 3-entry `HashMap`. |
+| M2 | MED | `todo_scenario_name` matched any name starting with "todo" | **Fixed.** Only `TODO`, `TODO …`, or `TODO:…`. "Todo item is created" is not flagged. Still an error, and a test asserts `passed == false`. |
+| M3 | MED | `.at()`/`.as_actor()` between `when` and `then_*` silently applied to the next step | **Fixed.** That placement is a build error; the carry-forward test uses the canonical "before `when`" placement and asserts every step's context. AGENTS.md rule 8 notes the rule. |
+| M4 | MED | DESIGN §7.1 still taught the old `.when().as_actor().then()` pattern | **Fixed.** Excerpt matches `account.rs` and documents the placement rule. |
+| M5 | MED | `#[schemars(skip)]` / `#[serde(skip)]` variants slip past the gate | **Documented** (AGENTS.md rule 4, DESIGN §4.7 and §9.3) as an M0 hole the M1a derive closes. Not closed in M0: names still come from the schema. |
+| M6 | MED | Committed `triad.model.json` had no schemas, so M1c `triad diff` couldn't see shape changes | **Fixed.** Snapshots are still location-free but **include schemas** (bank ≈ 22 KB). T12 and §4.6 updated. `--no-schemas` remains a CLI flag for a smaller agent context. |
+| M7 | MED | Registration errors were not visible in `describe` | **Fixed.** `Catalog.registration_errors` (omitted when empty); text `describe` prints them; test on a duplicate registration. |
+| M8 | MED | R2#4/#5 untested | **Fixed.** TODO-name test asserts `Severity::Error` and `passed == false`; `assert_passes` panics on the warnings-only `Warny` app (`assert_passes_with(..., lenient())` does not). |
+| M9 | MED | `harness_more` accepted the wrong violation kind | **Fixed.** Asserts `CommandNotDeclared` with the `Undeclared` name, stub, and `command` field, and no `UnsupportedRepresentation`. |
+| M10 | MED | Some command-scoped violations left `command` empty | **Fixed.** `command_not_declared`, command-side `declared_without_variant`, `invalid_name`, and `duplicate_declaration` fill `command`. (New `event`/`code`/`source` fields remain deferred to M1a — R2#8.) |
+| M11 | MED | `command_not_declared` / `event_not_declared` had no stub | **Fixed.** Stubs are `.command(CommandDecl::new("…")…)` and `.event(EventDecl::new("…"))`. |
+| L1 | LOW | Comment claimed the clock never goes back | **Fixed** the comment only. A monotonic-clock build error is deferred. |
+| L2 | LOW | No `.as_anonymous()` | **Deferred** (M1a API). |
+| L3 | LOW | Uncompilable stub for a declared-without-variant command | **Deferred.** |
+| L4 | LOW | `UNNAMED_HINT` repeated per event | **Deferred.** |
+| L5 | LOW | Text `describe` hid `build_error` | **Fixed.** Printed when set. |
+| L6 | LOW | Thread-local test isolation | **Partly:** new panic-flag tests use a drop guard. Broader reset-on-drop is deferred. |
+| L7 | LOW | Smaller doc drift | **Partly fixed** (ledger is listed under M0 in §11). §7.3/`t-triad`, §9.3 wording leftovers deferred. |
+| L8 | LOW | `generator` churns snapshots on a version bump | **Deferred.** |
+| L9 | LOW | Snapshot test gave no diff | **Fixed.** `assert_eq!` on the JSON. |
+
+The promised R2#26 reword of AC3/AC4 ("an aggregate like `Account`") is still not done (low, cosmetic).

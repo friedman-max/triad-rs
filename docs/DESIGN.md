@@ -11,7 +11,7 @@
 | **Audience** | A coding agent (or human) who must build this without further questions. §12 says exactly what to build first; §15 lists every decision made on Justin's behalf; §18 records the review. |
 | **Inputs merged** | `docs/research/claude-opus.md` (shape), `docs/research/codex-astra.md` (cautions), `docs/research/research.md` (prior art), `research-code-context.md` (agent context tooling), `research-infra-from-code.md` (infra + bundling), `review-design.md` (Opus review), plus the compiled M0 prototype (workspace root of the `m0-prototype` branch: `crates/`, `examples/`). |
 
-**How to read this doc if you are the building agent.** (1) Read §1–§4 for intent and §4.7/§4.8 for the rules and the runtime contract; (2) read §12 (M0) and open the workspace root (`crates/`, `examples/`) on the `m0-prototype` branch — a compiled, tested implementation of M0 (`scripts/check.sh`; 70 tests; clippy `-D warnings` and `fmt --check` clean). Code in §9 is **abridged** from it (the files are the source of truth). Code in §10 (M1+) is labelled **sketch, not compiled**. (3) Everything marked *Decision (D-n)* is final unless Justin overrides it; the full list is §15. Paths: the prototype lives at the repo root on `m0-prototype` (on `design-doc` only this document and the research exist); research files at `docs/research/`. Later review rounds are recorded in `docs/REVIEW-LOG.md`.
+**How to read this doc if you are the building agent.** (1) Read §1–§4 for intent and §4.7/§4.8 for the rules and the runtime contract; (2) read §12 (M0) and open the workspace root (`crates/`, `examples/`) on the `m0-prototype` branch — a compiled, tested implementation of M0 (`scripts/check.sh`; 76 tests; clippy `-D warnings` and `fmt --check` clean). Code in §9 is **abridged** from it (the files are the source of truth). Code in §10 (M1+) is labelled **sketch, not compiled**. (3) Everything marked *Decision (D-n)* is final unless Justin overrides it; the full list is §15. Paths: the prototype lives at the repo root on `m0-prototype` (on `design-doc` only this document and the research exist); research files at `docs/research/`. Later review rounds are recorded in `docs/REVIEW-LOG.md`.
 
 ---
 
@@ -157,13 +157,13 @@ The full runtime semantics (envelope, idempotency, conflicts, errors, tenancy) a
 
 ### 4.6 Event and state evolution
 
-Events carry a declared `version` **per variant** (`EventDecl::version`; in the derive, `#[model(version = N)]` on the *variant*, not on the enum). M1c: `triad diff <old.model.json> <new.model.json>` is deliberately small — it reports added/removed commands, events and errors; an **event schema changed without a version bump → error**; a **state schema changed for a StateStored aggregate → warning** (needs `state_schema`). Full JSON-Schema-compatibility classification (`$ref`, `oneOf`, narrowing) is out of scope until proven necessary. Upcasters are explicit functions registered per event version; tests replay historical fixtures through them. StateStored aggregates get `state_version` plus state upcasters on load. New invariants must never silently invalidate old histories: a new invariant requires either an explicit migration or a `since` revision marker.
+Events carry a declared `version` **per variant** (`EventDecl::version`; in the derive, `#[model(version = N)]` on the *variant*, not on the enum). M1c: `triad diff <old.model.json> <new.model.json>` is deliberately small — it reports added/removed commands, events and errors; an **event schema changed without a version bump → error**; a **state schema changed for a StateStored aggregate → warning** (needs `state_schema`). The committed `triad.model.json` therefore **includes schemas** (still location-free) so the diff has the shapes to compare; `--no-schemas` remains a CLI flag for a smaller agent context, not for the snapshot. Full JSON-Schema-compatibility classification (`$ref`, `oneOf`, narrowing) is out of scope until proven necessary. Upcasters are explicit functions registered per event version; tests replay historical fixtures through them. StateStored aggregates get `state_version` plus state upcasters on load. New invariants must never silently invalidate old histories: a new invariant requires either an explicit migration or a `since` revision marker.
 
 ### 4.7 Names and codes (the join keys of the whole catalog)
 
 These rules are enforced by `check` in M0 (violation kinds in parentheses):
 
-- Aggregate names, command variants, event variants: PascalCase identifiers. **The serde wire name is canonical**: the catalog, scenarios, the graph and (M1) HTTP all use it. M0 sees whatever serde serializes, so `#[serde(rename)]` changes the name everywhere consistently; the M1 derive must honour serde's `rename`/`rename_all` or forbid them (forbid, D-27).
+- Aggregate names, command variants, event variants: PascalCase identifiers. **The serde wire name is canonical**: the catalog, scenarios, the graph and (M1) HTTP all use it. M0 sees whatever serde serializes, so `#[serde(rename)]` changes the name everywhere consistently; the M1 derive must honour serde's `rename`/`rename_all` or forbid them (forbid, D-27). **A hole in M0:** `#[schemars(skip)]` or `#[serde(skip)]` / `skip_serializing` / `other` on a command or event variant hides it from the schema the gate reads, so the variant can slip through undeclared and untested; AGENTS.md rule 4 forbids those attributes. The M1a derive closes the hole.
 - Command/event enums must be externally tagged (`unsupported_representation` if the schema says otherwise; a scenario that exercises an internally tagged unit variant also fails with an explanatory message).
 - **Every enum variant must be declared, and every declared name must exist as a variant** (`command_not_declared`, `event_not_declared`, `declared_without_variant`).
 - Error codes match `^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$` and are **unique per application** (`invalid_error_code`, `duplicate_error_code`). Codes in the `triad.*` namespace are reserved for the framework (§4.8).
@@ -450,11 +450,13 @@ Self::scenario("Withdrawal within the overdraft succeeds")
 Self::scenario("Lifecycle: open, deposit, then overdraw is rejected")
     .when(C::Open { owner: "alice".into(), overdraft_limit_cents: 0 })
     .then_events([opened(0)])
-    .when(C::Deposit { amount_cents: nz(50) })
     .as_actor("alice")
+    .when(C::Deposit { amount_cents: nz(50) })
     .then_events([E::Deposited { amount_cents: nz(50) }])
     .when(C::Withdraw { amount_cents: nz(51) })
     .then_error("account.insufficient_funds"),
+// `.at(now_ms)` / `.as_actor(..)` apply to the *next* `when` and then carry forward;
+// write them before the `when` they apply to (between `when` and `then_*` is a build error).
 ```
 
 Expectation vocabulary: `then_events`, `then_no_events`, `then_error(code)`, `then_state_eq(&expected_state)` (**serializable**: the expected state appears in the catalog and in failure context), `then_state(label, closure)` (arbitrary predicate; boxed `Fn`, so capturing closures work; only the label reaches the catalog). Builders: `.given`, `.at(now_ms)`, `.as_actor(..)`. Contradictory expectations (`then_error` + `then_events`) and steps with no expectation are reported as failures.
@@ -481,7 +483,7 @@ Scenarios are **data**: the same value runs as a test, appears in the catalog (g
 | `duplicate_declaration` | error | the same command or event is declared twice |
 | `invalid_name`, `reserved_error_code` | error | PascalCase names (§4.7); `triad.*` codes are reserved for the framework |
 | `todo_scenario_name` | error | a scenario is still named `TODO…` (the framework's own stubs are; any case) |
-| `spec_panicked` | error | `declaration()` or `Spec::scenarios()` panicked while the model was built |
+| `spec_panicked` | error | any `Aggregate`/`Spec` associated function (`declaration`, `scenarios`, `invariants`, `state_schema`, or a `JsonSchema` impl) panicked while the model was built |
 | `error_declaration_mismatch` | warning (error with `--strict`) | error-enum variant count differs from the declared codes |
 | `error_never_exercised`, `event_never_emitted` | warning (error with `--strict`) | declared but no scenario triggers it |
 | `command_error_never_exercised`, `command_emit_never_observed` | warning (error with `--strict`) | a command declares an error/event that no scenario *of that command* produces (per-command, not per-aggregate) |
@@ -691,7 +693,7 @@ Justin asked whether the Rust server could run in a container, kept as low-level
 
 **These excerpts are abridged** (derives, `use` lines and bodies elided where marked); the files under `crates/` and `examples/` on `m0-prototype` are the source of truth (the excerpts below are from the first spike and have since been hardened; see `docs/REVIEW-LOG.md`) and are what "verified to compile" refers to. Copy from the files, not from this document.
 
-Toolchain: stable rustc/cargo 1.100.1 (rustup, in `~/.cargo`), edition 2024, MSRV 1.85 **verified** by running the full test suite with the box's system cargo 1.85.1. Dependencies of `triad-core`: `serde`, `serde_json` (no `preserve_order`), `schemars` 1.2.3 (the lockfile has 25 packages including the 6 workspace members; `syn`/`quote`/`proc-macro2` come in through serde/schemars derives). Clean `cargo test --workspace` took about 4.5 s on an 8-core box (one run). `scripts/check.sh` (fmt, clippy `-D warnings`, test, denylist) passes; **70 tests pass** (also with `--locked` on 1.85.1); `crates/*/src` is about 2900 lines (core + cli).
+Toolchain: stable rustc/cargo 1.100.1 (rustup, in `~/.cargo`), edition 2024, MSRV 1.85 **verified** by running the full test suite with the box's system cargo 1.85.1. Dependencies of `triad-core`: `serde`, `serde_json` (no `preserve_order`), `schemars` 1.2.3 (the lockfile has 25 packages including the 6 workspace members; `syn`/`quote`/`proc-macro2` come in through serde/schemars derives). Clean `cargo test --workspace` took about 4.5 s on an 8-core box (one run). `scripts/check.sh` (fmt, clippy `-D warnings`, test, denylist) passes; **76 tests pass** (also with `--locked` on 1.85.1); `crates/*/src` is about 2900 lines (core + cli).
 
 ### 9.1 The contract (`crates/triad-core/src/aggregate.rs`)
 
@@ -1014,7 +1016,7 @@ The domain crate has **no** binary; `examples/bank-triad/src/main.rs` is the 3-l
 
 ### 9.3 Known limitations of the spike (what M1 still has to address)
 
-- Variant names depend on serde's default external tagging. Other representations are *detected* when the gate runs (`unsupported_representation`; a scenario exercising an internally tagged unit variant fails with an explanatory message) but not supported; the M1a derive removes the dependency.
+- Variant names depend on serde's default external tagging. Other representations are *detected* when the gate runs (`unsupported_representation`; a scenario exercising an internally tagged unit variant fails with an explanatory message) but not supported; the M1a derive removes the dependency. A related M0 hole: a variant hidden from JSON Schema with `#[schemars(skip)]` or `#[serde(skip)]` is invisible to variant-completeness checks (documented in §4.7; closed by the derive).
 - `then_state` predicates are opaque closures (only the label reaches the catalog); prefer `then_state_eq`.
 - Aggregate ids exist as a type (`Aggregate::Id`) but nothing uses them until the runtime (M1b); `Ctx` has no aggregate id yet.
 - Scenario `source` strings come from `#[track_caller]` and are workspace-relative only when cargo runs from the workspace root; they are excluded from the model hash.
@@ -1194,7 +1196,8 @@ triad-rs/
 ├── examples/
 │   ├── bank/                  # M0  domain crate (depends on triad-core, serde, schemars, thiserror, serde_json only)
 │   ├── bank-triad/            # M0  the per-app `triad` binary (3 lines; depends on bank + triad-cli)
-│   └── …                      # M1b ledger (state-stored) + HTTP demo; M1c Postgres demo
+│   ├── ledger/                # M0  state-stored second example (+ ledger-triad)
+│   └── …                      # M1b HTTP demo; M1c Postgres demo
 └── docs/
     ├── DESIGN.md              # this file
     ├── REVIEW-LOG.md          # Opus review rounds on the prototype: found / fixed / rejected
@@ -1224,7 +1227,7 @@ Everything below marked ✅ is implemented and tested on `m0-prototype` (run `sc
 | T9 | Strict CLI argument parsing (unknown flag / missing value / stray argument → exit 2), tested through `execute()` | ✅ |
 | T10 | `scripts/check.sh` (fmt, clippy -D warnings, test, `triad-core` dependency denylist), `rust-toolchain.toml` | ✅ |
 | T11 | Root `AGENTS.md` (how to run `check`/`describe`/`query`, the rules of §4.7 and "start scenarios with `Self::scenario`") | ✅ (in spike) |
-| T12 | Committed `examples/bank/triad.model.json` (location-free, `--no-schemas`) + snapshot test that prints the regenerate command when stale (precursor of `triad diff`) | ✅ |
+| T12 | Committed `examples/bank/triad.model.json` (location-free, **with schemas**, so M1c `triad diff` can see shape changes) + snapshot test that prints the regenerate command when stale | ✅ |
 | T13 | Promote the spike to the repo root layout of §11 (spike moved to the root, `docs/DESIGN.md` and `docs/research/` kept; done on branch `m0-prototype`) | ✅ |
 | T14 | GitHub Actions workflow running `scripts/check.sh` (`.github/workflows/check.yml`; manual + pull_request triggers only, never run so far) | ✅ (unrun) |
 | T15 | Second tiny example that is `StateStored` (`examples/ledger`, `ledger-triad`) passing the same strict gate; denylist extended to every domain crate | ✅ |
@@ -1233,7 +1236,7 @@ Everything below marked ✅ is implemented and tested on `m0-prototype` (run `sc
 
 ### 12.2 Acceptance criteria
 
-1. From a clean checkout: `scripts/check.sh` exits 0 (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, denylist). The prototype has 70 tests.
+1. From a clean checkout: `scripts/check.sh` exits 0 (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, denylist). The prototype has 76 tests.
 2. `cargo run -q -p bank-triad -- check --strict` prints PASS and exits 0.
 3. Deleting **all** scenarios for `Withdraw` makes `check` exit 1 with a `command_without_scenario` violation naming `Account.Withdraw` and carrying a stub (test: `gate_fails_when_a_command_has_no_scenario`).
 4. Adding a `Close` variant to `AccountCommand` without touching `declaration()` makes `check` exit 1 with `command_not_declared` (test: `enum_and_declaration_drift_is_caught_in_both_directions`).
