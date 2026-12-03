@@ -32,6 +32,8 @@ published automatically.
 
 - Install from the default branch; drop the docs-examples caveat
 
+- Refresh CHANGELOG.md for the latest conventional commits
+
 
 ### Features
 
@@ -60,5 +62,10 @@ published automatically.
 ### Refactor
 
 - Rename crates to triad-rs-* so they can be published ([breaking])
+
+
+### Testing
+
+- **cargo-triad:** Expect package= in generated path dependencies
 
 
