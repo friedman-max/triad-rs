@@ -1,0 +1,13 @@
+{
+  "name": "triad-rs",
+  "version": "0.0.1",
+  "description": "Claude Code plugin for triad-rs: Rust backends where one domain model (pure decide/evolve aggregates, declarations, given/when/then scenarios) is the spec, the test suite, the catalog and the AI's context. Skills cover aggregates, scenarios, the cargo triad CLI, runtime/Postgres/HTTP/infra, testing, discovery and migration; commands scaffold, extend, check, deploy, discover and migrate.",
+  "author": {
+    "name": "triad-rs",
+    "url": "https://github.com/justhamade/triad-rs"
+  },
+  "homepage": "https://github.com/justhamade/triad-rs",
+  "repository": "https://github.com/justhamade/triad-rs.git",
+  "license": "MIT OR Apache-2.0",
+  "keywords": ["triad-rs", "rust", "ddd", "event-sourcing", "bdd", "scenarios", "axum", "postgres", "ai-first"]
+}

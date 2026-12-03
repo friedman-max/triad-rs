@@ -1,0 +1,29 @@
+{
+  "name": "triad-rs",
+  "owner": {
+    "name": "triad-rs",
+    "url": "https://github.com/justhamade/triad-rs"
+  },
+  "metadata": {
+    "description": "Claude Code marketplace for triad-rs, the AI-first Rust backend framework where one domain model is the spec, tests, catalog and AI context.",
+    "version": "0.0.1"
+  },
+  "plugins": [
+    {
+      "name": "triad-rs",
+      "source": "./plugin",
+      "description": "Build Rust backends with triad-rs. Skills: using-triad, triad-aggregate, triad-scenarios, triad-cli, triad-infra, triad-testing-sim, triad-discovery, triad-migration. Commands: /triad-rs:new, /triad-rs:aggregate, /triad-rs:scenario, /triad-rs:check, /triad-rs:deploy, /triad-rs:discover, /triad-rs:migrate.",
+      "version": "0.0.1",
+      "author": {
+        "name": "triad-rs",
+        "url": "https://github.com/justhamade/triad-rs"
+      },
+      "homepage": "https://github.com/justhamade/triad-rs/tree/main/plugin",
+      "repository": "https://github.com/justhamade/triad-rs",
+      "license": "MIT OR Apache-2.0",
+      "category": "backend-framework",
+      "tags": ["triad-rs", "rust", "ddd", "event-sourcing", "bdd", "axum", "postgres"],
+      "strict": false
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+---
+description: Add a new aggregate to an existing triad-rs app, or a new command to an existing aggregate, with declaration and scenarios.
+---
+
+Load the `triad-aggregate` and `triad-scenarios` skills first.
+
+Change requested: $ARGUMENTS
+
+## Steps
+
+1. Orient yourself:
+   - read `app()`;
+   - run `cargo triad describe --json --no-schemas`;
+   - for an existing aggregate, run `query scenarios_for <Agg>.<Cmd>` on one command to learn the local style.
+2. **New command:**
+   - add the command variant, plus any new event variants and error variants (with `code()` arms);
+   - handle the command in `decide` and the new events in `evolve`;
+   - run `check --json`. It reports `command_not_declared` and `event_not_declared` with stubs. Complete the declaration with `.doc`, `.emits` and `.errors`, and give every new error an `ErrorDecl` with `.http` and `.hint`.
+3. **New aggregate:** follow `docs/tutorial.md` steps 2–7, then register it in `app()` with the persistence the user asked for. If they did not say, choose `EventSourced` when history matters and `StateStored` otherwise, and state your choice.
+4. Write scenarios: a happy path, and one per declared error. Repeat until `check --json --strict` exits 0.
+5. Never rename or remove event variants that may already be stored. Event versioning is planned, not built.
+6. Run `TRIAD_UPDATE=1 cargo test -q -p <app> --test snapshot`, then `scripts/check.sh` (exit 0).
+
+Summarize what was added and paste the new `describe` output.
