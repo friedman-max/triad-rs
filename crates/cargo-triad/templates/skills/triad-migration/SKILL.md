@@ -18,7 +18,7 @@ Full guide: `docs/migration.md`. Procedure for the agent, one **bounded context 
 
 ## Workflow
 
-0. **Set up outside the legacy tree.** Agree the project name and directory; check `cargo triad --version` (install: `cargo install --git https://github.com/justhamade/triad-rs cargo-triad`; if Cargo cannot authenticate, ask before running `gh auth setup-git`, which edits `~/.gitconfig`); run `cargo triad new <context>`.
+0. **Set up outside the legacy tree.** Agree the project name and directory; check `cargo triad --version` (install: `cargo install cargo-triad`); run `cargo triad new <context>`.
 1. **Inventory (read-only on legacy).** Endpoints (verb, path, shapes, status codes, callers), tables (columns, constraints, triggers, status columns), rules (handlers, ORM hooks, constraints, cron jobs), side effects (queues, email, webhooks), tests and traffic. List open questions. Write `migration/INVENTORY.md`.
 2. **Propose bounded contexts** from the language used and tables that change together (see `triad-discovery`). Show a table: context, endpoints, tables, risk, dependencies, complexity. Recommend one first: low risk, high value, clearly bounded, mostly behaviour. Get a yes.
 3. **Characterization scenarios first.** From real examples (tests, logs, rows before/after), write Given (events) / When (command) / Then (events or error) for each, including rejections. Name suspected defects `LEGACY BUG: ...` and ask whether to reproduce or fix; record the answer. Write a black-box diff script (legacy vs new) outside triad if a legacy instance can be run safely.

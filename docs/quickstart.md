@@ -2,22 +2,19 @@
 
 The goal: install the tooling once, create a project, ask the model questions, add a command, and watch the gate catch what you forgot. You need only Rust: no database, no Docker, no AWS, and no clone of this repository.
 
-Everything on this page **works today**, with one exception that is labelled: `cargo install cargo-triad` from crates.io is **planned** (the crates are not published). Every command and every block of output below was produced by running it on 2026-12-03; the blocks marked "checked" are re-run by `scripts/check-docs.sh` in CI.
+Everything on this page **works today**. `cargo install cargo-triad` installs 0.1.0 from crates.io. Every command and every block of output below was produced by running it; the blocks marked "checked" are re-run by `scripts/check-docs.sh` in CI.
 
 ## 0. Prerequisites
 
 - Rust stable, installed with [rustup](https://rustup.rs). MSRV is 1.85.
-- `git`, and read access to `github.com/justhamade/triad-rs`, which is **private for now**.
 
 ## 1. Install
 
 triad-rs is a framework, so you install its tooling and depend on its crates instead of cloning it. This is the usual Rust pattern: `cargo install` puts a `cargo-triad` program into `~/.cargo/bin`, and Cargo runs any `cargo-<name>` program as `cargo <name>` (the same way `cargo nextest` and `sqlx-cli` work).
 
 ```sh
-cargo install --git https://github.com/justhamade/triad-rs cargo-triad
+cargo install cargo-triad
 ```
-
-Once the crates are on crates.io (**planned**, [publishing.md](publishing.md)), this becomes `cargo install cargo-triad`.
 
 The build takes a few seconds (one small crate and `serde_json`). Make sure `~/.cargo/bin` is on your `PATH`; rustup adds it for you. Check it:
 
@@ -26,15 +23,7 @@ $ cargo triad --version
 cargo-triad 0.1.0
 ```
 
-### The repository is private: Cargo needs your Git credentials
-
-Without credentials Cargo fails with `failed to acquire username/password from local configuration`. Either of these fixes it (both tested on 2026-12-03):
-
-```sh
-gh auth setup-git                           # once; uses your GitHub CLI login as Git's credential helper
-# or: make Cargo call the git CLI, so everything git can authenticate with works (SSH keys, a credential manager)
-export CARGO_NET_GIT_FETCH_WITH_CLI=true
-```
+`cargo triad new my-app` pins `triad-rs-core` and `triad-rs-cli` at the installed version (`version = "=0.1.0"`). You do not need access to the git repository. Contributors who want unreleased code use `cargo triad new my-app --git https://github.com/justhamade/triad-rs --rev <sha>` instead.
 
 `cargo install` builds into a temporary directory and does not touch your projects. To try it without installing into `~/.cargo`, add `--root /tmp/triad-try` and put `/tmp/triad-try/bin` on your `PATH`.
 
@@ -68,7 +57,7 @@ schemars = "1"
 thiserror = "2"
 ```
 
-You can add triad to an existing crate yourself with `cargo add --git https://github.com/justhamade/triad-rs triad-rs-core triad-rs-cli` (the libraries are still `use triad_core` / `use triad_cli`). Do not use `cargo add triad-core` or `triad-cli` from crates.io: those names belong to an unrelated project, see [publishing.md](publishing.md#crate-names).
+You can add triad to an existing crate yourself with `cargo add triad-rs-core@=0.1.0 triad-rs-cli@=0.1.0` and rename the dependencies to `triad-core` / `triad-cli` in `Cargo.toml` (`package = "triad-rs-core"`). `cargo triad new` writes that for you. Do not `cargo add triad-core` or `triad-cli`: those names on crates.io belong to an unrelated project, see [publishing.md](publishing.md#crate-names).
 
 ## 3. Run the gate and look at the model
 

@@ -41,10 +41,11 @@ NAME is a lowercase Rust package name (letters, digits, `-` or `_`, starting wit
 It is created as ./<name>; an existing directory is never overwritten.
 
 Source options: where the new project gets the framework crates (`triad-rs-core` as `triad-core`, `triad-rs-cli` as `triad-cli`):
-  --git URL                  default: https://github.com/justhamade/triad-rs
+  (default)                  crates.io, pinned to this cargo-triad's version (`=X.Y.Z`)
+  --version VERSION          crates.io requirement; a bare `X.Y.Z` is pinned as `=X.Y.Z`
+  --git URL                  git dependency (default URL: https://github.com/justhamade/triad-rs)
   --branch B | --tag T | --rev SHA
-                             pin the git dependency (default: the repository's default branch)
-  --version VERSION          not available until the crates are published (docs/publishing.md)
+                             pin that git dependency
 ```
 
 ## Exit codes
@@ -67,20 +68,23 @@ cargo triad: scaffold a triad-rs project and run its model gate
 USAGE
   cargo triad new <name> [source options]   create ./<name> (a standalone project)
   cargo triad doctor [--build]              check the toolchain and the project wiring
-  cargo triad [-p PKG] <command> [args]     run the project's model binary, for example:
+  cargo triad [-p PKG] [--workspace] <command> [args]
+                                         run one model binary, or every one with --workspace:
       cargo triad describe [--json] [--aggregate NAME] [--no-schemas]
-      cargo triad check [--json] [--strict]
+      cargo triad check [--json] [--strict] [--against FILE]
       cargo triad query uncovered_commands | scenarios_for AGG.COMMAND | list_aggregates
   cargo triad --version
 
 `new` source options (where the generated project gets triad-rs-core / triad-rs-cli, imported as triad-core / triad-cli):
-  --git URL              default: https://github.com/justhamade/triad-rs
+  (default)              crates.io, pinned to this cargo-triad's version (=X.Y.Z)
+  --version VERSION      crates.io requirement; a bare X.Y.Z is pinned as =X.Y.Z
+  --git URL              git dependency (default URL: https://github.com/justhamade/triad-rs)
   --branch B | --tag T | --rev SHA   pin the git dependency
-  --version VERSION      not available until the crates are published (docs/publishing.md)
 
 Exit codes: 0 ok, 1 the gate failed, 2 usage or setup error, 101 the project did not compile.
 The model binary is `[package.metadata.triad] bin = ".."`, else a bin named `triad`, else the
-only bin of a package named `*-triad`. In a workspace with several, pick one with `-p PKG`.
+only bin of a package named `*-triad`. In a workspace with several, pick one with `-p PKG`
+or run every one with `--workspace`.
 ```
 
 The model binary's own usage text (printed on a usage error) lists `describe`, `check` and `query` with all flags; the sections below cover them.
@@ -142,8 +146,10 @@ triad <command>
   describe [--json] [--aggregate NAME] [--no-schemas] [--no-locations]
                                    print the model catalog (schemas dominate its size;
                                    --no-locations gives the committable form)
-  check [--json] [--strict] [--all-results]
+  check [--json] [--strict] [--all-results] [--against FILE]
                                    run scenarios + coverage gate (exit 1 on failure);
+                                   --against compares stored events to a committed catalog
+                                   (triad.model.json) and fails on a breaking change;
                                    --json lists only failing scenarios unless --all-results
   query list_aggregates            compact aggregate list (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
@@ -168,6 +174,8 @@ Modes:
 - **Lenient** (the default for the CLI): only errors fail. Warnings are printed.
 - **`--strict`**: warnings fail too. These are declared errors or events that no scenario exercises. `assert_passes` in tests is strict.
 - **`--json`**: a report with `passed`, `violations` (each with `kind`, `severity`, `aggregate`, `command`, `scenario`, `source`, `message` and, when there is one, a `stub`) and `measured` coverage. By default it lists only **failing** scenario results; add `--all-results` to get every one.
+- **`--against FILE`**: also compare stored events with a committed catalog (`triad.model.json`). A removed or renamed event, or a new required field, is `event_breaking_change` unless the event's version moved and an upcaster covers the old version, or the new field is optional (`#[serde(default)]`).
+- **`--workspace`** (on `cargo triad`, before the command): run the command for every model binary. Use it when one service has several apps. It cannot be combined with `-p`.
 
 ```console
 $ cargo triad -p bank-triad check --json | head -12
@@ -225,6 +233,7 @@ The violation `kind`s are a closed, published set, all snake_case:
 | `command_error_never_exercised` | Warning: a command's declared error is never returned by **its** scenarios |
 | `command_emit_never_observed` | Warning: a command's declared event is never emitted by **its** scenarios |
 | `spec_panicked` | `declaration`/`scenarios`/`invariants`/a schema panicked |
+| `event_breaking_change` | A stored event or opted-in state schema would not load. Reported by `check --against` |
 
 ## `query`: small answers for agents
 
@@ -299,8 +308,10 @@ triad <command>
   describe [--json] [--aggregate NAME] [--no-schemas] [--no-locations]
                                    print the model catalog (schemas dominate its size;
                                    --no-locations gives the committable form)
-  check [--json] [--strict] [--all-results]
+  check [--json] [--strict] [--all-results] [--against FILE]
                                    run scenarios + coverage gate (exit 1 on failure);
+                                   --against compares stored events to a committed catalog
+                                   (triad.model.json) and fails on a breaking change;
                                    --json lists only failing scenarios unless --all-results
   query list_aggregates            compact aggregate list (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)

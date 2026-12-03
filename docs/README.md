@@ -18,10 +18,11 @@ Each page marks every feature as **works today**, **written, not yet run**, or *
 |---|---|
 | [cli.md](cli.md) | `cargo triad new`/`doctor`, `describe`, `check`, `query`; exit codes; violation kinds. The output shown is CI-checked |
 | [testing.md](testing.md) | Scenarios, invariants, snapshots, runtime/HTTP/Postgres tests, the Ministack smoke test |
+| [patterns.md](patterns.md) | Several apps, event upcasting, projections, process managers, idempotency, auth hooks |
 | [infra.md](infra.md) | Env contract; Postgres, outbox, Ministack, Docker, AWS; security checklist |
 | [faq.md](faq.md) | Common errors and their fixes |
 | [status.md](status.md) | Works today, written-not-yet-run, and planned |
-| [publishing.md](publishing.md) | Publishing to crates.io: blockers, order, the dry-run release workflow (nothing is published) |
+| [publishing.md](publishing.md) | crates.io: 0.1.0 is published; further releases, names, the dry-run workflow |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | Working on triad-rs itself: clone, `scripts/check.sh`, the rules |
 
 ## AI agents

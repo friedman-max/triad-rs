@@ -8,7 +8,7 @@ Target environment (`local`, `postgres`, `ministack`, `docker`, or `aws`): $ARGU
 
 ## Steps by target
 
-- **local:** run `cargo run -p bank-server` (or `tasks-server`), then `curl` the routes from the example README.
+- **local:** for the bundled example, `cargo run -p bank-server` (or `tasks-server`), then `curl` the routes from that example's README. For a service you wrote, `cargo run` in its adapter crate (the binary that builds the axum router). The env vars are the same names as `docs/infra.md`. `/healthz` is liveness; `/readyz` pings Postgres and fails within the pool's acquire timeout (2 seconds by default).
 - **postgres:** start Postgres, for example with `docker compose up postgres` in `examples/docker`. Then `DATABASE_URL=postgres://… cargo run -p bank-server`. Optionally run `TRIAD_TEST_DATABASE_URL=… cargo test -p triad-store-postgres`.
 - **ministack:** start Ministack (`docker run -p 4566:4566 ministackorg/ministack:1.5.46`, or `pip install ministack && ministack`). Then run `examples/local-ministack/smoke.sh`, which must print `SMOKE PASSED`. Use `awsl`, never plain `aws`.
 - **docker:** `cd examples/docker && cp .env.example .env && make up && make demo`. This stack has not been run before, so report anything that fails, with logs (`make logs`).

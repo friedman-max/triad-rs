@@ -177,7 +177,7 @@ error command_without_scenario: command `Tool.Register` has no scenario; add one
   stub:
     Self::scenario("TODO Register: describe the behaviour")
         .given([/* events */])
-        .when(ToolCommand::Register { /* fields: see `describe --aggregate` schemas.command */ })
+        .when(ToolCommand::Register { name: /* String */ })
         .then_events([/* events */])
 ...
 0 scenarios, 0 failed, FAIL

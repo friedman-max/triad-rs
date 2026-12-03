@@ -34,14 +34,14 @@ Aggregate + Spec + app()  ──▶  Runtime + Store + triad-http  ──▶  ba
 
 ## Golden rules
 
-0. **Install, don't clone.** The tooling is `cargo install --git https://github.com/justhamade/triad-rs cargo-triad`. The repository is private: if Cargo cannot authenticate, **ask the user** before running `gh auth setup-git` (it edits their global `~/.gitconfig`), or prefix the one command with `CARGO_NET_GIT_FETCH_WITH_CLI=true`. A new project is `cargo triad new <name>`. Cloning triad-rs is for contributors. `cargo triad doctor` checks the setup.
+0. **Install, don't clone.** The tooling is `cargo install cargo-triad` (0.1.0 is on crates.io). A new project is `cargo triad new <name>`, which pins `triad-rs-core` and `triad-rs-cli`. Cloning triad-rs is for contributors. `cargo triad doctor` checks the setup.
 1. **Orient before you edit.** Read `app()` in `src/lib.rs` (in this repository's examples: `examples/<app>/src/lib.rs`), then run `cargo triad describe --json --no-schemas` and `query uncovered_commands`.
-2. **Domain crates are pure and synchronous.** They may not use tokio, axum, sqlx and the like; `scripts/check.sh` enforces this. Async code goes in crates marked `[package.metadata.triad] role = "adapter"`.
+2. **Domain code is pure and synchronous.** `decide` and `evolve` may not use tokio, axum or sqlx. Inside the triad-rs repository `scripts/check.sh` enforces that. A standalone project has no `scripts/check.sh`; keep the domain functions pure yourself. Async code in a multi-crate service goes in a crate marked `[package.metadata.triad] role = "adapter"`.
 3. **Every command** is declared (`emits`, `errors`) and has scenarios. **Every declared error and event** is exercised (strict).
 4. **Enums use serde's default external tagging.** The variant name is the wire name.
 5. **Error codes** are `area.snake_case`, unique, and never `triad.*`.
-6. **Never hand-edit `triad.model.json`.** Run `TRIAD_UPDATE=1 cargo test -p <app> --test snapshot`.
-7. **Done means** `scripts/check.sh` exits 0 and prints `ALL CHECKS PASSED`.
+6. **Never hand-edit `triad.model.json`.** Run `TRIAD_UPDATE=1 cargo test -p <app> --test snapshot` when that test exists. A breaking stored-event change needs `#[serde(default)]` or `EventDecl::version` plus `upcast_from`; `cargo triad check --against triad.model.json` reports it.
+7. **Done, in the triad-rs repository,** means `scripts/check.sh` exits 0 and prints `ALL CHECKS PASSED`. **Done, in a project from `cargo triad new`,** means `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `cargo triad check --strict` all exit 0. With several model binaries, `cargo triad check --workspace --strict`.
 
 ## Minimal working shape
 
@@ -72,14 +72,14 @@ The full, compiling version is in `examples/tasks/src/lib.rs`, and `docs/tutoria
 ## Not built yet: do not call or import
 
 - `#[derive(Model)]`;
-- `triad test`, `triad dev`, `triad diff`, and `cargo install cargo-triad` from crates.io (not published yet; install from git);
+- `triad test`, `triad dev` and `triad diff` (snapshot diffs and `check --against` exist);
 - the `affected`, `path` and `explain_error` queries;
 - MCP;
 - `triad-test` (property tests) and `triad-sim`;
-- projections and process managers;
+- a hosted projection or process-manager runtime (`read_all`, `Policy` and the process-as-aggregate pattern exist; see `docs/patterns.md`);
 - OpenAPI and AsyncAPI output;
-- idempotency keys;
-- authentication;
+- transactional HTTP idempotency keys (a key inside `decide` works);
+- a built-in identity system (`AggregateRoute::authorize` is the hook);
 - SNS and other brokers;
 - generated IaC.
 

@@ -10,8 +10,8 @@ description: Use when deciding how to test triad-rs code beyond scenarios - runt
 | Scenarios + gate | `triad_core::assert_passes(&app())` in `tests/spec.rs` | works today |
 | Invariants and replay | `Aggregate::invariants()`, `A::replay_checked(&events)` | works today |
 | Model snapshot | `tests/snapshot.rs` against `triad.model.json` | works today |
-| Runtime | `Runtime::new(&app(), MemoryStore::new())` in `#[tokio::test]` (see `crates/triad-runtime/tests/`) | works today |
-| HTTP | Build the `Router` and call `.oneshot(Request)` (`tower::ServiceExt`); see `crates/triad-http/tests/http.rs` | works today |
+| Runtime | `Runtime::new(&app(), MemoryStore::new())` in `#[tokio::test]`. In the triad-rs clone the examples are `crates/triad-runtime/tests/`; a standalone project copies the snippet from `docs/testing.md` | works today |
+| HTTP | Build the `Router` and call `.oneshot(Request)` (`tower::ServiceExt`). The clone's example is `crates/triad-http/tests/http.rs` | works today |
 | Postgres | `TRIAD_TEST_DATABASE_URL=postgres://… cargo test -p triad-store-postgres`. Without the variable the tests print `skipped:` and pass | works today |
 | AWS emulation | `examples/local-ministack/smoke.sh` (Ministack + `aws` CLI) | works today |
 | Property tests (`triad-test`, proptest state machines) | — | **planned, M1a: does not exist** |
@@ -36,4 +36,4 @@ let Ok(url) = std::env::var("TRIAD_TEST_DATABASE_URL") else {
 };
 ```
 
-Done means `scripts/check.sh` exits 0. For changes to docs or examples, also `scripts/check-docs.sh`.
+In the triad-rs repository, done means `scripts/check.sh` exits 0, and `scripts/check-docs.sh` when docs or examples changed. In a standalone project, done means `cargo test` and `cargo triad check --strict` exit 0. A panic in `decide`/`evolve` fails the scenario and, at runtime, becomes `triad.internal` with nothing saved.

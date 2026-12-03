@@ -109,8 +109,11 @@ resource "aws_lb_target_group" "app" {
   vpc_id      = aws_vpc.this.id
 
   deregistration_delay = 30
+  # Liveness, not readiness. `/readyz` fails when Postgres is briefly unreachable, and an
+  # unhealthy target is dropped from the group; a blip would then drain every task at once.
+  # `/healthz` only checks that the process answers. Operators probe `/readyz` separately.
   health_check {
-    path                = "/readyz"
+    path                = "/healthz"
     matcher             = "200"
     healthy_threshold   = 2
     unhealthy_threshold = 3

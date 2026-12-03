@@ -15,6 +15,6 @@ Target (an aggregate or `Agg.Command`, plus any intent): $ARGUMENTS
    - use `given` for history, `.at`/`.as_actor` before the `when` if needed, then exactly one outcome per `when`;
    - add `then_state` when the state change matters.
 4. Run `cargo triad check --json --strict`. Fix failures: correct the code when the behaviour is wrong; change an expectation only when intended, and say so.
-5. Run `scripts/check.sh` (exit 0). The snapshot test changes only if declarations or docs changed.
+5. In the triad-rs repository run `scripts/check.sh` (exit 0). In a standalone project run `cargo triad check --strict` and `cargo test`. The snapshot test changes only if declarations or docs changed.
 
 Report the scenarios you added and the final `check --strict` line.

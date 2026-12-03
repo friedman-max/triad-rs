@@ -40,7 +40,7 @@ Terraform (OpenTofu-compatible HCL) that runs the **same image** as [examples/do
 | `database.tf` | RDS PostgreSQL: `publicly_accessible = false`, `storage_encrypted`, `rds.force_ssl = 1`, master password managed in Secrets Manager (`manage_master_user_password`, never in state), 7-day backups, deletion protection on |
 | `messaging.tf` | SQS queue + DLQ (SSE); S3 bucket (public access blocked, bucket-owner-enforced, SSE-S3, versioning, deny non-TLS) |
 | `iam.tf` | Execution role: pull this ECR repo, write this log group, read this one secret. Task role: send to this queue, put under `exports/` in this bucket. The only `*` is `ecr:GetAuthorizationToken`, which has no resource-level permissions |
-| `service.tf` | ECR (immutable tags, scan on push, keep 20), log group (30 days), ECS cluster (Container Insights), task definition (read-only root FS, uid 65532, container health check), ALB + target group (`/readyz`), service with circuit-breaker rollback |
+| `service.tf` | ECR (immutable tags, scan on push, keep 20), log group (30 days), ECS cluster (Container Insights), task definition (read-only root FS, uid 65532, container health check), ALB + target group (`/healthz`, so a database blip does not drain every task), service with circuit-breaker rollback |
 | `outputs.tf` | `url`, `ecr_repository_url`, `events_queue_url`, `exports_bucket`, `db_endpoint`, `db_secret_arn`, `log_group` |
 
 ## Deploy
