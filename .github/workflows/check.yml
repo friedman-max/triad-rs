@@ -1,0 +1,21 @@
+name: check
+# Manual and pull-request only for now (private design repo); add `push` when CI minutes are agreed.
+on:
+  workflow_dispatch:
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ hashFiles('**/Cargo.lock') }}
+      - run: scripts/check.sh

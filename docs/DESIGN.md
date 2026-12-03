@@ -1219,8 +1219,8 @@ Everything below marked ✅ is implemented and tested in `docs/spike/` (run `cd 
 | T11 | Root `AGENTS.md` (how to run `check`/`describe`/`query`, the rules of §4.7 and "start scenarios with `Self::scenario`") | ✅ (in spike) |
 | T12 | Committed `examples/bank/triad.model.json` (location-free, `--no-schemas`) + snapshot test that prints the regenerate command when stale (precursor of `triad diff`) | ✅ |
 | T13 | Promote the spike to the repo root layout of §11 (spike moved to the root, `docs/DESIGN.md` and `docs/research/` kept; done on branch `m0-prototype`) | ✅ |
-| T14 | ☐ GitHub Actions workflow running `scripts/check.sh` on push (private repo; Linux only; cache `~/.cargo`) | to do |
-| T15 | ☐ Add a second tiny example that is `StateStored` (e.g. `ledger` with one command) to prove both persistence modes pass the same gate, and extend the denylist to every domain crate | to do |
+| T14 | GitHub Actions workflow running `scripts/check.sh` (`.github/workflows/check.yml`; manual + pull_request triggers only, never run so far) | ✅ (unrun) |
+| T15 | Second tiny example that is `StateStored` (`examples/ledger`, `ledger-triad`) passing the same strict gate; denylist extended to every domain crate | ✅ |
 
 **Explicitly cut from M0:** Gherkin emitter (M1a), SHA-256 hashing (never; D-12), `preserve_order`, JSON Schema on the state (opt-in only), any tautological checks, `clap`, MCP, async, derive.
 

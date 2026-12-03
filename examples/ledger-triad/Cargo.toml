@@ -1,0 +1,15 @@
+[package]
+name = "ledger-triad"
+description = "The `triad` binary for the ledger example (kept out of the domain crate on purpose)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ledger = { path = "../ledger" }
+triad-cli.workspace = true
+
+[lints]
+workspace = true
