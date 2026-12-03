@@ -8,6 +8,6 @@
   },
   "homepage": "https://github.com/justhamade/triad-rs",
   "repository": "https://github.com/justhamade/triad-rs.git",
-  "license": "MIT OR Apache-2.0",
+  "license": "MIT",
   "keywords": ["triad-rs", "rust", "ddd", "event-sourcing", "bdd", "scenarios", "axum", "postgres", "ai-first"]
 }

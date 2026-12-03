@@ -20,7 +20,7 @@
       },
       "homepage": "https://github.com/justhamade/triad-rs/tree/main/plugin",
       "repository": "https://github.com/justhamade/triad-rs",
-      "license": "MIT OR Apache-2.0",
+      "license": "MIT",
       "category": "backend-framework",
       "tags": ["triad-rs", "rust", "ddd", "event-sourcing", "bdd", "axum", "postgres"],
       "strict": false

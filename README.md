@@ -106,4 +106,4 @@ triad-rs is a sibling of [TriadJS](https://github.com/justhamade/triadjs), not a
 
 ## License
 
-MIT OR Apache-2.0, as declared in `Cargo.toml`. The license files have not been added yet.
+MIT. The same license as the sibling [TriadJS](https://github.com/justhamade/triadjs) project. Copyright (c) 2026 Justin Hamade; see [LICENSE](LICENSE).

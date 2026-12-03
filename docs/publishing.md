@@ -15,7 +15,7 @@ triad-core` or `triad-cli`:** those names on crates.io belong to an unrelated pr
 | # | Blocker | Details |
 |---|---|---|
 | 1 | ~~Two crate names are taken~~ **Resolved** | See [Crate names](#crate-names). |
-| 2 | No LICENSE files | Manifests say `MIT OR Apache-2.0`, but the repository has no `LICENSE-MIT` / `LICENSE-APACHE`. Add them (the MIT text needs the copyright holder's name) before publishing. |
+| 2 | ~~No LICENSE files~~ **Resolved** | The repository is MIT, matching TriadJS (`LICENSE` in that project is MIT, copyright "Triad contributors"). triad-rs uses a single [LICENSE](../LICENSE) (MIT, Copyright (c) 2026 Justin Hamade) rather than the Rust-community dual MIT OR Apache-2.0, so the siblings stay aligned. Every manifest has `license.workspace = true` (`license = "MIT"`). |
 | 3 | First publish needs an API token | crates.io [Trusted Publishing](https://crates.io/docs/trusted-publishing) only works for crates that already exist, so the first version of each crate is published by hand with a token. |
 | 4 | ~~Version number~~ **Resolved** | The workspace is **0.1.0**. This is the first public-API-bearing release; under SemVer, 0.x still signals that the API may change without a 1.0 stability promise. |
 | 5 | MSRV of `bank-server` | Not published (`publish = false`), but the AWS SDK needs Rust 1.88. All publishable crates build on Rust 1.85. |
