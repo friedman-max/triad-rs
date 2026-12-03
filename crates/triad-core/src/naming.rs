@@ -65,6 +65,55 @@ pub fn schema_variant_names(schema: &Value) -> Option<Vec<String>> {
     if names.is_empty() { None } else { Some(names) }
 }
 
+/// Rust syntax shape of an enum variant, as far as the JSON Schema reveals it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VariantShape {
+    /// `Variant`
+    Unit,
+    /// `Variant { .. }`
+    Struct,
+    /// `Variant(..)`
+    Tuple,
+}
+
+/// Looks up the shape of variant `name` in an externally tagged enum schema.
+pub fn variant_shape(schema: &Value, name: &str) -> Option<VariantShape> {
+    let mut candidates: Vec<&Value> = Vec::new();
+    candidates.push(schema);
+    for key in ["oneOf", "anyOf"] {
+        if let Some(entries) = schema.get(key).and_then(Value::as_array) {
+            candidates.extend(entries);
+        }
+    }
+    for entry in candidates {
+        let is_unit = entry.get("const").and_then(Value::as_str) == Some(name)
+            || entry
+                .get("enum")
+                .and_then(Value::as_array)
+                .is_some_and(|values| values.iter().any(|v| v.as_str() == Some(name)));
+        if is_unit {
+            return Some(VariantShape::Unit);
+        }
+        if let Some(payload) = entry.get("properties").and_then(|p| p.get(name)) {
+            let is_struct = payload.get("properties").is_some()
+                || payload.get("type").and_then(Value::as_str) == Some("object");
+            return Some(if is_struct {
+                VariantShape::Struct
+            } else {
+                VariantShape::Tuple
+            });
+        }
+    }
+    None
+}
+
+/// `true` for `PascalCase` identifiers (`Account`, `WasReset`): starts uppercase ASCII,
+/// then ASCII letters and digits only.
+pub fn is_pascal_case(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_uppercase()) && chars.all(|c| c.is_ascii_alphanumeric())
+}
+
 fn push_enum_values(schema: &Value, names: &mut Vec<String>) {
     if let Some(values) = schema.get("enum").and_then(Value::as_array) {
         names.extend(values.iter().filter_map(Value::as_str).map(str::to_owned));
@@ -119,6 +168,24 @@ where
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn variant_shapes_and_pascal_case() {
+        let schema = json!({ "oneOf": [
+            { "const": "Unit" },
+            { "type": "object", "properties": { "Struct": { "type": "object", "properties": {} } }, "required": ["Struct"] },
+            { "type": "object", "properties": { "Tuple": { "type": "string" } }, "required": ["Tuple"] }
+        ]});
+        assert_eq!(variant_shape(&schema, "Unit"), Some(VariantShape::Unit));
+        assert_eq!(variant_shape(&schema, "Struct"), Some(VariantShape::Struct));
+        assert_eq!(variant_shape(&schema, "Tuple"), Some(VariantShape::Tuple));
+        assert_eq!(variant_shape(&schema, "Nope"), None);
+        assert!(
+            is_pascal_case("WasReset")
+                && !is_pascal_case("was_reset")
+                && !is_pascal_case("Acc.ount")
+        );
+    }
 
     #[test]
     fn error_code_pattern() {

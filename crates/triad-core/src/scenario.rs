@@ -182,6 +182,16 @@ impl<A: Aggregate> Scenario<A> {
         }
     }
 
+    pub(crate) fn panicked_result(&self, message: &str, runner: &str) -> ScenarioResult {
+        ScenarioResult::panicked(
+            A::NAME,
+            &self.name,
+            &format!("{}:{}", self.source.file(), self.source.line()),
+            message,
+            runner,
+        )
+    }
+
     /// Executes the scenario with full enforcement of declarations and invariants.
     pub(crate) fn run(&self, runner: &str) -> ScenarioResult {
         let declaration = A::declaration();
@@ -321,7 +331,7 @@ impl<A: Aggregate> Scenario<A> {
         let command_name = variant_name_or_unknown(command);
         let name_is_real = names
             .commands
-            .is_none_or(|known| known.iter().any(|n| *n == command_name));
+            .is_some_and(|known| known.iter().any(|n| *n == command_name));
         if variant_name(command).is_none() || !name_is_real {
             failures.push(UNNAMED_HINT.to_owned());
         }
@@ -355,7 +365,7 @@ impl<A: Aggregate> Scenario<A> {
                     if variant_name(event).is_none()
                         || !names
                             .events
-                            .is_none_or(|known| known.iter().any(|n| *n == name))
+                            .is_some_and(|known| known.iter().any(|n| *n == name))
                     {
                         failures.push(UNNAMED_HINT.to_owned());
                     }
@@ -527,6 +537,42 @@ fn to_json<T: Serialize>(value: &T) -> Value {
 struct Names<'a> {
     commands: Option<&'a [String]>,
     events: Option<&'a [String]>,
+}
+
+impl ScenarioResult {
+    /// A failed result for a scenario whose user code panicked.
+    pub(crate) fn panicked(
+        aggregate: &str,
+        scenario: &str,
+        source: &str,
+        message: &str,
+        runner: &str,
+    ) -> Self {
+        let failure = format!("user code panicked: {message}");
+        Self {
+            aggregate: aggregate.to_owned(),
+            scenario: scenario.to_owned(),
+            source: source.to_owned(),
+            commands: Vec::new(),
+            passed: false,
+            failures: vec![failure.clone()],
+            emitted_events: Vec::new(),
+            errors_observed: Vec::new(),
+            command_errors: Vec::new(),
+            command_emits: Vec::new(),
+            failed_step: None,
+            context: Some(json!({
+                "aggregate": aggregate,
+                "scenario": scenario,
+                "source": source,
+                "panic": message,
+                "failures": [failure],
+                "hint": "a panic in decide/evolve/an invariant/a closure aborts the scenario; \
+                         overflow in arithmetic is the usual cause (use checked_/saturating_ ops)",
+                "next": format!("{runner} describe --json --no-schemas --aggregate {aggregate}"),
+            })),
+        }
+    }
 }
 
 /// Outcome of running one scenario. Failures carry a JSON context for agents.

@@ -1,6 +1,6 @@
 //! The explicit registry. One `app()` function in the domain crate is the map of the system.
 
-use std::panic::Location;
+use std::panic::{AssertUnwindSafe, Location, catch_unwind};
 
 use serde_json::Value;
 
@@ -108,7 +108,29 @@ impl<A: Spec> Registered for Entry<A> {
     }
 
     fn run_scenarios(&self, runner: &str) -> Vec<ScenarioResult> {
-        A::scenarios().iter().map(|s| s.run(runner)).collect()
+        // User code (`decide`, `evolve`, invariants, closures) can panic; one panic must not take
+        // down the whole gate, so each scenario runs under `catch_unwind` and a panic becomes a
+        // structured failure.
+        let scenarios = match catch_unwind(AssertUnwindSafe(A::scenarios)) {
+            Ok(scenarios) => scenarios,
+            Err(payload) => {
+                return vec![ScenarioResult::panicked(
+                    A::NAME,
+                    "<Spec::scenarios()>",
+                    "",
+                    &panic_message(payload.as_ref()),
+                    runner,
+                )];
+            }
+        };
+        scenarios
+            .iter()
+            .map(|s| {
+                catch_unwind(AssertUnwindSafe(|| s.run(runner))).unwrap_or_else(|payload| {
+                    s.panicked_result(&panic_message(payload.as_ref()), runner)
+                })
+            })
+            .collect()
     }
 }
 
@@ -197,4 +219,12 @@ impl App {
             .flat_map(|a| a.run_scenarios(&self.runner))
             .collect()
     }
+}
+
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "panic with a non-string payload".to_owned())
 }
