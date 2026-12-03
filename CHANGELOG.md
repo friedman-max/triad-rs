@@ -5,6 +5,11 @@ by [git-cliff](https://git-cliff.org) from Conventional Commits. It is not
 published automatically.
 ## [Unreleased]
 
+### Bug Fixes
+
+- **cargo-triad:** Correct the default-source e2e test
+
+
 ### Build
 
 - **docker:** Add a distroless image and Compose stack for the bank example
