@@ -1,3 +1,5 @@
+//! The state-stored ledger passes the same gate as the event-sourced bank.
+
 use triad_core::{CheckOptions, Persistence, check};
 
 #[test]
