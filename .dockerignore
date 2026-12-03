@@ -1,0 +1,15 @@
+target
+**/target
+.git
+.env
+**/.env
+.triad
+# The image pins its own Rust; the repo's `channel = "stable"` file would make rustup
+# download a different toolchain inside the build.
+rust-toolchain.toml
+# Never send Terraform state, variables or provider caches into a build context.
+**/.terraform
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfvars
+!**/*.tfvars.example

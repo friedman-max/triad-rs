@@ -1,0 +1,78 @@
+# Local stack: bank-server + PostgreSQL 17 + Ministack (S3/SQS on :4566).
+#   cp .env.example .env && docker compose up --build
+name: triad-bank
+
+x-aws-env: &aws-env
+  AWS_REGION: ${AWS_REGION:-us-east-1}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-test}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-test}
+  AWS_ENDPOINT_URL: http://ministack:4566
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-triad}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}
+      POSTGRES_DB: ${POSTGRES_DB:-triad}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  ministack:
+    image: ministackorg/ministack:1.5.46
+    ports:
+      - "127.0.0.1:4566:4566"
+
+  # One-shot: creates the bucket and queue, retrying until Ministack answers.
+  aws-init:
+    image: amazon/aws-cli:2.43.2
+    environment:
+      <<: *aws-env
+      TRIAD_EXPORT_BUCKET: ${TRIAD_EXPORT_BUCKET:-triad-exports}
+      TRIAD_EVENTS_QUEUE_NAME: ${TRIAD_EVENTS_QUEUE_NAME:-triad-events}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for i in $$(seq 1 60); do
+          aws --endpoint-url "$$AWS_ENDPOINT_URL" sqs list-queues >/dev/null 2>&1 && break
+          sleep 1
+        done
+        aws --endpoint-url "$$AWS_ENDPOINT_URL" s3api create-bucket --bucket "$$TRIAD_EXPORT_BUCKET" >/dev/null 2>&1 || true
+        aws --endpoint-url "$$AWS_ENDPOINT_URL" sqs create-queue --queue-name "$$TRIAD_EVENTS_QUEUE_NAME"
+    depends_on:
+      - ministack
+
+  app:
+    build:
+      context: ../..
+      dockerfile: examples/docker/Dockerfile
+    image: triad-bank-server:local
+    environment:
+      <<: *aws-env
+      PORT: "8080"
+      RUST_LOG: ${RUST_LOG:-info}
+      DATABASE_URL: postgres://${POSTGRES_USER:-triad}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-triad}
+      TRIAD_EVENTS_QUEUE_URL: http://ministack:4566/000000000000/${TRIAD_EVENTS_QUEUE_NAME:-triad-events}
+      TRIAD_EXPORT_BUCKET: ${TRIAD_EXPORT_BUCKET:-triad-exports}
+      TRIAD_S3_FORCE_PATH_STYLE: "true"
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      aws-init:
+        condition: service_completed_successfully
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+volumes:
+  pgdata:
