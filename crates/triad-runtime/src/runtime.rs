@@ -1,12 +1,14 @@
 //! Executing commands: load, decide, check against the declaration, persist.
 
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::time::Duration;
 
 use triad_core::catalog::{AggregateModel, Catalog};
 use triad_core::naming::variant_name;
 use triad_core::{Aggregate, App, Ctx, DomainError, Persistence};
 
-use crate::store::{NewEvent, Store, StoreError};
+use crate::store::{EnrichedEvent, EventMeta, EventWrite, Store, StoreError};
 
 /// The result of a successful command.
 #[derive(Debug)]
@@ -53,6 +55,10 @@ pub enum ExecError<E: DomainError> {
     /// The store failed.
     #[error("{0}")]
     Store(StoreError),
+    /// `decide` or `evolve` panicked. Nothing was saved. The message is for the server log;
+    /// HTTP responses replace it with a generic detail.
+    #[error("internal error: {0}")]
+    Panicked(String),
 }
 
 impl<E: DomainError> ExecError<E> {
@@ -66,6 +72,61 @@ impl<E: DomainError> ExecError<E> {
             Self::InvariantViolated(_) => "triad.invariant_violated",
             Self::Corrupt(_) => "triad.corrupt",
             Self::Store(_) => "triad.store_unavailable",
+            Self::Panicked(_) => "triad.internal",
+        }
+    }
+}
+
+/// How [`Runtime::execute_with`] retries a version conflict caused by a concurrent writer.
+///
+/// A conflict caused by [`ExecuteOptions::expected_version`] is not retried: the caller asked
+/// for a specific version and it was already gone.
+#[derive(Clone, Debug)]
+pub struct RetryPolicy {
+    /// Total attempts, including the first. Values below 1 are treated as 1.
+    pub attempts: u32,
+    /// Delay before the second attempt.
+    pub initial_delay: Duration,
+    /// Cap on the exponential backoff.
+    pub max_delay: Duration,
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        Self {
+            attempts: 3,
+            initial_delay: Duration::from_millis(5),
+            max_delay: Duration::from_millis(40),
+        }
+    }
+}
+
+/// Options for [`Runtime::execute_with`]. The default matches [`Runtime::execute`]: no expected
+/// version, no retry.
+#[derive(Clone, Debug, Default)]
+pub struct ExecuteOptions {
+    /// When set, the command runs only if the loaded version is still this value.
+    pub expected_version: Option<u64>,
+    /// Retries a race ([`ExecError::Conflict`] from the store) with backoff.
+    pub retry: Option<RetryPolicy>,
+}
+
+impl ExecuteOptions {
+    /// Run the command only when the aggregate is still at `version`.
+    #[must_use]
+    pub fn at_version(version: u64) -> Self {
+        Self {
+            expected_version: Some(version),
+            retry: None,
+        }
+    }
+
+    /// Retry store conflicts using `policy`.
+    #[must_use]
+    pub fn retrying(policy: RetryPolicy) -> Self {
+        Self {
+            expected_version: None,
+            retry: Some(policy),
         }
     }
 }
@@ -119,25 +180,27 @@ impl<S: Store> Runtime<S> {
         let id = id.to_string();
         match model.persistence {
             Persistence::EventSourced => {
-                let stored = self.store.load_events(A::NAME, &id).await?;
+                let stored = self.store.load_enriched(A::NAME, &id).await?;
                 let events = stored
                     .iter()
-                    .map(|e| {
-                        serde_json::from_value::<A::Event>(e.payload.clone()).map_err(|err| {
-                            ExecError::Corrupt(format!(
-                                "event v{} ({}): {err}",
-                                e.version, e.event_type
-                            ))
-                        })
-                    })
+                    .map(decode_stored::<A>)
                     .collect::<Result<Vec<_>, _>>()?;
-                let state = A::replay_checked(&events).map_err(|v| {
-                    ExecError::Corrupt(format!("replay broke invariant `{}`", v.invariant))
-                })?;
-                Ok(Loaded {
-                    version: stored.len() as u64,
-                    state,
-                })
+                let state =
+                    match std::panic::catch_unwind(AssertUnwindSafe(|| A::replay_checked(&events)))
+                    {
+                        Ok(Ok(state)) => state,
+                        Ok(Err(violation)) => {
+                            return Err(ExecError::Corrupt(format!(
+                                "replay broke invariant `{}`",
+                                violation.invariant
+                            )));
+                        }
+                        Err(payload) => {
+                            return Err(ExecError::Panicked(panic_message(payload.as_ref())));
+                        }
+                    };
+                let version = u64::try_from(stored.len()).unwrap_or(u64::MAX);
+                Ok(Loaded { version, state })
             }
             Persistence::StateStored => match self.store.load_state(A::NAME, &id).await? {
                 Some((version, value)) => {
@@ -155,15 +218,80 @@ impl<S: Store> Runtime<S> {
 
     /// Runs one command: load, `decide`, verify the outcome is declared, persist atomically.
     ///
-    /// No retry is done on [`ExecError::Conflict`]; the caller decides (HTTP returns 409).
+    /// No retry is done on [`ExecError::Conflict`]; the caller decides (HTTP returns 409) or
+    /// passes [`ExecuteOptions::retrying`] to [`execute_with`](Self::execute_with).
     ///
     /// # Errors
-    /// The domain error from `decide`, or a `triad.*` error (see [`ExecError::code`]).
+    /// The domain error from `decide`, or a `triad.*` error (see [`ExecError::code`]). A panic
+    /// in `decide` or `evolve` becomes [`ExecError::Panicked`] and nothing is saved.
     pub async fn execute<A: Aggregate>(
         &self,
         id: &A::Id,
         command: &A::Command,
         ctx: &Ctx,
+    ) -> Result<Executed<A>, ExecError<A::Error>> {
+        self.execute_with(id, command, ctx, ExecuteOptions::default())
+            .await
+    }
+
+    /// [`execute`](Self::execute) with an expected version and optional conflict retry.
+    ///
+    /// `expected_version` is checked after the load and before `decide`. A mismatch is
+    /// [`ExecError::Conflict`] and is not retried. A conflict from a concurrent writer is
+    /// retried only when [`ExecuteOptions::retry`] is set and `expected_version` is `None`.
+    ///
+    /// # Errors
+    /// The same errors as [`execute`](Self::execute). Retry sleeps on a Tokio timer, so this
+    /// must run inside a Tokio runtime when a retry policy is set.
+    pub async fn execute_with<A: Aggregate>(
+        &self,
+        id: &A::Id,
+        command: &A::Command,
+        ctx: &Ctx,
+        options: ExecuteOptions,
+    ) -> Result<Executed<A>, ExecError<A::Error>> {
+        let attempts = options
+            .retry
+            .as_ref()
+            .map(|policy| policy.attempts.max(1))
+            .unwrap_or(1);
+        let mut delay = options.retry.as_ref().map(|policy| policy.initial_delay);
+        let max_delay = options
+            .retry
+            .as_ref()
+            .map(|policy| policy.max_delay)
+            .unwrap_or(Duration::ZERO);
+        let mut attempt = 0u32;
+        loop {
+            attempt += 1;
+            match self
+                .execute_once::<A>(id, command, ctx, options.expected_version)
+                .await
+            {
+                Err(ExecError::Conflict)
+                    if options.expected_version.is_none() && attempt < attempts =>
+                {
+                    if let Some(wait) = delay {
+                        tokio::time::sleep(wait).await;
+                        let next = wait.saturating_mul(2);
+                        delay = Some(if max_delay.is_zero() {
+                            next
+                        } else {
+                            next.min(max_delay)
+                        });
+                    }
+                }
+                other => return other,
+            }
+        }
+    }
+
+    async fn execute_once<A: Aggregate>(
+        &self,
+        id: &A::Id,
+        command: &A::Command,
+        ctx: &Ctx,
+        expected_version: Option<u64>,
     ) -> Result<Executed<A>, ExecError<A::Error>> {
         let model = self.model::<A>()?;
         let command_name = variant_name(command).unwrap_or_default();
@@ -175,19 +303,31 @@ impl<S: Store> Runtime<S> {
                 ExecError::UndeclaredBehaviour(format!("command `{command_name}` is not declared"))
             })?;
         let loaded = self.load::<A>(id).await?;
-        let events = match loaded.state.decide(command, ctx) {
-            Ok(events) => events,
-            Err(error) => {
-                if declared.errors.iter().any(|c| c == error.code()) {
-                    return Err(ExecError::Domain(error));
+        if expected_version.is_some_and(|expected| expected != loaded.version) {
+            return Err(ExecError::Conflict);
+        }
+        let mut ctx = ctx.clone();
+        if ctx.aggregate_id.is_none() {
+            ctx.aggregate_id = Some(id.to_string());
+        }
+        let events =
+            match std::panic::catch_unwind(AssertUnwindSafe(|| loaded.state.decide(command, &ctx)))
+            {
+                Ok(Ok(events)) => events,
+                Ok(Err(error)) => {
+                    if declared.errors.iter().any(|c| c == error.code()) {
+                        return Err(ExecError::Domain(error));
+                    }
+                    return Err(ExecError::UndeclaredBehaviour(format!(
+                        "`{command_name}` returned error `{}`, which it does not declare",
+                        error.code()
+                    )));
                 }
-                return Err(ExecError::UndeclaredBehaviour(format!(
-                    "`{command_name}` returned error `{}`, which it does not declare",
-                    error.code()
-                )));
-            }
-        };
-        let mut new_events = Vec::with_capacity(events.len());
+                Err(payload) => return Err(ExecError::Panicked(panic_message(payload.as_ref()))),
+            };
+        let declaration = A::declaration();
+        let meta = event_meta(&ctx);
+        let mut writes = Vec::with_capacity(events.len());
         for event in &events {
             let name = variant_name(event).unwrap_or_default();
             if !declared.emits.contains(&name) {
@@ -197,36 +337,56 @@ impl<S: Store> Runtime<S> {
             }
             let payload = serde_json::to_value(event)
                 .map_err(|err| ExecError::Corrupt(format!("serialize {name}: {err}")))?;
-            new_events.push(NewEvent {
+            let schema_version = declaration
+                .events
+                .iter()
+                .find(|candidate| candidate.name == name)
+                .map(|candidate| candidate.version)
+                .unwrap_or(1);
+            writes.push(EventWrite {
                 event_type: name,
                 payload,
+                schema_version,
+                meta: meta.clone(),
             });
         }
         let mut state = loaded.state;
         for event in &events {
-            state.evolve(event);
+            if let Err(payload) = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                state.evolve(event);
+            })) {
+                return Err(ExecError::Panicked(panic_message(payload.as_ref())));
+            }
         }
-        if let Some(inv) = A::invariants().iter().find(|inv| !(inv.holds)(&state)) {
-            return Err(ExecError::InvariantViolated(inv.id));
+        let broken = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            A::invariants()
+                .into_iter()
+                .find(|inv| !(inv.holds)(&state))
+                .map(|inv| inv.id)
+        }));
+        match broken {
+            Ok(Some(id)) => return Err(ExecError::InvariantViolated(id)),
+            Ok(None) => {}
+            Err(payload) => return Err(ExecError::Panicked(panic_message(payload.as_ref()))),
         }
         let id = id.to_string();
         let version = match model.persistence {
             Persistence::EventSourced => {
-                if new_events.is_empty() {
+                if writes.is_empty() {
                     loaded.version
                 } else {
                     self.store
-                        .append_events(A::NAME, &id, loaded.version, &new_events)
+                        .append_writes(A::NAME, &id, loaded.version, &writes)
                         .await?
                 }
             }
             // No events means no change: do not create or bump the row (same as event-sourced).
-            Persistence::StateStored if new_events.is_empty() => loaded.version,
+            Persistence::StateStored if writes.is_empty() => loaded.version,
             Persistence::StateStored => {
                 let value = serde_json::to_value(&state)
                     .map_err(|err| ExecError::Corrupt(format!("serialize state: {err}")))?;
                 self.store
-                    .save_state(A::NAME, &id, loaded.version, &value, &new_events)
+                    .save_state_writes(A::NAME, &id, loaded.version, &value, &writes)
                     .await?
             }
         };
@@ -235,5 +395,65 @@ impl<S: Store> Runtime<S> {
             events,
             state,
         })
+    }
+}
+
+fn event_meta(ctx: &Ctx) -> EventMeta {
+    EventMeta {
+        actor: ctx.actor.clone(),
+        tenant: ctx.tenant.clone(),
+        correlation_id: ctx.correlation_id.clone(),
+        causation_id: ctx.causation_id.clone(),
+    }
+}
+
+fn decode_stored<A: Aggregate>(stored: &EnrichedEvent) -> Result<A::Event, ExecError<A::Error>> {
+    let declaration = A::declaration();
+    let current = declaration
+        .events
+        .iter()
+        .find(|event| event.name == stored.event_type);
+    let needs_upcast = match current {
+        Some(event) => stored.schema_version != event.version,
+        None => true,
+    };
+    let payload = if needs_upcast {
+        match triad_core::apply_upcasters(
+            &declaration,
+            &stored.event_type,
+            stored.schema_version,
+            stored.payload.clone(),
+        ) {
+            Ok(payload) => payload,
+            Err(upcast_error) => {
+                if current.is_some() {
+                    if let Ok(event) = serde_json::from_value::<A::Event>(stored.payload.clone()) {
+                        return Ok(event);
+                    }
+                }
+                return Err(ExecError::Corrupt(format!(
+                    "event stream v{} ({}): {upcast_error}. Add #[serde(default)], or EventDecl::version with upcast_from",
+                    stored.version, stored.event_type
+                )));
+            }
+        }
+    } else {
+        stored.payload.clone()
+    };
+    serde_json::from_value(payload).map_err(|err| {
+        ExecError::Corrupt(format!(
+            "event stream v{} ({}): {err}",
+            stored.version, stored.event_type
+        ))
+    })
+}
+
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_owned()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "unknown panic payload".to_owned()
     }
 }

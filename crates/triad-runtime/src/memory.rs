@@ -5,15 +5,19 @@ use std::sync::Mutex;
 
 use serde_json::Value;
 
-use crate::store::{NewEvent, OutboxMessage, Store, StoreError, StoredEvent};
+use crate::store::{
+    EnrichedEvent, EventWrite, LogRecord, NewEvent, OutboxMessage, Store, StoreError, StoredEvent,
+    new_event_id,
+};
 
 type Key = (String, String);
 
 #[derive(Default)]
 struct Inner {
-    streams: HashMap<Key, Vec<StoredEvent>>,
+    streams: HashMap<Key, Vec<EnrichedEvent>>,
     states: HashMap<Key, (u64, Value)>,
     outbox: Vec<(OutboxMessage, bool)>,
+    log: Vec<LogRecord>,
 }
 
 /// A [`Store`] kept in memory behind a mutex. Same concurrency rules as the Postgres store.
@@ -39,15 +43,24 @@ fn key(aggregate: &str, id: &str) -> Key {
     (aggregate.to_owned(), id.to_owned())
 }
 
-/// Adds one outbox row per event; `versions[i]` is the version recorded for `events[i]`.
-fn push_outbox(
+fn to_stored(event: &EnrichedEvent) -> StoredEvent {
+    StoredEvent {
+        version: event.version,
+        event_type: event.event_type.clone(),
+        payload: event.payload.clone(),
+    }
+}
+
+/// Adds one outbox row and one global-log row per event. `event_ids[i]` is the id for `events[i]`.
+fn push_recorded(
     inner: &mut Inner,
     aggregate: &str,
     id: &str,
     versions: &[u64],
-    events: &[NewEvent],
+    events: &[EventWrite],
+    event_ids: &[String],
 ) {
-    for (event, &version) in events.iter().zip(versions) {
+    for ((event, &version), event_id) in events.iter().zip(versions).zip(event_ids) {
         let next_id = i64::try_from(inner.outbox.len()).unwrap_or(i64::MAX) + 1;
         inner.outbox.push((
             OutboxMessage {
@@ -60,6 +73,18 @@ fn push_outbox(
             },
             false,
         ));
+        let position = u64::try_from(inner.log.len()).unwrap_or(u64::MAX) + 1;
+        inner.log.push(LogRecord {
+            position,
+            event_id: event_id.clone(),
+            aggregate: aggregate.to_owned(),
+            stream_id: id.to_owned(),
+            stream_version: version,
+            schema_version: event.schema_version,
+            event_type: event.event_type.clone(),
+            payload: event.payload.clone(),
+            meta: event.meta.clone(),
+        });
     }
 }
 
@@ -69,7 +94,7 @@ impl Store for MemoryStore {
             .lock()?
             .streams
             .get(&key(aggregate, id))
-            .cloned()
+            .map(|events| events.iter().map(to_stored).collect())
             .unwrap_or_default())
     }
 
@@ -80,25 +105,9 @@ impl Store for MemoryStore {
         expected_version: u64,
         events: &[NewEvent],
     ) -> Result<u64, StoreError> {
-        let mut inner = self.lock()?;
-        let stream = inner.streams.entry(key(aggregate, id)).or_default();
-        let current = stream.len() as u64;
-        if current != expected_version {
-            return Err(StoreError::Conflict {
-                expected: expected_version,
-            });
-        }
-        for (offset, event) in events.iter().enumerate() {
-            stream.push(StoredEvent {
-                version: current + offset as u64 + 1,
-                event_type: event.event_type.clone(),
-                payload: event.payload.clone(),
-            });
-        }
-        let version = stream.len() as u64;
-        let versions: Vec<u64> = (current + 1..=version).collect();
-        push_outbox(&mut inner, aggregate, id, &versions, events);
-        Ok(version)
+        let writes: Vec<EventWrite> = events.iter().map(EventWrite::from_new).collect();
+        self.append_writes(aggregate, id, expected_version, &writes)
+            .await
     }
 
     async fn load_state(
@@ -117,25 +126,9 @@ impl Store for MemoryStore {
         state: &Value,
         events: &[NewEvent],
     ) -> Result<u64, StoreError> {
-        let mut inner = self.lock()?;
-        let current = inner.states.get(&key(aggregate, id)).map_or(0, |(v, _)| *v);
-        if current != expected_version {
-            return Err(StoreError::Conflict {
-                expected: expected_version,
-            });
-        }
-        let version = current + 1;
-        inner
-            .states
-            .insert(key(aggregate, id), (version, state.clone()));
-        push_outbox(
-            &mut inner,
-            aggregate,
-            id,
-            &vec![version; events.len()],
-            events,
-        );
-        Ok(version)
+        let writes: Vec<EventWrite> = events.iter().map(EventWrite::from_new).collect();
+        self.save_state_writes(aggregate, id, expected_version, state, &writes)
+            .await
     }
 
     async fn pending_outbox(&self, limit: u32) -> Result<Vec<OutboxMessage>, StoreError> {
@@ -145,7 +138,7 @@ impl Store for MemoryStore {
             .iter()
             .filter(|(_, published)| !published)
             .take(limit as usize)
-            .map(|(m, _)| m.clone())
+            .map(|(message, _)| message.clone())
             .collect())
     }
 
@@ -157,5 +150,103 @@ impl Store for MemoryStore {
             }
         }
         Ok(())
+    }
+
+    async fn append_writes(
+        &self,
+        aggregate: &str,
+        id: &str,
+        expected_version: u64,
+        events: &[EventWrite],
+    ) -> Result<u64, StoreError> {
+        let mut inner = self.lock()?;
+        let event_ids: Vec<String> = events.iter().map(|_| new_event_id()).collect();
+        let (version, versions) = {
+            let stream = inner.streams.entry(key(aggregate, id)).or_default();
+            let current = u64::try_from(stream.len()).unwrap_or(u64::MAX);
+            if current != expected_version {
+                return Err(StoreError::Conflict {
+                    expected: expected_version,
+                });
+            }
+            for (offset, (event, event_id)) in events.iter().zip(&event_ids).enumerate() {
+                let version = current + u64::try_from(offset).unwrap_or(0) + 1;
+                stream.push(EnrichedEvent {
+                    version,
+                    event_type: event.event_type.clone(),
+                    payload: event.payload.clone(),
+                    schema_version: event.schema_version,
+                    event_id: event_id.clone(),
+                    meta: event.meta.clone(),
+                });
+            }
+            let version = u64::try_from(stream.len()).unwrap_or(u64::MAX);
+            let versions: Vec<u64> = (current + 1..=version).collect();
+            (version, versions)
+        };
+        push_recorded(&mut inner, aggregate, id, &versions, events, &event_ids);
+        Ok(version)
+    }
+
+    async fn save_state_writes(
+        &self,
+        aggregate: &str,
+        id: &str,
+        expected_version: u64,
+        state: &Value,
+        events: &[EventWrite],
+    ) -> Result<u64, StoreError> {
+        let mut inner = self.lock()?;
+        let current = inner
+            .states
+            .get(&key(aggregate, id))
+            .map_or(0, |(version, _)| *version);
+        if current != expected_version {
+            return Err(StoreError::Conflict {
+                expected: expected_version,
+            });
+        }
+        let version = current + 1;
+        inner
+            .states
+            .insert(key(aggregate, id), (version, state.clone()));
+        let event_ids: Vec<String> = events.iter().map(|_| new_event_id()).collect();
+        push_recorded(
+            &mut inner,
+            aggregate,
+            id,
+            &vec![version; events.len()],
+            events,
+            &event_ids,
+        );
+        Ok(version)
+    }
+
+    async fn load_enriched(
+        &self,
+        aggregate: &str,
+        id: &str,
+    ) -> Result<Vec<EnrichedEvent>, StoreError> {
+        Ok(self
+            .lock()?
+            .streams
+            .get(&key(aggregate, id))
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    async fn read_all(
+        &self,
+        after_position: u64,
+        limit: u32,
+    ) -> Result<Vec<LogRecord>, StoreError> {
+        Ok(self
+            .lock()?
+            .log
+            .iter()
+            .filter(|record| record.position > after_position)
+            .take(limit as usize)
+            .cloned()
+            .collect())
     }
 }

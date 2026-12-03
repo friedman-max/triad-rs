@@ -12,9 +12,14 @@
 //! (fail closed with [`ExecError::UndeclaredBehaviour`]).
 
 mod memory;
+mod policy;
 mod runtime;
 mod store;
 
 pub use memory::MemoryStore;
-pub use runtime::{ExecError, Executed, Loaded, Runtime};
-pub use store::{NewEvent, OutboxMessage, Store, StoreError, StoredEvent};
+pub use policy::{Intent, Policy, fold_log};
+pub use runtime::{ExecError, ExecuteOptions, Executed, Loaded, RetryPolicy, Runtime};
+pub use store::{
+    EnrichedEvent, EventMeta, EventWrite, LogRecord, NewEvent, OutboxMessage, Store, StoreError,
+    StoredEvent, new_event_id,
+};
