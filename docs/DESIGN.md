@@ -1218,7 +1218,7 @@ Everything below marked ✅ is implemented and tested in `docs/spike/` (run `cd 
 | T10 | `scripts/check.sh` (fmt, clippy -D warnings, test, `triad-core` dependency denylist), `rust-toolchain.toml` | ✅ |
 | T11 | Root `AGENTS.md` (how to run `check`/`describe`/`query`, the rules of §4.7 and "start scenarios with `Self::scenario`") | ✅ (in spike) |
 | T12 | Committed `examples/bank/triad.model.json` (location-free, `--no-schemas`) + snapshot test that prints the regenerate command when stale (precursor of `triad diff`) | ✅ |
-| T13 | ☐ Promote the spike to the repo root layout of §11 (move `docs/spike/*` to the root, keep `docs/DESIGN.md` and `docs/research/`), fix paths in `AGENTS.md`/`scripts/check.sh`, keep everything green | to do |
+| T13 | Promote the spike to the repo root layout of §11 (spike moved to the root, `docs/DESIGN.md` and `docs/research/` kept; done on branch `m0-prototype`) | ✅ |
 | T14 | ☐ GitHub Actions workflow running `scripts/check.sh` on push (private repo; Linux only; cache `~/.cargo`) | to do |
 | T15 | ☐ Add a second tiny example that is `StateStored` (e.g. `ledger` with one command) to prove both persistence modes pass the same gate, and extend the denylist to every domain crate | to do |
 
