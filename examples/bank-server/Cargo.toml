@@ -1,0 +1,34 @@
+[package]
+name = "bank-server"
+description = "The bank example as an HTTP service: Postgres or in-memory store, SQS outbox relay, S3 exports."
+version.workspace = true
+edition.workspace = true
+rust-version = "1.88" # the AWS SDK needs 1.88; the rest of the workspace stays on 1.85
+license.workspace = true
+publish = false
+
+[package.metadata.triad]
+role = "adapter"
+
+[dependencies]
+bank = { path = "../bank" }
+triad-core.workspace = true
+triad-runtime = { path = "../../crates/triad-runtime" }
+triad-store-postgres = { path = "../../crates/triad-store-postgres" }
+triad-http = { path = "../../crates/triad-http" }
+serde_json.workspace = true
+axum = { version = "0.8", default-features = false, features = ["json", "tokio", "http1"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+aws-config = { version = "1", features = ["behavior-version-latest"] }
+aws-sdk-s3 = "1"
+aws-sdk-sqs = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+[lints]
+workspace = true

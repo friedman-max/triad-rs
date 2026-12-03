@@ -11,3 +11,4 @@
 # Local dev stack state (M1+)
 .triad/
 .env.local
+.env

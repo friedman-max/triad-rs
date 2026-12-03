@@ -1,0 +1,22 @@
+[package]
+name = "tasks-server"
+description = "The tutorial's last steps: the tasks aggregate over HTTP, in memory or on Postgres."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.triad]
+role = "adapter"
+
+[dependencies]
+tasks = { path = "../tasks" }
+triad-runtime = { path = "../../crates/triad-runtime" }
+triad-http = { path = "../../crates/triad-http" }
+triad-store-postgres = { path = "../../crates/triad-store-postgres" }
+axum = { version = "0.8", default-features = false, features = ["json", "tokio", "http1"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+
+[lints]
+workspace = true

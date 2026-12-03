@@ -1,0 +1,497 @@
+{
+  "catalog_version": 1,
+  "generator": "triad-rs 0.0.1",
+  "language": "rust",
+  "app": "tasks",
+  "model_hash": "fnv1a64:72db1447cea32d68",
+  "aggregates": [
+    {
+      "name": "Task",
+      "doc": "A to-do task that can be completed and reopened.",
+      "persistence": "state_stored",
+      "registered_at": "",
+      "rust_types": {
+        "state": "",
+        "command": "",
+        "event": "",
+        "error": ""
+      },
+      "schemas": {
+        "id": {
+          "title": "string",
+          "type": "string"
+        },
+        "command": {
+          "description": "Commands accepted by [`Task`].",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "Create the task.",
+              "properties": {
+                "Create": {
+                  "properties": {
+                    "title": {
+                      "description": "What needs doing (1 to 200 characters).",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "Create"
+              ],
+              "type": "object"
+            },
+            {
+              "const": "Complete",
+              "description": "Mark the task done.",
+              "type": "string"
+            },
+            {
+              "const": "Reopen",
+              "description": "Mark a done task as not done again.",
+              "type": "string"
+            }
+          ],
+          "title": "TaskCommand"
+        },
+        "event": {
+          "description": "Events emitted by [`Task`].",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "The task was created.",
+              "properties": {
+                "Created": {
+                  "properties": {
+                    "title": {
+                      "description": "What needs doing.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "Created"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "The task was completed.",
+              "properties": {
+                "Completed": {
+                  "properties": {
+                    "at_ms": {
+                      "description": "Completion time (ms since the Unix epoch), taken from the command context.",
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "at_ms"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "Completed"
+              ],
+              "type": "object"
+            },
+            {
+              "const": "Reopened",
+              "description": "The task was reopened.",
+              "type": "string"
+            }
+          ],
+          "title": "TaskEvent"
+        },
+        "error": {
+          "description": "Domain errors for [`Task`].",
+          "oneOf": [
+            {
+              "const": "AlreadyExists",
+              "description": "`Create` on a task that exists.",
+              "type": "string"
+            },
+            {
+              "const": "NotCreated",
+              "description": "Any other command before `Create`.",
+              "type": "string"
+            },
+            {
+              "const": "InvalidTitle",
+              "description": "The title is empty or longer than 200 characters.",
+              "type": "string"
+            },
+            {
+              "const": "AlreadyDone",
+              "description": "`Complete` on a done task.",
+              "type": "string"
+            },
+            {
+              "const": "NotDone",
+              "description": "`Reopen` on a task that is not done.",
+              "type": "string"
+            }
+          ],
+          "title": "TaskError"
+        }
+      },
+      "commands": [
+        {
+          "name": "Create",
+          "doc": "Create the task with a title.",
+          "emits": [
+            "Created"
+          ],
+          "errors": [
+            "task.already_exists",
+            "task.invalid_title"
+          ],
+          "scenarios": [
+            "Create a task",
+            "A blank title is rejected",
+            "Creating an existing task is rejected"
+          ]
+        },
+        {
+          "name": "Complete",
+          "doc": "Mark the task done.",
+          "emits": [
+            "Completed"
+          ],
+          "errors": [
+            "task.not_created",
+            "task.already_done"
+          ],
+          "scenarios": [
+            "Complete records when it happened",
+            "Completing twice is rejected",
+            "Completing a task that was never created is rejected"
+          ]
+        },
+        {
+          "name": "Reopen",
+          "doc": "Mark a done task as not done.",
+          "emits": [
+            "Reopened"
+          ],
+          "errors": [
+            "task.not_created",
+            "task.not_done"
+          ],
+          "scenarios": [
+            "Reopen a done task",
+            "Reopening an open task is rejected",
+            "Reopening a task that was never created is rejected"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "name": "Created",
+          "doc": "The task was created.",
+          "version": 1
+        },
+        {
+          "name": "Completed",
+          "doc": "The task was completed.",
+          "version": 1
+        },
+        {
+          "name": "Reopened",
+          "doc": "The task was reopened.",
+          "version": 1
+        }
+      ],
+      "errors": [
+        {
+          "code": "task.already_exists",
+          "http": 409,
+          "hint": "Use a new id."
+        },
+        {
+          "code": "task.not_created",
+          "http": 404,
+          "hint": "Send Create first."
+        },
+        {
+          "code": "task.invalid_title",
+          "http": 422,
+          "hint": "Send a title of 1 to 200 characters."
+        },
+        {
+          "code": "task.already_done",
+          "http": 409,
+          "hint": ""
+        },
+        {
+          "code": "task.not_done",
+          "http": 409,
+          "hint": ""
+        }
+      ],
+      "invariants": [
+        {
+          "id": "done_has_completion_time",
+          "doc": "A task is done exactly when it has a completion time."
+        }
+      ],
+      "scenarios": [
+        {
+          "name": "Create a task",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Create",
+              "when": {
+                "Create": {
+                  "title": "  Buy milk "
+                }
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "Created": {
+                        "title": "Buy milk"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "state": "the title is trimmed"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "A blank title is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Create",
+              "when": {
+                "Create": {
+                  "title": "   "
+                }
+              },
+              "then": [
+                {
+                  "error": "task.invalid_title"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Creating an existing task is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Created": {
+                "title": "Buy milk"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Create",
+              "when": {
+                "Create": {
+                  "title": "Again"
+                }
+              },
+              "then": [
+                {
+                  "error": "task.already_exists"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Complete records when it happened",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Created": {
+                "title": "Buy milk"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Complete",
+              "when": "Complete",
+              "ctx": {
+                "now_ms": 1700000000000,
+                "actor": null
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "Completed": {
+                        "at_ms": 1700000000000
+                      }
+                    }
+                  ]
+                },
+                {
+                  "state": "done with a time"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Completing twice is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Created": {
+                "title": "Buy milk"
+              }
+            },
+            {
+              "Completed": {
+                "at_ms": 1
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Complete",
+              "when": "Complete",
+              "then": [
+                {
+                  "error": "task.already_done"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Completing a task that was never created is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Complete",
+              "when": "Complete",
+              "then": [
+                {
+                  "error": "task.not_created"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Reopen a done task",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Created": {
+                "title": "Buy milk"
+              }
+            },
+            {
+              "Completed": {
+                "at_ms": 1
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Reopen",
+              "when": "Reopen",
+              "then": [
+                {
+                  "events": [
+                    "Reopened"
+                  ]
+                },
+                {
+                  "state_eq": {
+                    "completed_at_ms": null,
+                    "status": "Open",
+                    "title": "Buy milk"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Reopening an open task is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Created": {
+                "title": "Buy milk"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Reopen",
+              "when": "Reopen",
+              "then": [
+                {
+                  "error": "task.not_done"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Reopening a task that was never created is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Reopen",
+              "when": "Reopen",
+              "then": [
+                {
+                  "error": "task.not_created"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "resources": [],
+  "coverage": {
+    "commands_with_scenarios": "3/3",
+    "uncovered_commands": [],
+    "errors_without_scenario": [],
+    "undeclared_variants": []
+  }
+}
