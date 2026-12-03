@@ -1,0 +1,29 @@
+[package]
+name = "triad-store-postgres"
+description = "PostgreSQL implementation of the triad-runtime Store (events, state rows, outbox)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["triad","postgres","sqlx","event-sourcing","outbox"]
+categories = ["database", "asynchronous"]
+
+[package.metadata.triad]
+role = "adapter"
+
+[dependencies]
+triad-runtime.workspace = true
+serde_json.workspace = true
+sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "migrate", "json", "macros"] }
+
+[dev-dependencies]
+bank = { path = "../../examples/bank" }
+ledger = { path = "../../examples/ledger" }
+triad-core.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+
+[lints]
+workspace = true
