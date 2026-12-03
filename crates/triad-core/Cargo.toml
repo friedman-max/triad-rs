@@ -1,5 +1,5 @@
 [package]
-name = "triad-core"
+name = "triad-rs-core"
 description = "Pure decide/evolve aggregates, scenarios, registry and the model catalog."
 version.workspace = true
 edition.workspace = true
@@ -10,6 +10,10 @@ authors.workspace = true
 readme = "README.md"
 keywords = ["triad","ddd","event-sourcing","bdd","testing"]
 categories = ["development-tools", "development-tools::testing"]
+
+
+[lib]
+name = "triad_core"
 
 [dependencies]
 serde.workspace = true

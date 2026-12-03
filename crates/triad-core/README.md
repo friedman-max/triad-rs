@@ -1,4 +1,6 @@
-# triad-core
+# triad-rs-core
+
+The library is imported as `triad_core` (`use triad_core::…`).
 
 Pure `decide`/`evolve` aggregates, declarations, given/when/then scenarios, the registry and the machine-readable model catalog. No async, no IO.
 

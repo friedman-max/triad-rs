@@ -57,13 +57,13 @@ Rules (the gate enforces most of them):
 
 Map of the repo:
 
-    crates/triad-core            pure core: Aggregate, Spec, App, Catalog, check
-    crates/triad-cli             per-app CLI library (describe / check / query)
+    crates/triad-core            package triad-rs-core (`use triad_core`): Aggregate, Spec, App, Catalog, check
+    crates/triad-cli             package triad-rs-cli (`use triad_cli`): per-app CLI library (describe / check / query)
     crates/cargo-triad           the installable `cargo triad` tool: new, doctor, passthrough; templates are
                                  synced from plugin/skills (scripts/sync-cargo-triad-templates.sh)
-    crates/triad-runtime         async Runtime + Store port + MemoryStore          (adapter)
-    crates/triad-store-postgres  PostgresStore, migrations, outbox                 (adapter)
-    crates/triad-http            axum routes, problem+json                         (adapter)
+    crates/triad-runtime         package triad-rs-runtime: async Runtime + Store port + MemoryStore (adapter)
+    crates/triad-store-postgres  package triad-rs-store-postgres: PostgresStore, migrations, outbox (adapter)
+    crates/triad-http            package triad-rs-http: axum routes, problem+json                  (adapter)
     examples/bank, ledger, tasks domain crates (tasks = docs/tutorial.md)
     examples/*-triad             their CLI binaries
     examples/bank-server         reference service (Postgres, SQS relay, S3)      (adapter)

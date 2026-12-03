@@ -33,10 +33,10 @@ USAGE
       cargo triad query uncovered_commands | scenarios_for AGG.COMMAND | list_aggregates
   cargo triad --version
 
-`new` source options (where the generated project gets triad-core and triad-cli):
+`new` source options (where the generated project gets triad-rs-core / triad-rs-cli, imported as triad-core / triad-cli):
   --git URL              default: https://github.com/justhamade/triad-rs
   --branch B | --tag T | --rev SHA   pin the git dependency
-  --version VERSION      not available: crates.io has an unrelated `triad-core` (docs/publishing.md)
+  --version VERSION      not available until the crates are published (docs/publishing.md)
 
 Exit codes: 0 ok, 1 the gate failed, 2 usage or setup error, 101 the project did not compile.
 The model binary is `[package.metadata.triad] bin = \"..\"`, else a bin named `triad`, else the

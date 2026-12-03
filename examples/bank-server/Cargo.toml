@@ -13,9 +13,9 @@ role = "adapter"
 [dependencies]
 bank = { path = "../bank" }
 triad-core.workspace = true
-triad-runtime = { path = "../../crates/triad-runtime" }
-triad-store-postgres = { path = "../../crates/triad-store-postgres" }
-triad-http = { path = "../../crates/triad-http" }
+triad-runtime.workspace = true
+triad-store-postgres.workspace = true
+triad-http.workspace = true
 serde_json.workspace = true
 axum = { version = "0.8", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }

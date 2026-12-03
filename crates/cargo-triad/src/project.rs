@@ -69,7 +69,7 @@ pub fn candidates(metadata: &Value) -> Vec<Target> {
         let declared = package["metadata"]["triad"]["bin"].as_str();
         let uses_triad_cli = package["dependencies"]
             .as_array()
-            .is_some_and(|d| d.iter().any(|d| d["name"] == "triad-cli"));
+            .is_some_and(|d| d.iter().any(|d| d["name"] == "triad-rs-cli"));
         let bin = match declared {
             Some(bin) => Some(bin),
             None if bins.contains(&"triad") => Some("triad"),
@@ -394,7 +394,7 @@ pub fn doctor(
         .find(|p| p["name"] == target.package.as_str());
     if let Some(package_json) = package_json {
         let deps = package_json["dependencies"].as_array();
-        for wanted in ["triad-core", "triad-cli"] {
+        for wanted in ["triad-rs-core", "triad-rs-cli"] {
             let dep = deps.and_then(|d| d.iter().find(|d| d["name"] == wanted));
             match dep {
                 Some(dep) => {
@@ -405,7 +405,7 @@ pub fn doctor(
                     Report::ok(&format!("depends on {wanted} ({source})"));
                 }
                 None => report.fail(&format!(
-                    "package `{}` does not depend on {wanted}",
+                    "package `{}` does not depend on {wanted} (imported as triad-core / triad-cli)",
                     target.package
                 )),
             }
@@ -416,7 +416,7 @@ pub fn doctor(
                 let installed = tool_version("rustc").map(|(_, v)| v);
                 match (declared_v, installed) {
                     (Some(d), _) if d < MIN_RUSTC => report.fail(&format!(
-                        "rust-version = \"{declared}\" is below 1.85, which triad-core needs"
+                        "rust-version = \"{declared}\" is below 1.85, which triad-rs-core needs"
                     )),
                     (Some(d), Some(i)) if d > i => report.fail(&format!(
                         "rust-version = \"{declared}\" is newer than the installed rustc"
@@ -475,7 +475,7 @@ mod tests {
     fn package(name: &str, dir: &str, bins: &[&str], declared: Option<&str>) -> Value {
         let mut p = json!({
             "name": name,
-            "dependencies": [{"name": "triad-cli"}],
+            "dependencies": [{"name": "triad-rs-cli"}],
             "manifest_path": format!("{dir}/Cargo.toml"),
             "targets": bins.iter().map(|b| json!({"name": b, "kind": ["bin"]})).collect::<Vec<_>>(),
         });

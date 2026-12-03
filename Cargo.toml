@@ -15,9 +15,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"
 thiserror = "2"
-triad-core = { path = "crates/triad-core", version = "0.0.1" }
-triad-cli = { path = "crates/triad-cli", version = "0.0.1" }
-triad-runtime = { path = "crates/triad-runtime", version = "0.0.1" }
+triad-core = { package = "triad-rs-core", path = "crates/triad-core", version = "0.0.1" }
+triad-cli = { package = "triad-rs-cli", path = "crates/triad-cli", version = "0.0.1" }
+triad-runtime = { package = "triad-rs-runtime", path = "crates/triad-runtime", version = "0.0.1" }
+triad-http = { package = "triad-rs-http", path = "crates/triad-http", version = "0.0.1" }
+triad-store-postgres = { package = "triad-rs-store-postgres", path = "crates/triad-store-postgres", version = "0.0.1" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

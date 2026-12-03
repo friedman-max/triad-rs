@@ -1,4 +1,6 @@
-# triad-store-postgres
+# triad-rs-store-postgres
+
+The library is imported as `triad_store_postgres`.
 
 PostgreSQL `Store` for triad-runtime (sqlx, rustls): events, state rows, embedded migrations and a transactional outbox with lease claims.
 

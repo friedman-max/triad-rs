@@ -12,9 +12,9 @@ role = "adapter"
 
 [dependencies]
 tasks = { path = "../tasks" }
-triad-runtime = { path = "../../crates/triad-runtime" }
-triad-http = { path = "../../crates/triad-http" }
-triad-store-postgres = { path = "../../crates/triad-store-postgres" }
+triad-runtime.workspace = true
+triad-http.workspace = true
+triad-store-postgres.workspace = true
 axum = { version = "0.8", default-features = false, features = ["json", "tokio", "http1"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 

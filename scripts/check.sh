@@ -17,7 +17,7 @@ members = json.load(sys.stdin)["packages"]
 for p in members:
     n = p["name"]
     role = ((p.get("metadata") or {}).get("triad") or {}).get("role")
-    if n.endswith("-triad") or n == "triad-cli" or role == "adapter":
+    if n.endswith("-triad") or n in ("triad-cli", "triad-rs-cli", "cargo-triad") or role == "adapter":
         continue
     print(n)
 ')

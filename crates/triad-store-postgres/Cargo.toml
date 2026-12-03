@@ -1,5 +1,5 @@
 [package]
-name = "triad-store-postgres"
+name = "triad-rs-store-postgres"
 description = "PostgreSQL implementation of the triad-runtime Store (events, state rows, outbox)."
 version.workspace = true
 edition.workspace = true
@@ -10,6 +10,10 @@ authors.workspace = true
 readme = "README.md"
 keywords = ["triad","postgres","sqlx","event-sourcing","outbox"]
 categories = ["database", "asynchronous"]
+
+
+[lib]
+name = "triad_store_postgres"
 
 [package.metadata.triad]
 role = "adapter"

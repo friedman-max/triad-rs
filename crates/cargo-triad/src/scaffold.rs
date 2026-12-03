@@ -3,8 +3,25 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Default git source for `triad-core` / `triad-cli` until the crates are published.
+/// Default git source for the framework crates until they are published.
 pub const DEFAULT_GIT: &str = "https://github.com/justhamade/triad-rs";
+
+/// Dependency key (and `use` name) → crates.io package name.
+///
+/// The packages are published as `triad-rs-*` because `triad-core` and `triad-cli` on
+/// crates.io belong to an unrelated project. Generated projects still depend on them as
+/// `triad-core` / `triad-cli` (`use triad_core::…`), via `package = "triad-rs-core"`.
+pub const FRAMEWORK_PACKAGES: &[(&str, &str)] = &[
+    ("triad-core", "triad-rs-core"),
+    ("triad-cli", "triad-rs-cli"),
+];
+
+fn crates_io_package(alias: &str) -> &str {
+    FRAMEWORK_PACKAGES
+        .iter()
+        .find_map(|(a, p)| (*a == alias).then_some(*p))
+        .unwrap_or(alias)
+}
 
 /// Where the generated project gets `triad-core` and `triad-cli` from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,26 +47,28 @@ fn toml_escape(value: &str) -> String {
 
 impl Source {
     fn dependency(&self, name: &str) -> String {
+        let package = crates_io_package(name);
         match self {
             Self::Git { url, pin } => {
                 let url = toml_escape(url);
                 match pin {
-                    Some((k, v)) => {
-                        format!(
-                            "{name} = {{ git = \"{url}\", {k} = \"{}\" }}",
-                            toml_escape(v)
-                        )
+                    Some((k, v)) => format!(
+                        "{name} = {{ package = \"{package}\", git = \"{url}\", {k} = \"{}\" }}",
+                        toml_escape(v)
+                    ),
+                    None => {
+                        format!("{name} = {{ package = \"{package}\", git = \"{url}\" }}")
                     }
-                    None => format!("{name} = {{ git = \"{url}\" }}"),
                 }
             }
-            Self::Path(root) => {
-                format!(
-                    "{name} = {{ path = \"{}\" }}",
-                    toml_escape(&root.join("crates").join(name).display().to_string())
-                )
-            }
-            Self::Version(v) => format!("{name} = \"{}\"", toml_escape(v)),
+            Self::Path(root) => format!(
+                "{name} = {{ package = \"{package}\", path = \"{}\" }}",
+                toml_escape(&root.join("crates").join(name).display().to_string())
+            ),
+            Self::Version(v) => format!(
+                "{name} = {{ package = \"{package}\", version = \"{}\" }}",
+                toml_escape(v)
+            ),
         }
     }
 
@@ -124,6 +143,11 @@ const RESERVED: &[&str] = &[
     "triad",
     "triad-core",
     "triad-cli",
+    "triad-rs-core",
+    "triad-rs-cli",
+    "triad-rs-runtime",
+    "triad-rs-http",
+    "triad-rs-store-postgres",
     "std",
     "core",
     "alloc",
@@ -241,11 +265,11 @@ USAGE
 NAME is a lowercase Rust package name (letters, digits, `-` or `_`, starting with a letter).
 It is created as ./<name>; an existing directory is never overwritten.
 
-Source options: where the new project gets `triad-core` and `triad-cli`:
+Source options: where the new project gets the framework crates (`triad-rs-core` as `triad-core`, `triad-rs-cli` as `triad-cli`):
   --git URL                  default: https://github.com/justhamade/triad-rs
   --branch B | --tag T | --rev SHA
                              pin the git dependency (default: the repository's default branch)
-  --version VERSION          not available: crates.io has an unrelated `triad-core` (docs/publishing.md)
+  --version VERSION          not available until the crates are published (docs/publishing.md)
 ";
 
 /// `cargo triad new <name> [options]`.
@@ -291,10 +315,9 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     }
     if version_requested {
         return Err(
-            "`--version` is not available: the crates are not published, and the names \
-             `triad-core` and `triad-cli` on crates.io belong to an unrelated project, so a \
-             crates.io dependency would pull in the wrong crate (docs/publishing.md). Use \
-             `--git`, optionally with `--branch`, `--tag` or `--rev`"
+            "`--version` is not available until the crates are published (docs/publishing.md). \
+             Use `--git`, optionally with `--branch`, `--tag` or `--rev`. Do not `cargo add \
+             triad-core` or `triad-cli` from crates.io: those names belong to an unrelated project"
                 .into(),
         );
     }
@@ -383,6 +406,8 @@ mod tests {
             "triad-core",
             "triad_core",
             "triad_cli",
+            "triad-rs-core",
+            "triad_rs_core",
             "serde_json",
             "test",
             "a/b",
@@ -410,16 +435,16 @@ mod tests {
         };
         assert_eq!(
             git.dependency("triad-core"),
-            r#"triad-core = { git = "https://example.com/r", rev = "abc" }"#
+            r#"triad-core = { package = "triad-rs-core", git = "https://example.com/r", rev = "abc" }"#
         );
         assert_eq!(
             Source::Version("0.1".into()).dependency("triad-cli"),
-            r#"triad-cli = "0.1""#
+            r#"triad-cli = { package = "triad-rs-cli", version = "0.1" }"#
         );
         assert!(
             Source::Path(PathBuf::from("/x"))
                 .dependency("triad-core")
-                .contains(r#"path = "/x/crates/triad-core""#)
+                .contains(r#"package = "triad-rs-core", path = "/x/crates/triad-core""#)
         );
     }
 }

@@ -549,7 +549,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "triad-core",
+ "triad-rs-core",
 ]
 
 [[package]]
@@ -567,10 +567,10 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
- "triad-core",
- "triad-http",
- "triad-runtime",
- "triad-store-postgres",
+ "triad-rs-core",
+ "triad-rs-http",
+ "triad-rs-runtime",
+ "triad-rs-store-postgres",
 ]
 
 [[package]]
@@ -579,7 +579,7 @@ version = "0.0.1"
 dependencies = [
  "bank",
  "serde_json",
- "triad-cli",
+ "triad-rs-cli",
 ]
 
 [[package]]
@@ -1596,7 +1596,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "triad-core",
+ "triad-rs-core",
 ]
 
 [[package]]
@@ -1605,7 +1605,7 @@ version = "0.0.1"
 dependencies = [
  "ledger",
  "serde_json",
- "triad-cli",
+ "triad-rs-cli",
 ]
 
 [[package]]
@@ -2831,7 +2831,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "triad-core",
+ "triad-rs-core",
 ]
 
 [[package]]
@@ -2841,9 +2841,9 @@ dependencies = [
  "axum",
  "tasks",
  "tokio",
- "triad-http",
- "triad-runtime",
- "triad-store-postgres",
+ "triad-rs-http",
+ "triad-rs-runtime",
+ "triad-rs-store-postgres",
 ]
 
 [[package]]
@@ -2851,7 +2851,7 @@ name = "tasks-triad"
 version = "0.0.1"
 dependencies = [
  "tasks",
- "triad-cli",
+ "triad-rs-cli",
 ]
 
 [[package]]
@@ -3104,18 +3104,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "triad-cli"
+name = "triad-rs-cli"
 version = "0.0.1"
 dependencies = [
  "bank",
  "schemars",
  "serde",
  "serde_json",
- "triad-core",
+ "triad-rs-core",
 ]
 
 [[package]]
-name = "triad-core"
+name = "triad-rs-core"
 version = "0.0.1"
 dependencies = [
  "schemars",
@@ -3124,7 +3124,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "triad-http"
+name = "triad-rs-http"
 version = "0.0.1"
 dependencies = [
  "axum",
@@ -3135,12 +3135,12 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
- "triad-core",
- "triad-runtime",
+ "triad-rs-core",
+ "triad-rs-runtime",
 ]
 
 [[package]]
-name = "triad-runtime"
+name = "triad-rs-runtime"
 version = "0.0.1"
 dependencies = [
  "bank",
@@ -3150,11 +3150,11 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
- "triad-core",
+ "triad-rs-core",
 ]
 
 [[package]]
-name = "triad-store-postgres"
+name = "triad-rs-store-postgres"
 version = "0.0.1"
 dependencies = [
  "bank",
@@ -3162,8 +3162,8 @@ dependencies = [
  "serde_json",
  "sqlx",
  "tokio",
- "triad-core",
- "triad-runtime",
+ "triad-rs-core",
+ "triad-rs-runtime",
 ]
 
 [[package]]

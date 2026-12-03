@@ -1,5 +1,5 @@
 [package]
-name = "triad-runtime"
+name = "triad-rs-runtime"
 description = "Async execution of triad aggregates against a pluggable store (in-memory included)."
 version.workspace = true
 edition.workspace = true
@@ -10,6 +10,10 @@ authors.workspace = true
 readme = "README.md"
 keywords = ["triad","ddd","event-sourcing","outbox","async"]
 categories = ["asynchronous", "development-tools"]
+
+
+[lib]
+name = "triad_runtime"
 
 [package.metadata.triad]
 # Adapter crates may use async/IO; the dependency denylist in scripts/check.sh skips them.

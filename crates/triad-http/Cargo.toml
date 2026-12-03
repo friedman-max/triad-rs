@@ -1,5 +1,5 @@
 [package]
-name = "triad-http"
+name = "triad-rs-http"
 description = "axum routes for triad aggregates: POST commands, GET state, GET /model, problem+json errors."
 version.workspace = true
 edition.workspace = true
@@ -10,6 +10,10 @@ authors.workspace = true
 readme = "README.md"
 keywords = ["triad","axum","http","ddd","problem-json"]
 categories = ["web-programming", "asynchronous"]
+
+
+[lib]
+name = "triad_http"
 
 [package.metadata.triad]
 role = "adapter"

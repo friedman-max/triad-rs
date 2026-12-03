@@ -5,30 +5,56 @@
 > on 2026-12-03 (see [Verified](#verified)).
 
 Until the crates are published, install and depend on triad-rs from git (see the
-[quickstart](quickstart.md#1-install)). After publishing (and the rename in blocker 1),
-`cargo install cargo-triad` and `cargo add` work without a git URL. **Never run `cargo add
-triad-core` or `triad-cli` today:** crates.io would give you someone else's crate.
+[quickstart](quickstart.md#1-install)). After publishing, `cargo install cargo-triad` and
+`cargo add triad-rs-core triad-rs-cli` work without a git URL. **Never run `cargo add
+triad-core` or `triad-cli`:** those names on crates.io belong to an unrelated project
+(see [Names](#crate-names)).
 
 ## Blockers that need a decision first
 
 | # | Blocker | Details |
 |---|---|---|
-| 1 | **Two crate names are taken** | On 2026-12-03, crates.io already has `triad-core` (0.3.2) and `triad-cli` (0.3.2), owned by someone else. Both describe an unrelated "claim verification" project. `triad-runtime`, `triad-http`, `triad-store-postgres`, `triad-rs` and `cargo-triad` returned "does not exist"; names can be taken at any time, so re-check right before publishing. Cargo cannot publish `triad-core`/`triad-cli` from this repo. **Pick new names** (for example `triad-rs-core` and `triad-rs-cli`) and rename the packages. A package can keep its library name with `[lib] name = "triad_core"`, so `use triad_core::…` in user code does not change. Until then `cargo add triad-core` would fetch the wrong crate, so the docs only show git dependencies, and `cargo triad new --version` is a hard error. After the rename, update the names that `cargo-triad` hard-codes: the scaffold dependencies (`scaffold.rs`, `Source::dependency`), the model-binary detection (`candidates` in `project.rs`) and `doctor`; generate `triad-core = { package = "<new name>", version = "..." }` so user code keeps `use triad_core::…`. |
+| 1 | ~~Two crate names are taken~~ **Resolved** | See [Crate names](#crate-names). |
 | 2 | No LICENSE files | Manifests say `MIT OR Apache-2.0`, but the repository has no `LICENSE-MIT` / `LICENSE-APACHE`. Add them (the MIT text needs the copyright holder's name) before publishing. |
 | 3 | First publish needs an API token | crates.io [Trusted Publishing](https://crates.io/docs/trusted-publishing) only works for crates that already exist, so the first version of each crate is published by hand with a token. |
 | 4 | Version number | The workspace is `0.0.1`. Decide whether the first release is `0.0.1` or `0.1.0`. |
 | 5 | MSRV of `bank-server` | Not published (`publish = false`), but the AWS SDK needs Rust 1.88. All publishable crates build on Rust 1.85. |
 
+## Crate names
+
+Checked against crates.io on 2026-12-03 (`GET https://crates.io/api/v1/crates/<name>` with a
+documented User-Agent; 404 means the name is free). `triad-core` 0.3.2 and `triad-cli` 0.3.2
+are taken by an unrelated "claim verification" project, so this repository cannot publish
+under those names. `triad-runtime`, `triad-http`, `triad-store-postgres`, `triad-rs` and
+`cargo-triad` were free, but a mixed set (`triad-rs-core` next to `triad-runtime`) would be
+easy to confuse with the unrelated crates. The whole library family therefore uses the
+`triad-rs-*` prefix, which matches the repository name, was free, and does not squat on
+short names.
+
+| Directory | crates.io package | Rust `use` path | Why |
+|---|---|---|---|
+| `crates/triad-core` | `triad-rs-core` | `triad_core` | `triad-core` is taken |
+| `crates/triad-cli` | `triad-rs-cli` | `triad_cli` | `triad-cli` is taken |
+| `crates/triad-runtime` | `triad-rs-runtime` | `triad_runtime` | same family prefix |
+| `crates/triad-http` | `triad-rs-http` | `triad_http` | same family prefix |
+| `crates/triad-store-postgres` | `triad-rs-store-postgres` | `triad_store_postgres` | same family prefix |
+| `crates/cargo-triad` | `cargo-triad` | (binary `cargo-triad`) | was free; Cargo runs `cargo-<name>` as `cargo <name>`, so the subcommand stays `cargo triad` |
+
+Each library crate sets `[lib] name = "triad_*"` so `use triad_core::…` does not change.
+Generated projects depend on them as `triad-core = { package = "triad-rs-core", git = "…" }`.
+`cargo triad new --version` stays refused until the crates are actually published. Re-check
+the names immediately before the first publish: a 404 can become a 200 at any time.
+
 ## What is publishable
 
 | Crate | Role | Depends on (within this repo) |
 |---|---|---|
-| `triad-core` | pure core | none |
-| `triad-cli` | per-app CLI library | `triad-core` |
-| `triad-runtime` | async runtime and `Store` port | `triad-core` |
-| `triad-http` | axum routes | `triad-core`, `triad-runtime` |
-| `triad-store-postgres` | Postgres `Store` | `triad-runtime` |
-| `cargo-triad` | `cargo triad` subcommand | none (its generated projects depend on `triad-core` and `triad-cli`) |
+| `triad-rs-core` | pure core | none |
+| `triad-rs-cli` | per-app CLI library | `triad-rs-core` |
+| `triad-rs-runtime` | async runtime and `Store` port | `triad-rs-core` |
+| `triad-rs-http` | axum routes | `triad-rs-core`, `triad-rs-runtime` |
+| `triad-rs-store-postgres` | Postgres `Store` | `triad-rs-runtime` |
+| `cargo-triad` | `cargo triad` subcommand | none (its generated projects depend on `triad-rs-core` and `triad-rs-cli`) |
 
 The examples (`bank`, `ledger`, `tasks`, their `*-triad` and `*-server` crates) are `publish = false`.
 Each publishable crate has `description`, `license`, `repository`, `readme`, `keywords`,

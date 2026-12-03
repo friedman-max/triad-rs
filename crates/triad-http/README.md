@@ -1,4 +1,6 @@
-# triad-http
+# triad-rs-http
+
+The library is imported as `triad_http`.
 
 axum routes for triad aggregates (`POST /{base}/{id}/commands`, `GET /{base}/{id}`, `GET /model`) with `application/problem+json` errors.
 

@@ -1,4 +1,6 @@
-# triad-cli
+# triad-rs-cli
+
+The library is imported as `triad_cli`. Used by `cargo triad`.
 
 Argument handling for the per-app `triad` binary: `describe`, `check`, `query`. Used by `cargo triad`.
 

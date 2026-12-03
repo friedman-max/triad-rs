@@ -91,10 +91,10 @@ triad-rs is designed so that a coding agent can ask the model questions instead 
 
 | Path | What |
 |---|---|
-| `crates/triad-core` | The pure core: `Aggregate`, `Spec`, `App`, `Catalog`, `check` |
-| `crates/triad-cli` | Per-app CLI library (`describe`, `check`, `query`) |
+| `crates/triad-core` (`triad-rs-core`) | The pure core: `Aggregate`, `Spec`, `App`, `Catalog`, `check` |
+| `crates/triad-cli` (`triad-rs-cli`) | Per-app CLI library (`describe`, `check`, `query`) |
 | `crates/cargo-triad` | The installable `cargo triad` tool: `new`, `doctor`, and passthrough to the app's CLI |
-| `crates/triad-runtime`, `triad-store-postgres`, `triad-http` | Adapters: async runtime, stores, axum routes |
+| `crates/triad-runtime`, `triad-store-postgres`, `triad-http` (`triad-rs-runtime`, `triad-rs-store-postgres`, `triad-rs-http`) | Adapters: async runtime, stores, axum routes |
 | `examples/` | `bank`, `ledger`, `tasks` (domains); `*-triad` (CLIs); `bank-server`, `tasks-server`; `local-ministack`, `docker`, `aws-deploy` |
 | `plugin/`, `.claude-plugin/` | Claude Code plugin and marketplace |
 | `docs/` | Guides ([index](docs/README.md)), [DESIGN.md](docs/DESIGN.md), [REVIEW-LOG.md](docs/REVIEW-LOG.md) |

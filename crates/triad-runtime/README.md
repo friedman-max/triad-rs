@@ -1,4 +1,6 @@
-# triad-runtime
+# triad-rs-runtime
+
+The library is imported as `triad_runtime`.
 
 Async `Runtime` that executes aggregates against a `Store` port, with an in-memory store. Fails closed on undeclared events/errors and invariant breaks.
 

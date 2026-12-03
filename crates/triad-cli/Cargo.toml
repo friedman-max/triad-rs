@@ -1,5 +1,5 @@
 [package]
-name = "triad-cli"
+name = "triad-rs-cli"
 description = "Argument handling for the per-app `triad` binary (describe, check, query)."
 version.workspace = true
 edition.workspace = true
@@ -10,6 +10,10 @@ authors.workspace = true
 readme = "README.md"
 keywords = ["triad","cli","ddd","bdd"]
 categories = ["command-line-utilities", "development-tools"]
+
+
+[lib]
+name = "triad_cli"
 
 [dependencies]
 triad-core.workspace = true

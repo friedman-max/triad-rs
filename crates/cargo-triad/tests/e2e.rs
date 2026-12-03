@@ -150,7 +150,10 @@ fn a_new_project_builds_passes_the_gate_and_reports_failures() {
     // doctor is green on a fresh project.
     let (code, stdout, _) = triad(&project, &["doctor"]);
     assert_eq!(code, 0, "{stdout}");
-    assert!(stdout.contains("depends on triad-core (path)"), "{stdout}");
+    assert!(
+        stdout.contains("depends on triad-rs-core (path)"),
+        "{stdout}"
+    );
     assert!(stdout.contains("doctor: no problems"), "{stdout}");
 
     // A wrong expectation fails the gate with exit code 1.
@@ -287,7 +290,7 @@ fn the_default_source_is_a_git_dependency() {
     let manifest = std::fs::read_to_string(parent.join("g/Cargo.toml")).unwrap();
     assert!(
         manifest.contains(
-            r#"triad-core = { git = "https://github.com/justhamade/triad-rs", branch = "docs-examples" }"#
+            r#"triad-core = { package = "triad-rs-core", git = "https://github.com/justhamade/triad-rs", branch = "docs-examples" }"#
         ),
         "{manifest}"
     );
