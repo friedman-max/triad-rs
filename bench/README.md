@@ -1,6 +1,6 @@
 # HTTP + Postgres benchmark
 
-> **One run on one machine (2026-12-04).** Read it as the order of magnitude, not as a precise score: the caveats are below. The servers, the load script and the raw results are not kept in this repository. They are at commit [`b476db5`](https://github.com/justhamade/triad-rs/tree/b476db55ed4c13eb53d795744cb3494350bc7cb6/bench/), and the links on this page point there.
+> **One run on one machine (2026-12-04).** Read it as the order of magnitude, not as a precise score: the caveats are below. The servers, the load script and the raw results are not kept in this repository. They are in [justhamade/triad-rs-bench](https://github.com/justhamade/triad-rs-bench), and the links on this page point there.
 
 The question: what does triad-rs cost per request compared with a hand-written service in other common stacks, for the same small contract over the same Postgres?
 
@@ -18,35 +18,21 @@ Each server uses a pool of at most 10 Postgres connections in total (the Node an
 
 | Directory | Stack | What a create does |
 |---|---|---|
-| [`triad-rs/`](https://github.com/justhamade/triad-rs/blob/b476db55ed4c13eb53d795744cb3494350bc7cb6/bench/triad-rs/src/main.rs) | triad-rs 0.2.0: the `tasks` example, `Persistence::StateStored`, `triad_http::Api`, `PostgresStore`, axum 0.8, tokio | Load the state row, `decide`, check the result against the declaration, then one transaction: the state row, the global log row and the outbox row, under the global log lock (`LOG_LOCK`) |
-| [`go/`](https://github.com/justhamade/triad-rs/blob/b476db55ed4c13eb53d795744cb3494350bc7cb6/bench/go/main.go) | Go 1.24 `net/http` (method patterns), pgx v5 pool | One `INSERT ... ON CONFLICT DO NOTHING` |
-| [`node/fastify.js`](https://github.com/justhamade/triad-rs/blob/b476db55ed4c13eb53d795744cb3494350bc7cb6/bench/node/fastify.js) | Node 22, Fastify 5, `pg`, 2 cluster workers | One `INSERT ... ON CONFLICT DO NOTHING` |
-| [`node/express.js`](https://github.com/justhamade/triad-rs/blob/b476db55ed4c13eb53d795744cb3494350bc7cb6/bench/node/express.js) | Node 22, Express 5, `pg`, 2 cluster workers | One `INSERT ... ON CONFLICT DO NOTHING` |
-| [`python/app.py`](https://github.com/justhamade/triad-rs/blob/b476db55ed4c13eb53d795744cb3494350bc7cb6/bench/python/app.py) | Python 3.13, FastAPI, uvicorn (uvloop, httptools), asyncpg, 2 workers | One `INSERT ... ON CONFLICT DO NOTHING` |
+| [`triad-rs/`](https://github.com/justhamade/triad-rs-bench/blob/main/triad-rs/src/main.rs) | triad-rs 0.2.0: the `tasks` example, `Persistence::StateStored`, `triad_http::Api`, `PostgresStore`, axum 0.8, tokio | Load the state row, `decide`, check the result against the declaration, then one transaction: the state row, the global log row and the outbox row, under the global log lock (`LOG_LOCK`) |
+| [`go/`](https://github.com/justhamade/triad-rs-bench/blob/main/go/main.go) | Go 1.24 `net/http` (method patterns), pgx v5 pool | One `INSERT ... ON CONFLICT DO NOTHING` |
+| [`node/fastify.js`](https://github.com/justhamade/triad-rs-bench/blob/main/node/fastify.js) | Node 22, Fastify 5, `pg`, 2 cluster workers | One `INSERT ... ON CONFLICT DO NOTHING` |
+| [`node/express.js`](https://github.com/justhamade/triad-rs-bench/blob/main/node/express.js) | Node 22, Express 5, `pg`, 2 cluster workers | One `INSERT ... ON CONFLICT DO NOTHING` |
+| [`python/app.py`](https://github.com/justhamade/triad-rs-bench/blob/main/python/app.py) | Python 3.13, FastAPI, uvicorn (uvloop, httptools), asyncpg, 2 workers | One `INSERT ... ON CONFLICT DO NOTHING` |
 
-The others use [`schema.sql`](https://github.com/justhamade/triad-rs/blob/b476db55ed4c13eb53d795744cb3494350bc7cb6/bench/schema.sql). triad-rs uses its own tables (`PostgresStore::migrate`).
+The others use [`schema.sql`](https://github.com/justhamade/triad-rs-bench/blob/main/schema.sql). triad-rs uses its own tables (`PostgresStore::migrate`).
 
 **This is not like for like on writes.** A triad-rs create writes three rows, keeps a global log and an outbox, and serializes the commit under a lock. The others write one row. That gap is the point of the measurement (what the extra guarantees cost), but read the create column as "triad-rs with its guarantees" against "one INSERT", not as framework against framework.
 
-Not measured: TriadJS, NestJS, Hono, PHP/Laravel, Java (Spring), .NET, and an nginx static baseline. To add one, restore the benchmark from that commit, add a directory that follows the contract and a `case` in `run.sh`.
+Not measured: TriadJS, NestJS, Hono, PHP/Laravel, Java (Spring), .NET, and an nginx static baseline. To add one, add a directory in triad-rs-bench that follows the contract and a `case` in `run.sh`.
 
 ## Reproduce
 
-Check out the benchmark from commit `b476db5` first (`git checkout b476db5 -- bench`). You need Postgres 16 (any recent version should work), [oha](https://github.com/hatoo/oha) (`cargo install oha`), `jq`, `taskset` (util-linux), and the toolchain for each stack you want to run.
-
-```sh
-createuser bench --pwprompt            # password: bench
-createdb bench --owner bench
-(cd bench/triad-rs && cargo build --release)
-(cd bench/node && npm ci)
-python3 -m venv /tmp/benchvenv && /tmp/benchvenv/bin/pip install -r bench/python/requirements.txt
-PYTHON=/tmp/benchvenv/bin/python bench/run.sh                # all five
-bench/run.sh triad-rs go                                     # or some of them
-```
-
-`run.sh` drops and recreates the tables before each implementation, starts the server pinned to `SERVER_CPUS` (default `0-1`), seeds `seed-1`, then for each concurrency level (`CONCURRENCY`, default `16 64 256`) runs oha pinned to `LOAD_CPUS` (default `2-3`) against `/health`, `GET /tasks/seed-1` and creates with random 20-character ids, each for a `WARMUP` (3s, discarded) and then a `DURATION` (10s, measured). It writes the raw oha JSON per cell and a `results.tsv` with requests per second, p50/p95/p99 latency, the status-code counts, the server's CPU use (user + system time of the whole process tree over the run, so 200% is both cores) and its resident memory at the end of the run.
-
-`bench/triad-rs` is its own Cargo workspace with path dependencies on this repository's crates, so it builds the code on your branch.
+The servers, `run.sh` and the raw results are in [justhamade/triad-rs-bench](https://github.com/justhamade/triad-rs-bench). Its README has the steps. It pins triad-rs to one commit; `TRIAD_RS_PATH=<checkout> ./run.sh triad-rs` measures a local branch instead.
 
 ## Caveats
 
@@ -59,7 +45,7 @@ bench/run.sh triad-rs go                                     # or some of them
 
 ## Results
 
-Run on 2026-12-04 at commit `b832978`, with `bench/run.sh` defaults: a 4-vCPU Intel Xeon @ 2.10GHz VM with 15 GiB RAM, Linux 6.18, Postgres 16.15, Rust 1.97.0 release build (thin LTO), Go 1.24.7, Node 22.23, Python 3.13.18, oha 1.17.0. Every request in every cell returned 200. Raw oha JSON and `results.tsv`: [`results/2026-12-04-draft/`](https://github.com/justhamade/triad-rs/tree/b476db55ed4c13eb53d795744cb3494350bc7cb6/bench/results/2026-12-04-draft).
+Run on 2026-12-04 at commit `b832978`, with `run.sh` defaults: a 4-vCPU Intel Xeon @ 2.10GHz VM with 15 GiB RAM, Linux 6.18, Postgres 16.15, Rust 1.97.0 release build (thin LTO), Go 1.24.7, Node 22.23, Python 3.13.18, oha 1.17.0. Every request in every cell returned 200. Raw oha JSON and `results.tsv`: [`results/2026-12-04-draft/`](https://github.com/justhamade/triad-rs-bench/tree/main/results/2026-12-04-draft).
 
 **Requests per second** at 16 / 64 / 256 concurrent connections:
 
@@ -90,7 +76,7 @@ CPU is the server process tree's share of the two server cores (200% is both cor
 - **`/health` measures axum and hyper, not triad-rs.** The route is a plain axum handler that never touches the runtime. It shows the HTTP stack under triad-rs's `Api` is not the bottleneck.
 - **Reads are in the same range as Fastify and about 30-40% below Go.** A read is one `SELECT version, state FROM triad_states`, then the JSONB state is decoded into the aggregate and encoded again for the response. The server is not CPU-bound (114-144%), and throughput falls from 16 to 64 connections, which points at waiting in the sqlx pool rather than at triad-rs code. Not investigated further.
 - **Creates are the finding: triad-rs writes top out at about 2,400 per second, 5x below Go, with the server at 66% CPU.** During a 64-connection create run, 7 to 9 of the 10 database connections were waiting on `Lock:advisory` (sampled from `pg_stat_activity`). That is `LOG_LOCK`, the global advisory lock added to fix issue #6 (`read_all` skipping events that commit out of order). It is held from the log insert until the commit returns, so it is held through the WAL flush: commits are serialized, and Postgres cannot group them. Write throughput is capped at roughly one commit per fsync, whatever the hardware's parallelism.
-- **Without the lock, triad-rs doubles to about 5,000 creates per second.** That build exists only to measure the lock's cost; it is **not safe** (it brings back issue #6) and is not in the repository. To reproduce it, change `WITH lock AS (SELECT pg_advisory_xact_lock($12))` to `WITH lock AS (SELECT $12::bigint AS l)` in `crates/triad-store-postgres/src/lib.rs`, build `bench/triad-rs` into a separate `CARGO_TARGET_DIR`, and run with `TRIAD_BIN=<that binary> bench/run.sh triad-rs`. The remaining gap to Go is the extra work per create: three rows instead of one, and more round trips (load, state row, log and outbox, commit).
+- **Without the lock, triad-rs doubles to about 5,000 creates per second.** That build exists only to measure the lock's cost; it is **not safe** (it brings back issue #6) and is not in any repository. To reproduce it, change `WITH lock AS (SELECT pg_advisory_xact_lock($12))` to `WITH lock AS (SELECT $12::bigint AS l)` in `crates/triad-store-postgres/src/lib.rs` of a triad-rs checkout, then run `TRIAD_RS_PATH=<that checkout> ./run.sh triad-rs` in triad-rs-bench. The remaining gap to Go is the extra work per create: three rows instead of one, and more round trips (load, state row, log and outbox, commit).
 
 ### Options for the write ceiling (not implemented; for review)
 

@@ -222,7 +222,7 @@ Requests per second at 64 concurrent connections:
 
   That lock caps writes at about 2,400 per second on this machine. Without it, creates roughly double, but the log can skip events, so the lock stays. The detailed report lists the options for raising the ceiling.
 
-These numbers come from one run on a shared 4-vCPU cloud VM with untuned Postgres. Compare the rows with each other, not with other machines. The detailed report has the method, all three concurrency levels, latency, CPU and the caveats: [bench/README.md](bench/README.md).
+These numbers come from one run on a shared 4-vCPU cloud VM with untuned Postgres. Compare the rows with each other, not with other machines. The detailed report has the method, all three concurrency levels, latency, CPU and the caveats: [bench/README.md](bench/README.md). The benchmark code and raw results are in [justhamade/triad-rs-bench](https://github.com/justhamade/triad-rs-bench).
 
 ## Status and limits
 
