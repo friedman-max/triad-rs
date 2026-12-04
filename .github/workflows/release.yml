@@ -60,11 +60,12 @@ jobs:
         run: cargo publish --workspace --dry-run --locked
 
   # ---------------------------------------------------------------------------------------
-  # REAL PUBLISH: DISABLED. Do not uncomment without Justin's go-ahead. Before enabling:
-  #  1. Resolve the crate names (triad-core / triad-cli are taken on crates.io), see
-  #     docs/publishing.md.
+  # REAL PUBLISH: DISABLED. Do not uncomment without Justin's go-ahead. Before enabling
+  # (docs/publishing.md, "The 0.2.0 release"):
+  #  1. Crate names: resolved (the triad-rs-* family).
   #  2. Publish the first version of each crate once by hand with an API token (crates.io
-  #     Trusted Publishing needs the crate to exist already).
+  #     Trusted Publishing needs the crate to exist already). 0.1.0 did this for six crates;
+  #     0.2.0 does it for triad-rs-macros and triad-rs-web.
   #  3. In each crate's crates.io settings, add a Trusted Publisher: owner `justhamade`,
   #     repository `triad-rs`, workflow `release.yml`, environment `release`.
   #  4. Create a GitHub environment named `release` with required reviewers.

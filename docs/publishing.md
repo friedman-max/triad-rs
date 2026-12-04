@@ -1,8 +1,8 @@
 # Publishing to crates.io
 
-> **0.1.0 is on crates.io.** Further releases still need Justin's go-ahead. Do not publish,
-> tag, or `cargo publish` from an agent branch. Every command below that uploads is marked
-> **(uploads)**.
+> **0.1.0 is on crates.io**, built from commit `316463f` (the crate's `.cargo_vcs_info.json` says so). **0.2.0 is approved and prepared;
+> Justin publishes it by hand** ([The 0.2.0 release](#the-020-release)). Agents never run a command
+> marked **(uploads)**.
 
 `cargo install cargo-triad` and `cargo triad new` (which pins `triad-rs-core` / `triad-rs-cli`
 at `=0.1.0`) work without a git URL. **Never run `cargo add triad-core` or `triad-cli`:** those
@@ -37,6 +37,8 @@ short names.
 | `crates/triad-runtime` | `triad-rs-runtime` | `triad_runtime` | same family prefix |
 | `crates/triad-http` | `triad-rs-http` | `triad_http` | same family prefix |
 | `crates/triad-store-postgres` | `triad-rs-store-postgres` | `triad_store_postgres` | same family prefix |
+| `crates/triad-macros` | `triad-rs-macros` | `triad_macros` | same family prefix (new in 0.2.0) |
+| `crates/triad-web` | `triad-rs-web` | `triad_web` | same family prefix (new in 0.2.0) |
 | `crates/cargo-triad` | `cargo-triad` | (binary `cargo-triad`) | was free; Cargo runs `cargo-<name>` as `cargo <name>`, so the subcommand stays `cargo triad` |
 
 Each library crate sets `[lib] name = "triad_*"` so `use triad_core::…` does not change.
@@ -55,6 +57,8 @@ publish: a free name can be taken at any time.
 | `triad-rs-runtime` | async runtime and `Store` port | `triad-rs-core` |
 | `triad-rs-http` | axum routes | `triad-rs-core`, `triad-rs-runtime` |
 | `triad-rs-store-postgres` | Postgres `Store` | `triad-rs-runtime` |
+| `triad-rs-macros` | `#[derive(Variants, DomainError)]` (new in 0.2.0) | none |
+| `triad-rs-web` | server-rendered UI adapter (new in 0.2.0) | `triad-rs-core`, `triad-rs-runtime`, `triad-rs-http` |
 | `cargo-triad` | `cargo triad` subcommand | none (its generated projects depend on `triad-rs-core` and `triad-rs-cli`) |
 
 The examples (`bank`, `ledger`, `tasks`, their `*-triad` and `*-server` crates) are `publish = false`.
@@ -66,10 +70,12 @@ Each publishable crate has `description`, `license`, `repository`, `readme`, `ke
 
 A crate can only be published after the crates it depends on are on the registry (and indexed):
 
-1. `triad-rs-core`
-2. `triad-rs-cli`, `triad-rs-runtime` (either order)
-3. `triad-rs-http`, `triad-rs-store-postgres` (either order)
-4. `cargo-triad` (independent; publish last so `cargo triad new --version` matches crates that are already on the registry)
+1. `triad-rs-macros`
+2. `triad-rs-core` (its `derive` feature uses `triad-rs-macros`)
+3. `triad-rs-cli`, `triad-rs-runtime` (either order)
+4. `triad-rs-http`, `triad-rs-store-postgres` (either order)
+5. `triad-rs-web`
+6. `cargo-triad` (independent; publish last so `cargo triad new --version` matches crates that are already on the registry)
 
 ```sh
 # Dry runs: safe, upload nothing.
@@ -78,17 +84,43 @@ cargo publish -p triad-rs-core --dry-run     # or one at a time
 
 # (uploads) The real thing, one crate at a time, waiting for the index between crates:
 cargo login                                  # paste an API token; never commit it
+cargo publish -p triad-rs-macros
 cargo publish -p triad-rs-core
 cargo publish -p triad-rs-cli
 cargo publish -p triad-rs-runtime
 cargo publish -p triad-rs-http
 cargo publish -p triad-rs-store-postgres
+cargo publish -p triad-rs-web
 cargo publish -p cargo-triad
 # or, in one go (cargo orders and waits): cargo publish --workspace
 ```
 
 `cargo publish` also needs a clean git tree (or `--allow-dirty`), and a published version can
 never be changed or deleted. It can only be yanked (`cargo yank --version 0.1.0 triad-rs-core`).
+
+## The 0.2.0 release
+
+Approved by Justin on 2026-12-04. Checked that day:
+
+- On crates.io, the six 0.1.0 crates exist; `triad-rs-macros` and `triad-rs-web` were still free (404).
+- `cargo publish --workspace --dry-run --locked` passed for all eight crates on `main`.
+
+crates.io Trusted Publishing only works for crates that already exist, and two of the eight are
+new. So 0.2.0 is published once by hand with an API token, and Trusted Publishing takes over
+from the next release:
+
+1. Tag 0.1.0 where it was built: `git tag -a v0.1.0 316463f -m "triad-rs 0.1.0" && git push origin v0.1.0`.
+   The workflow at that commit only dry-runs. (Agent sessions here cannot push tags.)
+2. **(uploads)** From a clean checkout of `main`: `cargo login`, then `cargo publish --workspace --locked`.
+   Re-check the two new names first; a free name can be taken at any time.
+3. Tag the release: `git tag -a v0.2.0 -m "triad-rs 0.2.0" && git push origin v0.2.0`. The tag
+   runs the release workflow's dry run, which uploads nothing.
+4. On crates.io, for each of the eight crates: Settings, Trusted Publishing, add GitHub with owner
+   `justhamade`, repository `triad-rs`, workflow `release.yml`, environment `release`.
+5. In GitHub, create the environment `release` with yourself as a required reviewer.
+6. Revoke the API token on crates.io.
+7. Enable the `publish` job in `.github/workflows/release.yml` (a separate PR). From then on a
+   `v*` tag publishes after the `release` environment's reviewer approves.
 
 ## After the 0.1.0 release
 

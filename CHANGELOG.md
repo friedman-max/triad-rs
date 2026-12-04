@@ -6,7 +6,7 @@ published automatically.
 
 ## [0.2.0] — not published
 
-Breaking relative to crates.io 0.1.0. Do not `cargo publish` from this commit. Details and the database steps are in [docs/upgrading.md](docs/upgrading.md).
+Breaking relative to crates.io 0.1.0. Approved for release; Justin publishes it by hand ([docs/publishing.md](docs/publishing.md#the-020-release)). Details and the database steps are in [docs/upgrading.md](docs/upgrading.md).
 
 ### Breaking
 
@@ -42,6 +42,8 @@ Breaking relative to crates.io 0.1.0. Do not `cargo publish` from this commit. D
 - A `triad.command` tracing span around every command.
 - `cargo triad add aggregate`, `cargo triad new --with http[,postgres]`, `cargo triad dev`.
 - `PostgresStore::prune_published_outbox`.
+- `triad-rs-web` (new crate): a server-rendered UI adapter built on Maud and Datastar. Form posts are decoded as commands with the catalog's command schema, a form contract check catches forms that drift from the model, and live views stream over SSE. Includes CSP and same-site checks and the vendored Datastar 1.0.4 bundle. `examples/bank-web` uses it, and `cargo triad new --with web` adds a web binary.
+- `Store::changes`: a wake-up signal when the global log changes. `MemoryStore` signals after each write; `PostgresStore` forwards `NOTIFY` from a trigger on `triad_log`. It is only a hint: readers still catch up through `read_all`.
 
 ### Performance
 

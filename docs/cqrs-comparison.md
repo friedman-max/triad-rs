@@ -136,8 +136,10 @@ The process's `decide` receives events as commands (`On<PaymentFailed>`), its ow
 | Decision | Items |
 |---|---|
 | **Copy as-is** | Marten's three projection lifecycles (inline, async, live); a daemon that owns checkpoints, one leader per projection, and blue/green rebuilds; Wolverine's inbox semantics (dedupe by message id inside the commit) and outbox retention; Axon's replay by resetting a token. |
-| **Adapt** | Queries as declarations rather than a query bus; sagas as event-fed aggregates rather than a separate saga store; snapshots keyed by the state schema hash; scheduled messages through the timers that exist; the high-water-mark problem solved by commit-ordered positions (done) rather than Marten's gap detection with a timeout, which trades a little write concurrency for a reader that never waits or skips. |
+| **Adapt** | Queries as declarations rather than a query bus; sagas as event-fed aggregates rather than a separate saga store; snapshots keyed by the state schema hash; scheduled messages through the timers that exist; the high-water-mark problem: commit-ordered positions under a global lock (done in 0.2.0) turned out to cap writes at about 2,400 per second in the benchmark, so [ADR 0002](adr/0002-ordered-log-without-a-global-lock.md) replaces the lock with Marten's current approach (skip a gap only once no running transaction could fill it). |
 | **Skip, deliberately** | Convention-based handler discovery (explicit traits are what the gate checks); a central server like Axon Server (Postgres is enough at this scale); a broker zoo before one `Sink` trait has two real users; Dynamic Consistency Boundaries for now (a large change to the consistency model; revisit after queries and projections, with a concrete use case). |
+
+[ADR 0003](adr/0003-the-read-side.md) turns 3.1 to 3.3 into a proposal, with what we learned from Marten's and Axon's current designs.
 
 Suggested order: 3.1 and 3.2 (projections and the daemon, which need each other), then 3.3 (queries, which need projections), then 3.4 and 3.5, then 3.6 and 3.7.
 
