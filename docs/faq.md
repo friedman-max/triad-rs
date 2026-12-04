@@ -75,6 +75,20 @@ AWS CLI v1 ignored `AWS_ENDPOINT_URL` and called real AWS. Use the `awsl` helper
 **`bank-server` doesn't build on Rust 1.85**
 The AWS SDK needs Rust 1.88+. The core crates still build on 1.85.
 
+## Web UI
+
+**`error[E0463]: can't find crate for maud` on every `html!`**
+`html!` expands to `extern crate maud`. Add `maud = "0.27"` to the `[dependencies]` of the crate that writes templates. Cargo uses the same Maud as `triad-rs-web`. `cargo triad doctor` reports this.
+
+**A form shows "This form could not be sent"**
+An input does not match the command. In a debug build, the page says which field and suggests the right name. `WebApp::assert_forms()` in a test finds it before a user does ([web.md](web.md#the-form-check)).
+
+**Commands answer `403`**
+A command must come from Datastar on the same site: the `Datastar-Request: true` header, and an `Origin` that matches `Host`. A plain HTML form post or a cross-site request is refused. Scripts and tests send that header.
+
+**The page does not update live**
+The store must support `read_all`. `MemoryStore` and `PostgresStore` both do. Behind a proxy, make sure it does not buffer `text/event-stream`. The app sends `x-accel-buffering: no`, which nginx honours.
+
 ## Docker and AWS
 
 **Has the Docker setup been tested?**

@@ -161,7 +161,7 @@ cargo triad add aggregate Invoice         # a second aggregate that already pass
 cargo triad dev                           # rerun the gate on every save
 ```
 
-`cargo triad new my-api --with http` also writes a server: run `cargo run --bin server`, then open <http://127.0.0.1:3000/_triad>. (`--with`, `add` and `dev` are 0.2.0 features: until 0.2.0 is published, install `cargo-triad` from a clone; [quickstart](docs/quickstart.md) has the details.)
+`cargo triad new my-api --with http` also writes a server: run `cargo run --bin server`, then open <http://127.0.0.1:3000/_triad>. `--with web` writes a server-rendered UI where every form is a command and pages update live ([web.md](docs/web.md)). (`--with`, `add` and `dev` are 0.2.0 features: until 0.2.0 is published, install `cargo-triad` from a clone; [quickstart](docs/quickstart.md) has the details.)
 
 The [quickstart](docs/quickstart.md) continues with adding a command and watching the gate catch what you forgot (10 minutes). The [tutorial](docs/tutorial.md) builds a service from an empty crate to HTTP and Postgres (45 minutes).
 
@@ -199,11 +199,36 @@ With Claude Code, install the plugin (8 skills, 7 slash commands such as `/triad
 
 See [docs/ai-agent-guide.md](docs/ai-agent-guide.md) and [docs/skills.md](docs/skills.md).
 
+## Performance
+
+We measured one small HTTP + Postgres service (health check, create a task, read a task) on triad-rs and on hand-written Go, Fastify, Express and FastAPI servers. All five ran on the same machine against the same Postgres.
+
+Requests per second at 64 concurrent connections:
+
+| | Health check | Read a task | Create a task | Memory |
+|---|---|---|---|---|
+| **triad-rs** | 186k | 18.2k | 2.2k | 23 MiB |
+| Go (net/http + pgx) | 97k | 32.6k | 12.5k | 29 MiB |
+| Fastify | 93k | 21.2k | 10.1k | 242 MiB |
+| Express | 20k | 8.7k | 6.6k | 325 MiB |
+| FastAPI | 20k | 7.2k | 7.1k | 154 MiB |
+
+- **The HTTP stack is fast and light.** The health check doesn't touch the runtime: it shows that axum under triad-rs is not the bottleneck. triad-rs uses the least memory.
+- **Reads** are close to Fastify and about 40% below Go.
+- **Writes are the cost of the guarantees.** A triad-rs create:
+  - checks the result against the declaration;
+  - writes three rows (state, global log, outbox) instead of one;
+  - commits under a global lock that keeps the log in order.
+
+  That lock caps writes at about 2,400 per second on this machine. Without it, creates roughly double, but the log can skip events, so the lock stays. The detailed report lists the options for raising the ceiling.
+
+These numbers come from one run on a shared 4-vCPU cloud VM with untuned Postgres. Compare the rows with each other, not with other machines. The detailed report has the method, all three concurrency levels, latency, CPU and the caveats: [bench/README.md](bench/README.md).
+
 ## Status and limits
 
 | | |
 |---|---|
-| **Works today** | The core, scenarios and the gate; the CLI and `cargo triad` (`new`, `add`, `dev`, `doctor`, `describe`, `check`, `query`, `mcp`); the runtime (concurrency, idempotency keys, upcasting, projections, policies, timers, state cache, tracing); `MemoryStore` and `PostgresStore`; HTTP with OpenAPI and the dev dashboard; local AWS emulation (verified manually) |
+| **Works today** | The core, scenarios and the gate; the CLI and `cargo triad` (`new`, `add`, `dev`, `doctor`, `describe`, `check`, `query`, `mcp`); the runtime (concurrency, idempotency keys, upcasting, projections, policies, timers, state cache, tracing); `MemoryStore` and `PostgresStore`; HTTP with OpenAPI and the dev dashboard; a server-rendered web UI (`triad-rs-web`); local AWS emulation (verified manually) |
 | **Written, not yet run** | The Docker image and Compose stack, and the AWS Terraform (validated statically; never built or applied) |
 | **Planned** | `#[derive(Model)]` for the whole declaration, property tests, deterministic simulation, persistent snapshots, declared projections and queries, a broker abstraction, generated IaC |
 

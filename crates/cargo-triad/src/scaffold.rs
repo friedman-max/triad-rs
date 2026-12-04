@@ -17,15 +17,18 @@ pub const FRAMEWORK_PACKAGES: &[(&str, &str)] = &[
     ("triad-runtime", "triad-rs-runtime"),
     ("triad-http", "triad-rs-http"),
     ("triad-store-postgres", "triad-rs-store-postgres"),
+    ("triad-web", "triad-rs-web"),
 ];
 
-/// Optional parts of a new project (`cargo triad new --with http,postgres`).
+/// Optional parts of a new project (`cargo triad new --with http,postgres,web`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Features {
     /// `src/bin/server.rs`: the HTTP service with the dev dashboard (in-memory store).
     pub http: bool,
     /// The server also uses Postgres when `DATABASE_URL` is set. Implies `http`.
     pub postgres: bool,
+    /// `src/bin/web/`: a server-rendered UI with live pages (triad-rs-web).
+    pub web: bool,
 }
 
 impl Features {
@@ -38,13 +41,14 @@ impl Features {
         for part in raw.split(',').map(str::trim).filter(|p| !p.is_empty()) {
             match part {
                 "http" => features.http = true,
+                "web" => features.web = true,
                 "postgres" => {
                     features.http = true;
                     features.postgres = true;
                 }
                 other => {
                     return Err(format!(
-                        "unknown `--with {other}`; choose from `http` and `postgres`"
+                        "unknown `--with {other}`; choose from `http`, `postgres` and `web`"
                     ));
                 }
             }
@@ -153,8 +157,36 @@ pub const SKILLS: &[(&str, &str)] = &[
         include_str!("../templates/skills/triad-testing-sim/SKILL.md"),
     ),
     (
+        "triad-web",
+        include_str!("../templates/skills/triad-web/SKILL.md"),
+    ),
+    (
         "using-triad",
         include_str!("../templates/skills/using-triad/SKILL.md"),
+    ),
+];
+
+/// `--with web`: the web binary, organised by feature.
+const WEB_FILES: &[(&str, &str)] = &[
+    (
+        "src/bin/web/main.rs",
+        include_str!("../templates/src/bin/web/main.rs.tmpl"),
+    ),
+    (
+        "src/bin/web/app.css",
+        include_str!("../templates/src/bin/web/app.css.tmpl"),
+    ),
+    (
+        "src/bin/web/features/mod.rs",
+        include_str!("../templates/src/bin/web/features/mod.rs.tmpl"),
+    ),
+    (
+        "src/bin/web/features/tasks/mod.rs",
+        include_str!("../templates/src/bin/web/features/tasks/mod.rs.tmpl"),
+    ),
+    (
+        "src/bin/web/features/tasks/views.rs",
+        include_str!("../templates/src/bin/web/features/tasks/views.rs.tmpl"),
     ),
 ];
 
@@ -185,6 +217,7 @@ const RESERVED: &[&str] = &[
     "triad-rs-runtime",
     "triad-rs-http",
     "triad-rs-store-postgres",
+    "triad-rs-web",
     "std",
     "core",
     "alloc",
@@ -275,13 +308,24 @@ pub fn write_project(
         source.dependency("triad-core"),
         source.dependency("triad-cli")
     );
-    if features.http {
-        // Only `src/bin/server.rs` uses these; the domain in `src/lib.rs` stays synchronous.
+    if features.http || features.web {
+        // Only the binaries in `src/bin/` use these; the domain in `src/lib.rs` stays synchronous.
         for line in [
             source.dependency("triad-runtime"),
             source.dependency("triad-http"),
-            "axum = { version = \"0.8\", default-features = false, features = [\"json\", \"tokio\", \"http1\"] }".to_owned(),
+            "axum = { version = \"0.8\", default-features = false, features = [\"json\", \"tokio\", \"http1\", \"query\"] }".to_owned(),
             "tokio = { version = \"1\", features = [\"macros\", \"rt-multi-thread\", \"net\"] }".to_owned(),
+        ] {
+            deps.push('\n');
+            deps.push_str(&line);
+        }
+    }
+    if features.web {
+        // `html!` expands to `extern crate maud`, so the crate that writes templates lists it.
+        for line in [
+            source.dependency("triad-web"),
+            "maud = \"0.27\"".to_owned(),
+            "uuid = { version = \"1\", features = [\"v7\"] }".to_owned(),
         ] {
             deps.push('\n');
             deps.push_str(&line);
@@ -312,6 +356,11 @@ pub fn write_project(
         };
         put("src/bin/server.rs".to_owned(), render(server, name, &deps))?;
     }
+    if features.web {
+        for (relative, template) in WEB_FILES {
+            put((*relative).to_owned(), render(template, name, &deps))?;
+        }
+    }
     for (skill, body) in SKILLS {
         put(
             format!(".claude/skills/{skill}/SKILL.md"),
@@ -326,7 +375,7 @@ pub const NEW_HELP: &str = "\
 cargo triad new: create a standalone triad-rs project
 
 USAGE
-  cargo triad new <name> [--with http[,postgres]] [source options]
+  cargo triad new <name> [--with http[,postgres][,web]] [source options]
 
 NAME is a lowercase Rust package name (letters, digits, `-` or `_`, starting with a letter).
 It is created as ./<name>; an existing directory is never overwritten.
@@ -334,6 +383,8 @@ It is created as ./<name>; an existing directory is never overwritten.
   --with http                add src/bin/server.rs: the HTTP routes, /openapi.json and the dev
                              dashboard at /_triad over an in-memory store (`cargo run --bin server`)
   --with postgres            the same server, on Postgres when DATABASE_URL is set (implies http)
+  --with web                 add src/bin/web/: a server-rendered UI where forms are commands and
+                             pages update live (`cargo run --bin web`, then http://127.0.0.1:3000)
 
 Source options: where the new project gets the framework crates (`triad-rs-core` as `triad-core`, `triad-rs-cli` as `triad-cli`):
   (default)                  crates.io, pinned to this cargo-triad's version (`=X.Y.Z`)
@@ -410,6 +461,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                 let parsed = Features::parse(&value("--with")?)?;
                 features.http |= parsed.http;
                 features.postgres |= parsed.postgres;
+                features.web |= parsed.web;
             }
             "--path-to-triad" => path = Some(PathBuf::from(value("--path-to-triad")?)),
             flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
@@ -470,6 +522,10 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     println!("\nNext:\n  cd {name}\n  cargo triad check\n  cargo triad describe");
     if features.http {
         println!("  cargo run --bin server   # then open http://127.0.0.1:3000/_triad");
+    }
+    if features.web {
+        println!("  cargo run --bin web      # then open http://127.0.0.1:3000/tasks/new");
+        println!("  cargo test               # includes the form check");
     }
     Ok(0)
 }

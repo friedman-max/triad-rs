@@ -32,7 +32,8 @@ pub struct Account {
 }
 
 /// Commands accepted by [`Account`].
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+// `Variants` adds `AccountCommand::DEPOSIT` and friends, so web forms name commands without typos.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema, Variants)]
 pub enum AccountCommand {
     /// Open the account with an overdraft limit.
     Open {
@@ -117,6 +118,26 @@ fn amount_i64(amount: NonZeroU64) -> Result<i64, AccountError> {
         return Err(AccountError::AmountTooLarge);
     }
     i64::try_from(amount.get()).map_err(|_| AccountError::AmountTooLarge)
+}
+
+impl Account {
+    /// The balance as money (`$12.34`).
+    #[must_use]
+    pub fn balance(&self) -> crate::Money {
+        crate::Money::from_cents(self.balance_cents)
+    }
+
+    /// How far below zero the balance may go, as money.
+    #[must_use]
+    pub fn overdraft_limit(&self) -> crate::Money {
+        crate::Money::from(self.overdraft_limit_cents)
+    }
+
+    /// `true` once the account is open.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.status == Status::Open
+    }
 }
 
 impl Aggregate for Account {

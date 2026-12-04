@@ -82,6 +82,8 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 #[derive(Clone)]
 pub struct PostgresStore {
     pool: PgPool,
+    /// Started on the first call to [`Store::changes`]: one `LISTEN` connection per store.
+    changes: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<tokio::sync::watch::Sender<u64>>>>,
 }
 
 fn backend(error: impl std::fmt::Display) -> StoreError {
@@ -160,12 +162,32 @@ impl PostgresStore {
             pool = pool.idle_timeout(idle);
         }
         let pool = pool.connect_with(options).await.map_err(backend)?;
-        Ok(Self { pool })
+        Ok(Self::from_pool(pool))
     }
 
     /// Wraps an existing pool.
     pub fn from_pool(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            changes: std::sync::Arc::default(),
+        }
+    }
+
+    /// Starts the `LISTEN triad_log` task if it is not running yet. Needs a Tokio runtime.
+    fn listen(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        if let Some(sender) = self.changes.get() {
+            return Some(sender.subscribe());
+        }
+        let handle = tokio::runtime::Handle::try_current().ok()?;
+        let sender = self.changes.get_or_init(|| {
+            let sender = std::sync::Arc::new(tokio::sync::watch::channel(0).0);
+            handle.spawn(listen_loop(
+                self.pool.clone(),
+                std::sync::Arc::downgrade(&sender),
+            ));
+            sender
+        });
+        Some(sender.subscribe())
     }
 
     /// Applies the embedded migrations to [`MIGRATION_TABLE`] (idempotent).
@@ -462,6 +484,64 @@ async fn insert_stream_events(
     }
 }
 
+/// Forwards `NOTIFY triad_log` (sent by a trigger, migration 6) to `sender` until every
+/// receiver is gone. Reconnects after a lost connection and wakes readers then, since
+/// notifications sent while disconnected are lost.
+async fn listen_loop(pool: PgPool, sender: std::sync::Weak<tokio::sync::watch::Sender<u64>>) {
+    use sqlx::postgres::PgListener;
+    let mut wakes: u64 = 0;
+    // Returns false once the store (and with it the sender) is gone.
+    let mut wake = || match sender.upgrade() {
+        Some(sender) => {
+            wakes = wakes.wrapping_add(1);
+            sender.send_replace(wakes);
+            true
+        }
+        None => false,
+    };
+    loop {
+        let connected = async {
+            let mut listener = PgListener::connect_with(&pool).await?;
+            listener.listen("triad_log").await?;
+            Ok::<_, sqlx::Error>(listener)
+        }
+        .await;
+        match connected {
+            Ok(mut listener) => {
+                // Anything committed while we were not listening is caught up by read_all.
+                if !wake() {
+                    return;
+                }
+                loop {
+                    match tokio::time::timeout(Duration::from_secs(30), listener.try_recv()).await {
+                        // A notification, or a dropped connection that sqlx re-establishes on
+                        // the next call (notifications in between are lost, so wake anyway).
+                        Ok(Ok(_)) => {
+                            if !wake() {
+                                return;
+                            }
+                        }
+                        Ok(Err(error)) => {
+                            tracing::warn!(%error, "LISTEN triad_log failed; reconnecting");
+                            break;
+                        }
+                        Err(_) => {
+                            if sender.strong_count() == 0 {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            Err(error) => tracing::warn!(%error, "cannot LISTEN triad_log; retrying in 1s"),
+        }
+        if sender.strong_count() == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
 /// Writes the global-log rows and the outbox rows, then commits.
 ///
 /// This is the last step of every write. It takes [`LOG_LOCK`] first, so log positions follow
@@ -534,6 +614,10 @@ fn row_meta(row: &sqlx::postgres::PgRow) -> Result<EventMeta, StoreError> {
 }
 
 impl Store for PostgresStore {
+    fn changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        self.listen()
+    }
+
     async fn load_events(&self, aggregate: &str, id: &str) -> Result<Vec<StoredEvent>, StoreError> {
         Ok(self
             .load_enriched(aggregate, id)

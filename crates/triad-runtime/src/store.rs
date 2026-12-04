@@ -231,6 +231,20 @@ pub struct DueTimer {
 /// `load_state`/`save_state`. Both writes must also add the events to the outbox atomically.
 /// Versions: an event stream's version is its event count; a state row's version counts saves.
 pub trait Store: Send + Sync {
+    /// A wake-up signal for readers of the global log, or `None` if this store has none.
+    ///
+    /// The receiver's value is a hint (the newest log position the store knows of); treat a
+    /// change only as "something was appended, catch up". Always read what changed through
+    /// [`read_all`](Self::read_all) from your own cursor: a notification can be late, merged
+    /// with others, or (in Postgres) arrive before an earlier transaction commits. Without a
+    /// signal, poll `read_all`.
+    ///
+    /// [`MemoryStore`](crate::MemoryStore) signals after every write that adds log records;
+    /// `PostgresStore` uses `LISTEN`/`NOTIFY`.
+    fn changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        None
+    }
+
     /// All events of one stream, in order (empty if the stream does not exist).
     fn load_events(
         &self,

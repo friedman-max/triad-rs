@@ -1,0 +1,44 @@
+[package]
+name = "triad-rs-web"
+description = "Server-rendered UI for triad apps: Maud views, Datastar forms that become commands, and live updates over SSE."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["triad", "axum", "maud", "datastar", "hypermedia"]
+categories = ["web-programming", "asynchronous"]
+
+[lib]
+name = "triad_web"
+
+[package.metadata.triad]
+role = "adapter"
+
+[dependencies]
+triad-core.workspace = true
+triad-runtime.workspace = true
+triad-http.workspace = true
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "http2", "query"] }
+maud = { version = "0.27", features = ["axum"] }
+serde.workspace = true
+serde_json.workspace = true
+serde_urlencoded = "0.7"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+bytes = "1"
+flate2 = "1"
+uuid = { version = "1", features = ["v7"] }
+tracing = "0.1"
+
+[dev-dependencies]
+bank = { path = "../../examples/bank" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+sha2 = "0.10"
+
+[lints]
+workspace = true

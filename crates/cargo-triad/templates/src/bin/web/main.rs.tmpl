@@ -1,0 +1,79 @@
+//! The web app: `cargo run --bin web`, then open <http://127.0.0.1:3000>.
+//!
+//! Server-rendered with triad-rs-web (Axum + Maud + Datastar). Every form is a command: the
+//! server decodes it with the model's schema, runs it through `triad-runtime` and patches the
+//! page. Open a task in two windows: a change in one shows in both.
+//!
+//! Each folder under `features/` is one aggregate's UI. The JSON API is mounted under `/api`,
+//! and the dev dashboard at `/_triad`.
+
+mod features;
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::response::{Html, Redirect};
+use axum::routing::get;
+use triad_http::{Api, Shared};
+use triad_runtime::{MemoryStore, Runtime, Store};
+use triad_web::WebApp;
+use triad_web::prelude::*;
+use {{ident}}::Task;
+
+/// The UI: one `.feature(...)` per aggregate. The form check below renders every feature.
+fn web<S: Store + 'static>(runtime: Shared<S>) -> WebApp<S> {
+    WebApp::new(runtime)
+        .stylesheet(include_str!("app.css"))
+        .feature(features::tasks::feature())
+        .merge(
+            Router::new()
+                .route("/", get(home))
+                .route("/tasks/new", get(new_task)),
+        )
+}
+
+async fn home() -> Html<String> {
+    Html(
+        page(
+            "{{name}}",
+            html! {
+                main {
+                    h1 { "{{name}}" }
+                    p { a href="/tasks/new" { "New task" } }
+                }
+            },
+        )
+        .into_string(),
+    )
+}
+
+/// Ids are minted at the edge, never in `decide`.
+async fn new_task() -> Redirect {
+    Redirect::to(&format!("/tasks/{}", uuid::Uuid::now_v7()))
+}
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    let runtime = Arc::new(Runtime::new(&{{ident}}::app(), MemoryStore::new()));
+    // The dashboard is unauthenticated: keep it for local development only.
+    let api = Api::new(runtime.clone()).aggregate_at::<Task>("/api/tasks").dev_dashboard();
+    let app = web(runtime).merge(api.build()).build();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
+    println!("store: in-memory (data is lost on restart)");
+    println!("listening on http://127.0.0.1:3000 (dashboard: http://127.0.0.1:3000/_triad)");
+    axum::serve(listener, app).await
+}
+
+#[cfg(test)]
+mod tests {
+    /// The form contract: every form matches the model. Rename a command field in `src/lib.rs`
+    /// and this fails, naming the form and the field.
+    #[test]
+    fn every_form_matches_the_model() {
+        let runtime = std::sync::Arc::new(triad_runtime::Runtime::new(
+            &{{ident}}::app(),
+            triad_runtime::MemoryStore::new(),
+        ));
+        super::web(runtime).assert_forms();
+    }
+}

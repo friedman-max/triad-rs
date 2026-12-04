@@ -28,6 +28,7 @@ Aggregate + Spec + app()  ──▶  Runtime + Store + triad-http  ──▶  ba
 | Write scenarios, fix gate failures, reach strict coverage | `triad-scenarios` |
 | Use `describe` / `check` / `query`, exit codes, JSON | `triad-cli` |
 | HTTP, runtime, Postgres, outbox, Ministack, Docker, Terraform/AWS | `triad-infra` |
+| A server-rendered UI: views, forms that send commands, live pages (`--with web`) | `triad-web` |
 | Which tests exist; property tests and simulation (planned) | `triad-testing-sim` |
 | Start from a vague idea: interview, event storming lite, glossary, first model | `triad-discovery` |
 | Move an existing service over, one bounded context at a time | `triad-migration` |

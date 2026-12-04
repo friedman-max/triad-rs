@@ -1,0 +1,21 @@
+//! Tasks: create a task and complete it. `/tasks/{id}` is the live page.
+
+mod views;
+
+use triad_runtime::Store;
+use triad_web::Feature;
+use {{ident}}::{Status, Task};
+
+/// The feature. Each `example` is a state the form check renders, so every form is checked.
+pub fn feature<S: Store + 'static>() -> Feature<Task, S> {
+    Feature::new(views::task)
+        .example("new", Task::default())
+        .example(
+            "open",
+            Task {
+                status: Status::Open,
+                title: "Write the first scenario".into(),
+                completed_at_ms: None,
+            },
+        )
+}

@@ -18,7 +18,7 @@ triad-store-postgres.workspace = true
 triad-http.workspace = true
 serde_json.workspace = true
 axum = { version = "0.8", default-features = false, features = ["json", "tokio", "http1"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 aws-config = { version = "1", features = ["behavior-version-latest"] }

@@ -21,6 +21,8 @@ struct Inner {
     checkpoints: HashMap<String, u64>,
     idempotency: HashMap<(String, String, String), CachedCommand>,
     timers: Vec<TimerRow>,
+    /// Woken with the newest log position after every write that adds log records.
+    changes: tokio::sync::watch::Sender<u64>,
 }
 
 struct TimerRow {
@@ -95,9 +97,17 @@ fn push_recorded(
             meta: event.meta.clone(),
         });
     }
+    if !events.is_empty() {
+        let head = u64::try_from(inner.log.len()).unwrap_or(u64::MAX);
+        inner.changes.send_replace(head);
+    }
 }
 
 impl Store for MemoryStore {
+    fn changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        self.lock().ok().map(|inner| inner.changes.subscribe())
+    }
+
     async fn load_events(&self, aggregate: &str, id: &str) -> Result<Vec<StoredEvent>, StoreError> {
         Ok(self
             .lock()?

@@ -1,8 +1,10 @@
 //! Bank account example for triad-rs. The domain is pure, synchronous Rust.
 
 mod account;
+mod money;
 
 pub use account::{Account, AccountCommand, AccountError, AccountEvent, Status};
+pub use money::Money;
 
 use triad_core::{App, Persistence};
 

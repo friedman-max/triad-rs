@@ -1,0 +1,31 @@
+[package]
+name = "bank-web"
+description = "The bank example as a server-rendered web app: live account pages with triad-rs-web."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.triad]
+role = "adapter"
+
+[dependencies]
+bank = { path = "../bank" }
+triad-core.workspace = true
+triad-runtime.workspace = true
+triad-http.workspace = true
+triad-web.workspace = true
+maud = "0.27"
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "query"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v7"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+[lints]
+workspace = true

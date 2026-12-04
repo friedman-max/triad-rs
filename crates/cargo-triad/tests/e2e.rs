@@ -636,3 +636,58 @@ fn new_with_postgres_adds_a_server_that_builds() {
         "{stderr}"
     );
 }
+
+#[test]
+fn new_with_web_adds_a_web_app_whose_form_check_passes() {
+    if !in_checkout() {
+        return;
+    }
+    let _serial = serial();
+    let parent = fresh_dir("web");
+    let out = tool()
+        .current_dir(&parent)
+        .args(["triad", "new", "my-web", "--with", "web", "--path-to-triad"])
+        .arg(repo_root())
+        .output()
+        .unwrap();
+    let (stdout, stderr) = text(&out);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(stdout.contains("cargo run --bin web"), "{stdout}");
+    let project = parent.join("my-web");
+    let _ = std::fs::copy(repo_root().join("Cargo.lock"), project.join("Cargo.lock"));
+    let manifest = std::fs::read_to_string(project.join("Cargo.toml")).unwrap();
+    for dep in [
+        "triad-web",
+        "triad-runtime",
+        "triad-http",
+        "maud",
+        "tokio",
+        "axum",
+    ] {
+        assert!(
+            manifest.contains(&format!("\n{dep} = ")),
+            "{dep}: {manifest}"
+        );
+    }
+    for file in [
+        "src/bin/web/main.rs",
+        "src/bin/web/features/tasks/mod.rs",
+        "src/bin/web/features/tasks/views.rs",
+    ] {
+        assert!(project.join(file).exists(), "{file}");
+    }
+
+    // `cargo test --bin web` runs the form check: every form matches the model.
+    let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cargo
+        .current_dir(&project)
+        .env("CARGO_TARGET_DIR", shared_target())
+        .args(["test", "--quiet", "--bin", "web"]);
+    if std::env::var_os("TRIAD_E2E_OFFLINE").is_some() {
+        cargo.arg("--offline");
+    }
+    let tested = cargo.output().unwrap();
+    let (stdout, stderr) = text(&tested);
+    assert!(tested.status.success(), "{stdout}{stderr}");
+    assert!(stdout.contains("1 passed"), "{stdout}");
+}

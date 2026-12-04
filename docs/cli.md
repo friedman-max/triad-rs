@@ -12,9 +12,9 @@ cd my-app && cargo triad check
 
 | Command | What it does |
 |---|---|
-| `cargo triad new NAME [--with http[,postgres]] [source options]` | scaffold a standalone project with a sample aggregate, six scenarios, the model binary, `AGENTS.md`, `CLAUDE.md` and the agent skills; `--with http` adds an HTTP server |
+| `cargo triad new NAME [--with http[,postgres][,web]] [source options]` | scaffold a standalone project with a sample aggregate, six scenarios, the model binary, `AGENTS.md`, `CLAUDE.md` and the agent skills; `--with http` adds an HTTP server, `--with web` a server-rendered UI ([web.md](web.md)) |
 | `cargo triad add aggregate NAME [--state-stored]` | write `src/<name>.rs`, an aggregate that passes the gate, and register it ([below](#cargo-triad-add-aggregate)) |
-| `cargo triad dev [--no-server] [--strict]` | rerun the gate on every change and restart `src/bin/server.rs` ([below](#cargo-triad-dev)) |
+| `cargo triad dev [--no-server] [--strict]` | rerun the gate on every change and restart the web app or the server ([below](#cargo-triad-dev)) |
 | `cargo triad doctor [--build]` | check the toolchain and the project wiring (exit 1 on a failure) |
 | `cargo triad [-p PKG] describe\|check\|query\|mcp ...` | build and run the project's model binary and pass its exit code through |
 
@@ -37,7 +37,7 @@ $ cargo triad new --help
 cargo triad new: create a standalone triad-rs project
 
 USAGE
-  cargo triad new <name> [--with http[,postgres]] [source options]
+  cargo triad new <name> [--with http[,postgres][,web]] [source options]
 
 NAME is a lowercase Rust package name (letters, digits, `-` or `_`, starting with a letter).
 It is created as ./<name>; an existing directory is never overwritten.
@@ -45,6 +45,8 @@ It is created as ./<name>; an existing directory is never overwritten.
   --with http                add src/bin/server.rs: the HTTP routes, /openapi.json and the dev
                              dashboard at /_triad over an in-memory store (`cargo run --bin server`)
   --with postgres            the same server, on Postgres when DATABASE_URL is set (implies http)
+  --with web                 add src/bin/web/: a server-rendered UI where forms are commands and
+                             pages update live (`cargo run --bin web`, then http://127.0.0.1:3000)
 
 Source options: where the new project gets the framework crates (`triad-rs-core` as `triad-core`, `triad-rs-cli` as `triad-cli`):
   (default)                  crates.io, pinned to this cargo-triad's version (`=X.Y.Z`)
@@ -72,12 +74,12 @@ $ cargo triad --help
 cargo triad: scaffold a triad-rs project and run its model gate
 
 USAGE
-  cargo triad new <name> [--with http[,postgres]] [source options]
+  cargo triad new <name> [--with http[,postgres][,web]] [source options]
                                          create ./<name> (a standalone project)
   cargo triad add aggregate <Name> [--state-stored]
                                          write src/<name>.rs and register it in src/lib.rs
   cargo triad doctor [--build]              check the toolchain and the project wiring
-  cargo triad dev [--no-server] [--strict]  rerun the gate on every change; restart src/bin/server.rs
+  cargo triad dev [--no-server] [--strict]  rerun the gate on every change; restart the web app or server
   cargo triad [-p PKG] [--workspace] <command> [args]
                                          run one model binary, or every one with --workspace:
       cargo triad describe [--json] [--aggregate NAME] [--no-schemas]
@@ -136,7 +138,7 @@ $ cargo triad -p bank-triad describe --json --no-schemas --aggregate Account | h
       "name": "Account",
       "doc": "A customer's bank account. The balance may go negative down to the overdraft limit.",
       "persistence": "event_sourced",
-      "registered_at": "examples/bank/src/lib.rs:13",
+      "registered_at": "examples/bank/src/lib.rs:15",
       "rust_types": {
         "state": "bank::account::Account",
         "command": "bank::account::AccountCommand",
@@ -285,7 +287,7 @@ $ cargo triad -p bank-triad query scenarios_for Account.Open | head -30
 [
   {
     "name": "Open a new account",
-    "source": "examples/bank/src/account.rs:293",
+    "source": "examples/bank/src/account.rs:314",
     "kind": "command",
     "given": [],
     "steps": [
@@ -396,7 +398,7 @@ cargo triad dev              # gate + server, restarted on every save
 cargo triad dev --no-server  # only the gate
 ```
 
-`dev` watches `src/`, `tests/`, `Cargo.toml` and `Cargo.lock` by polling file times (no watcher dependency). After each change it runs `check` (add `--strict` for the strict gate) and, when the project has `src/bin/server.rs` (`cargo triad new --with http`), restarts `cargo run --bin server`. If the build fails, the server stays stopped until the next change. Ctrl-C stops both.
+`dev` watches `src/`, `tests/`, `Cargo.toml` and `Cargo.lock` by polling file times (no watcher dependency). After each change it runs `check` (add `--strict` for the strict gate) and restarts the app: `cargo run --bin web` when the project has `src/bin/web/` (`cargo triad new --with web`), otherwise `cargo run --bin server` when it has `src/bin/server.rs` (`--with http`). Open web pages reload themselves after the restart (debug builds). If the build fails, the server stays stopped until the next change. Ctrl-C stops both.
 
 ## Planned commands (not built)
 

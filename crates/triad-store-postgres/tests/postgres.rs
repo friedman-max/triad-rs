@@ -770,3 +770,36 @@ async fn read_all_never_skips_events_committed_out_of_order() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn changes_wake_after_a_commit_and_readers_catch_up_with_read_all() {
+    let Some(store) = store().await else { return };
+    let mut changes = store.changes().expect("PostgresStore signals changes");
+    // The first wake-up says the listener is connected.
+    tokio::time::timeout(std::time::Duration::from_secs(5), changes.changed())
+        .await
+        .expect("listener connects")
+        .unwrap();
+    changes.borrow_and_update();
+    let cursor = store.log_head().await.unwrap();
+
+    let rt = Runtime::new(&bank::app(), store.clone());
+    let id = unique("live");
+    let open = AccountCommand::Open {
+        owner: "ada".into(),
+        overdraft_limit_cents: 0,
+    };
+    rt.execute::<Account>(&id, &open, &Ctx::new(0))
+        .await
+        .unwrap();
+
+    tokio::time::timeout(std::time::Duration::from_secs(5), changes.changed())
+        .await
+        .expect("a NOTIFY arrives after the commit")
+        .unwrap();
+    let records = store.read_all(cursor, 1000).await.unwrap();
+    assert!(
+        records.iter().any(|r| r.stream_id == id),
+        "read_all sees the new event"
+    );
+}

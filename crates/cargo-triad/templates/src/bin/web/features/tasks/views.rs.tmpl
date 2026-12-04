@@ -1,0 +1,33 @@
+//! Task markup. Show domain values; keep business rules in `src/lib.rs`.
+
+use triad_web::prelude::*;
+use {{ident}}::{Status, Task};
+
+/// The live part of the page, re-rendered after every change to this task.
+pub fn task(view: View<'_, Task>) -> Markup {
+    let task = view.state;
+    match task.status {
+        Status::New => {
+            let create = CommandForm::new::<Task>(view.id, "Create");
+            html! {
+                (create.render(html! {
+                    label { "Title" input name="title" required maxlength="200"; }
+                    button data-attr:disabled=(busy(&create)) { "Create task" }
+                }))
+            }
+        }
+        Status::Open => {
+            let complete = CommandForm::new::<Task>(view.id, "Complete");
+            html! {
+                h2 { (task.title) }
+                (complete.render(html! {
+                    button data-attr:disabled=(busy(&complete)) { "Mark done" }
+                }))
+            }
+        }
+        Status::Done => html! {
+            h2 { s { (task.title) } }
+            p { "Done." }
+        },
+    }
+}

@@ -470,6 +470,17 @@ pub fn doctor(
                 )),
             }
         }
+        let has = |name: &str| deps.is_some_and(|d| d.iter().any(|dep| dep["name"] == name));
+        if has("triad-rs-web") {
+            if has("maud") {
+                Report::ok("web: depends on triad-rs-web and maud");
+            } else {
+                report.fail(
+                    "web: the package uses triad-rs-web but not maud; `html!` expands to \
+                     `extern crate maud`, so add `maud = \"0.27\"` to [dependencies]",
+                );
+            }
+        }
         match package_json["rust_version"].as_str() {
             Some(declared) => {
                 let declared_v = parse_version(&format!("rust {declared}"));

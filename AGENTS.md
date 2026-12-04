@@ -55,6 +55,8 @@ Rules (the gate enforces most of them):
     `awsl` helper from `examples/local-ministack/env.sh`, never bare `aws`, against Ministack.
 13. If you change docs or examples, also run `scripts/check-docs.sh` (links, documented CLI output,
     plugin frontmatter, compose/hadolint/terraform when installed).
+14. A web UI uses `triad-rs-web` (docs/web.md): forms send commands, never JSON; templates format
+    values through domain types, never arithmetic; keep `WebApp::assert_forms()` in a test.
 
 Map of the repo:
 
@@ -65,9 +67,11 @@ Map of the repo:
     crates/triad-runtime         package triad-rs-runtime: async Runtime + Store port + MemoryStore (adapter)
     crates/triad-store-postgres  package triad-rs-store-postgres: PostgresStore, migrations, outbox (adapter)
     crates/triad-http            package triad-rs-http: axum routes, problem+json                  (adapter)
+    crates/triad-web             package triad-rs-web: Maud views, forms as commands, live SSE      (adapter)
     examples/bank, ledger, tasks domain crates (tasks = docs/tutorial.md)
     examples/*-triad             their CLI binaries
     examples/bank-server         reference service (Postgres, SQS relay, S3)      (adapter)
+    examples/bank-web            live account page with triad-rs-web (docs/web.md) (adapter)
     examples/tasks-server        tutorial HTTP server                              (adapter)
     examples/local-ministack     S3/SQS emulation scripts + smoke test
     examples/docker              Dockerfile + compose (app, postgres, ministack)

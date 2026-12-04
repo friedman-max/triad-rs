@@ -1,0 +1,262 @@
+# Web UI: server-rendered pages where forms are commands
+
+`triad-rs-web` puts a UI on a triad app without adding a JSON API or keeping state in the
+browser:
+
+- **Views** are [Maud](https://maud.lambda.xyz) templates over your aggregate's state.
+- **Forms** are commands. They post with [Datastar](https://data-star.dev). The server decodes
+  them with the command's JSON Schema from the catalog and runs them through the `Runtime`.
+- **Every open page updates live** over server-sent events (SSE), whichever window or process
+  made the change.
+
+It **works today** (see [status.md](status.md)). Why this design: [ADR 0001](adr/0001-web-adapter-axum-maud-datastar.md).
+
+## In 5 minutes
+
+```sh
+cargo triad new my-app --with web
+cd my-app
+cargo run --bin web          # then open http://127.0.0.1:3000/tasks/new
+```
+
+Create a task, then open the same URL in a second window. Click **Mark done** in one window and
+both windows update.
+
+`--with web` needs a 0.2.0 `cargo-triad`. Until that release, build `cargo-triad` from a clone
+and pass `--path-to-triad` or `--git` ([quickstart](quickstart.md)).
+
+Keep the gate and the app running while you edit:
+
+```sh
+cargo triad dev              # gate on every save, restarts the web app; open pages reload
+```
+
+## What you get
+
+```text
+src/
+  lib.rs                       the domain (pure, unchanged)
+  bin/triad.rs                 the model binary (describe, check, query)
+  bin/web/
+    main.rs                    the web app, plus the form check test
+    app.css                    your styles
+    features/
+      tasks/
+        mod.rs                 the Feature: routes, auth, example states
+        views.rs               Maud templates over `Task`
+```
+
+Each folder under `features/` is one aggregate's UI. The same team owns the aggregate and its
+folder.
+
+## A view
+
+A view takes a `View` (the id, the state and the version) and returns markup. The forms it
+renders are the commands a user can send from that state:
+
+```rust
+use triad_web::prelude::*;
+use my_app::{Status, Task};
+
+pub fn task(view: View<'_, Task>) -> Markup {
+    match view.state.status {
+        Status::New => {
+            let create = CommandForm::new::<Task>(view.id, "Create");
+            html! {
+                (create.render(html! {
+                    label { "Title" input name="title" required maxlength="200"; }
+                    button data-attr:disabled=(busy(&create)) { "Create task" }
+                }))
+            }
+        }
+        Status::Open => {
+            let complete = CommandForm::new::<Task>(view.id, "Complete");
+            html! {
+                h2 { (view.state.title) }
+                (complete.render(html! { button { "Mark done" } }))
+            }
+        }
+        Status::Done => html! { h2 { s { (view.state.title) } } p { "Done." } },
+    }
+}
+```
+
+- **Input names are the command's field names.** `Create { title }` takes `input name="title"`.
+  Numbers and booleans are converted using the schema. An empty optional field is `null`. An
+  unchecked checkbox is `false`.
+- **A command with no fields** (`Complete`) is a form with only a button.
+- **Format values through the domain.** Add a method or a type to the domain crate and call it
+  from the template, for example `bank::Money` (`(account.balance())` shows `$12.34`). Do not do
+  arithmetic in a template.
+- **`busy(&form)`** is a signal that is `true` while that form's request is in flight. Use it to
+  disable the button.
+- With `#[derive(Variants)]` on the command enum, write `TaskCommand::CREATE` instead of
+  `"Create"`. A typo then fails to compile.
+
+The crate that writes templates lists `maud = "0.27"` in its `[dependencies]`, because `html!`
+expands to `extern crate maud`. `cargo triad doctor` checks this.
+
+## A feature
+
+```rust
+use triad_runtime::Store;
+use triad_web::Feature;
+
+pub fn feature<S: Store + 'static>() -> Feature<Task, S> {
+    Feature::new(views::task)
+        .example("new", Task::default())
+        .example("open", Task { status: Status::Open, title: "Write a scenario".into(), completed_at_ms: None })
+}
+```
+
+| Route | What it does |
+|---|---|
+| `GET /tasks/{id}` | The page: your view inside a live region. `.page(...)` replaces the layout around it |
+| `GET /tasks/{id}/live` | SSE. It sends the view again after every change to this task |
+| `POST /tasks/{id}/commands/{Variant}` | Decodes the form, runs the command, patches the page |
+
+`.at("/todo")` mounts the feature under another path. Forms then use
+`CommandForm::new::<Task>(id, "Create").at("/todo")`.
+
+## The app
+
+```rust
+let runtime = Arc::new(Runtime::new(&my_app::app(), MemoryStore::new()).with_state_cache(10_000));
+let app = WebApp::new(runtime)
+    .stylesheet(include_str!("app.css"))       // served at a content-hashed URL
+    .feature(features::tasks::feature())
+    .merge(other_routes)                        // your home page, or a triad-http Api under /api
+    .build();
+axum::serve(listener, app).await
+```
+
+`WebApp::build` also serves `/_triad/web/*`:
+
+- the Datastar bundle (version 1.0.4, MIT, checked against its SHA-256 in a test), cached
+  forever and gzipped;
+- the base styles;
+- in debug builds, the auto-reload script.
+
+Nothing is loaded from a CDN.
+
+Swap `MemoryStore` for `PostgresStore` and nothing else changes. Live updates then use Postgres
+`LISTEN`/`NOTIFY`, so a command run by another server process, or by a worker, shows on every
+open page.
+
+## What the user sees
+
+| Outcome | On the page |
+|---|---|
+| Success | The view is replaced with the new state. The form clears and gets a new idempotency key |
+| Double click | The second request carries the same key, so the command runs once |
+| Domain error (`decide` said no) | The error's message (its `Display`) appears under the form. Debug builds add the code and the hint from the declaration |
+| The form does not match the command | Release builds show "This form could not be sent. Reload the page and try again." Debug builds say which field is wrong and suggest a fix (`did you mean amount_cents?`) |
+| Two writers at the same moment | The command is retried. If it still conflicts, the form says so |
+| Store down, or a bug | A generic message. The details go to the server log |
+
+Every command response is `200 text/event-stream`. Datastar applies only 200 responses.
+
+## The form check
+
+A form is a contract with the command it sends. `WebApp::assert_forms()` renders every
+feature's view in every `example` state and checks each form against the catalog:
+
+- the command exists;
+- every input is a field of the command;
+- every required field has an input.
+
+`cargo triad new --with web` puts it in a test:
+
+```rust
+#[test]
+fn every_form_matches_the_model() {
+    super::web(runtime).assert_forms();
+}
+```
+
+Rename `title` to `heading` in `TaskCommand::Create`:
+
+- the compiler finds every Rust use;
+- `cargo test` finds the form:
+
+```text
+1 form(s) do not match the model:
+  - Task example `new`: form for Task.Create: input `title` is not a field of Task.Create, and required field `heading` has no input; was `title` renamed to `heading`?
+```
+
+Add an `example` for each state that shows different forms. A form that no example renders
+is not checked.
+
+`triad_web::check_forms(catalog, label, html)` checks markup you render some other way.
+
+## Live updates
+
+One task per `WebApp` follows the store's global log (`Store::read_all`, woken by
+`Store::changes`). For each changed aggregate that someone is watching, it renders the view
+once and sends it to every open page for that aggregate. A page holds one SSE connection per
+live view. That connection is:
+
+- gzipped, with a flush after every event;
+- sent with `x-accel-buffering: no`, so proxies pass events straight through;
+- kept open with a comment every 15 s.
+
+Datastar reconnects after a drop, and the first event after a reconnect is the current view.
+
+A store with no global log (`read_all` not implemented) serves pages and forms, but they are
+not live. A warning is logged.
+
+## Security
+
+- **Content-Security-Policy** on every response. Scripts come only from this origin. It allows
+  `'unsafe-eval'`, which Datastar needs to evaluate `data-*` expressions. The full value is
+  `triad_web::CONTENT_SECURITY_POLICY`.
+- **CSRF check:** a POST must carry `Datastar-Request: true`, which a cross-site `<form>`
+  cannot send. When an `Origin` header is present, it must match `Host`. Other requests get
+  403.
+- **Authentication** is a hook, as in triad-http:
+  - `Feature::authorize(|headers| -> Result<Ctx, Denied>)` builds the `Ctx` from your session;
+  - `Feature::map_id` scopes ids to the signed-in tenant.
+
+  The default reads the unauthenticated `x-actor` header.
+- Templates escape every value. `PreEscaped` is the only way around that; keep it for markup
+  you control.
+
+## Writing your own events
+
+`triad_web::sse` writes Datastar's `datastar-patch-elements` and `datastar-patch-signals`
+events, for streams you build yourself:
+
+```rust
+use triad_web::sse::{Mode, PatchElements};
+
+let event = PatchElements::new("<li>new</li>").selector("#list").mode(Mode::Append).to_event();
+```
+
+Signals are for UI state only (an open panel, a preview). Domain data travels as HTML.
+
+## Example
+
+[`examples/bank-web`](../examples/bank-web) is an account page with a live balance. It has
+deposit and withdraw forms, and amounts are formatted by `bank::Money`. Its tests cover:
+
+- the form check;
+- open → deposit → overdraft → rejected withdrawal;
+- the JSON API and dev dashboard mounted next to it.
+
+`e2e/smoke.mjs` drives two real browser windows.
+
+```sh
+cargo run -p bank-web        # http://127.0.0.1:3000
+```
+
+## Limits
+
+- **Lists:** a list page reads a projection ([patterns.md](patterns.md)). It does not load
+  every aggregate. `Feature` covers one aggregate per page; render list pages with `page(...)`
+  in your own route.
+- **Field types:** nested objects and lists cannot come from a form. Split them into simple
+  fields or separate commands.
+- **Uploads:** multipart forms are refused with a clear message.
+- **Not built yet:** time travel in the dev dashboard and `cargo triad query ui_for` are
+  planned.
+- **Load:** round-trip and live-update numbers under load are still to be measured.

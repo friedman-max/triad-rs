@@ -15,6 +15,7 @@ The skills describe **only commands that work today**. Each one lists what is pl
 | [`triad-infra`](../plugin/skills/triad-infra/SKILL.md) | Runtime, stores, HTTP, Postgres, Ministack, Docker, Terraform |
 | [`triad-discovery`](../plugin/skills/triad-discovery/SKILL.md) | A vague idea, no model yet: interview, event storming lite, glossary, aggregates, first scenarios, then `cargo triad new` |
 | [`triad-migration`](../plugin/skills/triad-migration/SKILL.md) | An existing service (CRUD + Postgres, Axum/Actix, TypeScript/Node, a monolith) to bring over one bounded context at a time |
+| [`triad-web`](../plugin/skills/triad-web/SKILL.md) | A server-rendered UI with triad-rs-web: features, views, forms that send commands, live pages, the form check |
 | [`triad-testing-sim`](../plugin/skills/triad-testing-sim/SKILL.md) | The test layers that exist today and what to use until property tests and simulation are built |
 
 ## Slash commands

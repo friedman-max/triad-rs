@@ -1,0 +1,5 @@
+/* triad-rs-web base styles: only what the built-in markup needs. Override freely. */
+.triad-error:empty { display: none; }
+.triad-error { color: #b42318; margin: 0.25rem 0 0; }
+.triad-dev { display: block; color: #6b7280; font-family: ui-monospace, monospace; font-size: 0.8em; }
+.triad-form[aria-busy="true"], .triad-form :disabled { opacity: 0.6; }

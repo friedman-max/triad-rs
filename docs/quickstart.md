@@ -32,7 +32,7 @@ That `0.2.0` is this repository's binary. The crates.io install still prints `0.
 <!-- check-cwd: @tmp -->
 ```console
 $ cargo triad new my-app
-Created `my-app` in ./my-app (16 files; triad-core and triad-cli from crates.io =0.2.0).
+Created `my-app` in ./my-app (17 files; triad-core and triad-cli from crates.io =0.2.0).
 
 Next:
   cd my-app

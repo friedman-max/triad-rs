@@ -29,12 +29,12 @@ const HELP: &str = "\
 cargo triad: scaffold a triad-rs project and run its model gate
 
 USAGE
-  cargo triad new <name> [--with http[,postgres]] [source options]
+  cargo triad new <name> [--with http[,postgres][,web]] [source options]
                                          create ./<name> (a standalone project)
   cargo triad add aggregate <Name> [--state-stored]
                                          write src/<name>.rs and register it in src/lib.rs
   cargo triad doctor [--build]              check the toolchain and the project wiring
-  cargo triad dev [--no-server] [--strict]  rerun the gate on every change; restart src/bin/server.rs
+  cargo triad dev [--no-server] [--strict]  rerun the gate on every change; restart the web app or server
   cargo triad [-p PKG] [--workspace] <command> [args]
                                          run one model binary, or every one with --workspace:
       cargo triad describe [--json] [--aggregate NAME] [--no-schemas]

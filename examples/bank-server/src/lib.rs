@@ -40,6 +40,12 @@ pub enum AnyStore {
 }
 
 impl Store for AnyStore {
+    fn changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        match self {
+            Self::Memory(s) => s.changes(),
+            Self::Postgres(s) => s.changes(),
+        }
+    }
     async fn load_events(&self, aggregate: &str, id: &str) -> Result<Vec<StoredEvent>, StoreError> {
         match self {
             Self::Memory(s) => s.load_events(aggregate, id).await,

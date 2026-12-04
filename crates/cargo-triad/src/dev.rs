@@ -2,8 +2,9 @@
 //!
 //! It polls file modification times (no watcher dependency, the same on every platform):
 //! `src/`, `tests/`, `Cargo.toml` and `Cargo.lock` of the project. On a change it runs
-//! `check` through the model binary and, when the project has `src/bin/server.rs`, restarts
-//! `cargo run --bin server`. Stop it with Ctrl-C.
+//! `check` through the model binary and restarts the app: `cargo run --bin web` when the project
+//! has `src/bin/web/` (open pages reload themselves after the restart), otherwise
+//! `cargo run --bin server` when it has `src/bin/server.rs`. Stop it with Ctrl-C.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -20,8 +21,10 @@ USAGE
   cargo triad [-p PKG] dev [--no-server] [--strict]
 
 Watches src/, tests/, Cargo.toml and Cargo.lock. After each change it runs `check` (with
-`--strict` if given) and, when the project has src/bin/server.rs, restarts
-`cargo run --bin server`. `--no-server` only runs the gate. Ctrl-C stops both.
+`--strict` if given), then restarts the app: `cargo run --bin web` when the project has
+src/bin/web/ (from `new --with web`; open pages reload themselves), otherwise
+`cargo run --bin server` when it has src/bin/server.rs. `--no-server` only runs the gate.
+Ctrl-C stops both.
 ";
 
 const POLL: Duration = Duration::from_millis(400);
@@ -49,7 +52,7 @@ pub fn run(
         }
     }
     let target = project::locate(package, manifest_path)?;
-    let server = server && target.dir.join("src/bin/server.rs").exists();
+    let server = if server { app_bin(&target.dir) } else { None };
     let mut check = vec!["check".to_owned()];
     if strict {
         check.push("--strict".to_owned());
@@ -61,8 +64,10 @@ pub fn run(
         stop(&mut child);
         println!("\n== cargo triad check ({}) ==", target.package);
         let code = project::run_model(&check, package.as_deref(), manifest_path)?;
-        if server && code != crate::EXIT_BUILD_FAILED {
-            child = start_server(&target.dir);
+        if let Some(bin) = server {
+            if code != crate::EXIT_BUILD_FAILED {
+                child = start_server(&target.dir, bin);
+            }
         }
         println!("watching {} (Ctrl-C to stop)", target.dir.display());
         loop {
@@ -85,16 +90,28 @@ pub fn run(
     }
 }
 
-fn start_server(dir: &Path) -> Option<Child> {
+/// The binary `dev` keeps running: the web app if there is one, else the HTTP server.
+#[must_use]
+pub fn app_bin(dir: &Path) -> Option<&'static str> {
+    if dir.join("src/bin/web/main.rs").exists() || dir.join("src/bin/web.rs").exists() {
+        Some("web")
+    } else if dir.join("src/bin/server.rs").exists() {
+        Some("server")
+    } else {
+        None
+    }
+}
+
+fn start_server(dir: &Path, bin: &str) -> Option<Child> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     match Command::new(cargo)
         .current_dir(dir)
-        .args(["run", "--quiet", "--bin", "server"])
+        .args(["run", "--quiet", "--bin", bin])
         .spawn()
     {
         Ok(child) => Some(child),
         Err(e) => {
-            eprintln!("cargo triad: could not start the server: {e}");
+            eprintln!("cargo triad: could not start `--bin {bin}`: {e}");
             None
         }
     }
@@ -152,7 +169,20 @@ fn record(path: &Path, out: &mut BTreeMap<PathBuf, SystemTime>) {
 
 #[cfg(test)]
 mod tests {
-    use super::snapshot;
+    use super::{app_bin, snapshot};
+
+    #[test]
+    fn the_web_app_wins_over_the_http_server() {
+        let dir = std::env::temp_dir().join(format!("cargo-triad-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src/bin/web")).unwrap();
+        assert_eq!(app_bin(&dir), None);
+        std::fs::write(dir.join("src/bin/server.rs"), "").unwrap();
+        assert_eq!(app_bin(&dir), Some("server"));
+        std::fs::write(dir.join("src/bin/web/main.rs"), "").unwrap();
+        assert_eq!(app_bin(&dir), Some("web"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_snapshot_changes_when_a_source_file_changes() {

@@ -21,6 +21,7 @@ Each page marks every feature as **works today**, **written, not yet run**, or *
 | [testing.md](testing.md) | Scenarios, invariants, snapshots, runtime/HTTP/Postgres tests, the Ministack smoke test |
 | [patterns.md](patterns.md) | Several apps, event upcasting, commands that need outside data, projections, process managers, idempotency, auth hooks |
 | [cqrs-comparison.md](cqrs-comparison.md) | Read models, sagas, outbox and upcasting next to Marten, Wolverine and Axon: what exists, proposed APIs, roadmap |
+| [web.md](web.md) | Server-rendered UI with triad-rs-web: views, forms that send commands, live pages, the form check, security |
 | [infra.md](infra.md) | Env contract; Postgres, outbox, Ministack, Docker, AWS; security checklist |
 | [faq.md](faq.md) | Common errors and their fixes |
 | [status.md](status.md) | Works today, written-not-yet-run, and planned |
@@ -45,6 +46,7 @@ Each page marks every feature as **works today**, **written, not yet run**, or *
 | [ledger](../examples/ledger) | State-stored aggregate | `cargo test` |
 | [dunning](../examples/dunning) | Projection, policy dispatch and a trial-end timer | `cargo test` |
 | [tasks](../examples/tasks) + [tasks-server](../examples/tasks-server) | The tutorial's result | `cargo test`, manual curl run, PG 17 |
+| [bank-web](../examples/bank-web/README.md) | Live account page with triad-rs-web: forms as commands, `bank::Money` formatting | tests, Chromium smoke (manual) |
 | [bank-server](../examples/bank-server/README.md) | Reference service: Postgres, SQS outbox relay, S3 export, health checks | tests, Ministack smoke, PG 17 |
 | [local-ministack](../examples/local-ministack/README.md) | S3 + SQS emulation scripts | smoke test passed |
 | [docker](../examples/docker/README.md) | Static distroless image, Compose with Postgres + Ministack | config and hadolint only |
@@ -52,4 +54,4 @@ Each page marks every feature as **works today**, **written, not yet run**, or *
 
 ## Design
 
-[DESIGN.md](../design/DESIGN.md) holds the full design, the milestones and the decisions. [REVIEW-LOG.md](../design/REVIEW-LOG.md) lists the review findings and how each was handled. Background research is in [research/](../design/research/).
+[DESIGN.md](../design/DESIGN.md) holds the full design, the milestones and the decisions. [REVIEW-LOG.md](../design/REVIEW-LOG.md) lists the review findings and how each was handled. Background research is in [research/](../design/research/). Architecture decision records are in [adr/](adr/): [0001](adr/0001-web-adapter-axum-maud-datastar.md) builds the UI on the server (Axum + Maud + Datastar); the result is [web.md](web.md).
