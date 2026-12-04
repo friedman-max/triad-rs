@@ -25,6 +25,31 @@ fn app() -> Router {
         .with_state(rt)
 }
 
+async fn send_keyed(
+    app: &Router,
+    uri: &str,
+    body: &Value,
+    key: &str,
+) -> (StatusCode, String, Value) {
+    let request = Request::builder()
+        .method("POST")
+        .uri(uri)
+        .header("content-type", "application/json")
+        .header("idempotency-key", key)
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .map(|v| v.to_str().unwrap().to_owned())
+        .unwrap_or_default();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, content_type, json)
+}
+
 async fn send(
     app: &Router,
     method: &str,
@@ -66,6 +91,27 @@ async fn open_deposit_and_read_back() {
     let (status, _, body) = send(&app, "GET", "/accounts/acc-1", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["state"]["balance_cents"], 500);
+}
+
+#[tokio::test]
+async fn an_idempotency_key_replays_the_stored_result() {
+    let app = app();
+    let open = json!({"Open": {"owner": "ada", "overdraft_limit_cents": 0}});
+    let (status, _, first) = send_keyed(&app, "/accounts/idem-1/commands", &open, "open-ada").await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let (status, _, second) =
+        send_keyed(&app, "/accounts/idem-1/commands", &open, "open-ada").await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_eq!(second["version"], first["version"]);
+    assert_eq!(second["events"], first["events"]);
+    let other = json!({"Open": {"owner": "bob", "overdraft_limit_cents": 0}});
+    let (status, _, body) = send_keyed(&app, "/accounts/idem-1/commands", &other, "open-ada").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "triad.idempotency_mismatch");
+    let (status, _, loaded) = send(&app, "GET", "/accounts/idem-1", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(loaded["version"], 1);
+    assert_eq!(loaded["state"]["balance_cents"], 0);
 }
 
 #[tokio::test]
@@ -343,4 +389,81 @@ async fn a_panic_in_decide_is_a_problem_not_a_dropped_connection() {
     assert_eq!(body["code"], "triad.internal");
     assert_eq!(body["detail"], "internal error; see the server log");
     assert_eq!(rt.load::<Bomb>(&"b1".to_owned()).await.unwrap().version, 0);
+}
+
+fn api(dashboard: bool) -> Router {
+    let rt = Arc::new(Runtime::new(&bank::app(), MemoryStore::new()));
+    let api = triad_http::Api::new(rt)
+        .aggregate::<Account>()
+        .info("Bank", "1.2.3");
+    assert_eq!(
+        api.mounted(),
+        [("Account".to_owned(), "/accounts".to_owned())]
+    );
+    if dashboard { api.dev_dashboard() } else { api }.build()
+}
+
+#[tokio::test]
+async fn api_mounts_default_paths_model_and_openapi() {
+    let app = api(false);
+    let open = json!({"Open": {"owner": "alice", "overdraft_limit_cents": 0}});
+    let (status, _, body) = send(&app, "POST", "/accounts/a1/commands", Some(open)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _, model) = send(&app, "GET", "/model", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(model["aggregates"][0]["name"], "Account");
+    let (status, _, doc) = send(&app, "GET", "/openapi.json", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(doc["openapi"], "3.1.0");
+    assert_eq!(doc["info"]["title"], "Bank");
+    assert_eq!(doc["info"]["version"], "1.2.3");
+    assert!(doc["paths"]["/accounts/{id}/commands"]["post"].is_object());
+    // The dashboard is opt-in.
+    let (status, _, _) = send(&app, "GET", "/_triad", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn dev_dashboard_shows_streams_and_the_log() {
+    let app = api(true);
+    for body in [
+        json!({"Open": {"owner": "alice", "overdraft_limit_cents": 0}}),
+        json!({"Deposit": {"amount_cents": 500}}),
+    ] {
+        let (status, _, out) = send(&app, "POST", "/accounts/a1/commands", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{out}");
+    }
+    let request = Request::builder()
+        .uri("/_triad")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = response.into_body().collect().await.unwrap().to_bytes();
+    assert!(String::from_utf8_lossy(&html).contains("triad dev dashboard"));
+
+    let (_, _, routes) = send(&app, "GET", "/_triad/routes", None).await;
+    assert_eq!(
+        routes,
+        json!([{"aggregate": "Account", "base": "/accounts"}])
+    );
+
+    let (status, _, stream) = send(&app, "GET", "/_triad/streams/Account/a1", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(stream["version"], 2);
+    assert_eq!(stream["events"][1]["event_type"], "Deposited");
+    assert_eq!(
+        stream["events"][1]["payload"]["Deposited"]["amount_cents"],
+        500
+    );
+
+    let (_, _, log) = send(&app, "GET", "/_triad/log?after=1&limit=10", None).await;
+    let records = log["records"].as_array().unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["position"], 2);
+    assert_eq!(records[0]["stream_id"], "a1");
+
+    let (status, ct, _) = send(&app, "GET", "/_triad/streams/Nope/a1", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(ct, "application/problem+json");
 }

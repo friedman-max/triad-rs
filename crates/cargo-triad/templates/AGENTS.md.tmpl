@@ -41,5 +41,7 @@ Rules (the gate enforces most of them):
    *before* the `when` they apply to. Rename `TODO…` stub scenarios.
 7. `evolve` must be total (use saturating or checked arithmetic).
 8. Only use features that exist. triad-rs is pre-release; `#[derive(Model)]`, property tests,
-   simulation, OpenAPI and `triad dev` are planned, not built (see the triad-rs docs/status.md).
+   simulation and snapshots are planned, not built (see the triad-rs docs/status.md).
+   `cargo triad add aggregate NAME` scaffolds a new aggregate; `cargo triad mcp` serves the
+   model to an agent; `cargo triad describe --openapi` prints the HTTP contract.
 9. Never run anything against real cloud accounts unless the user asked for exactly that.

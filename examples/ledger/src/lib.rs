@@ -1,5 +1,11 @@
 //! A tiny **state-stored** example: the same gate and the same scenarios work whether an
 //! aggregate is event-sourced (`bank`) or state-stored (this crate).
+//!
+//! It also shows the derives: `#[derive(Variants)]` gives every command and event variant a
+//! wire-name constant (`LedgerEvent::RECORDED`), and `#[derive(DomainError)]` puts each error's
+//! code, HTTP status and hint on the variant. The declaration then uses constants instead of
+//! strings, and docs come from the `///` comments. Compare with `bank`, which writes the same
+//! things by hand.
 
 use thiserror::Error;
 use triad_core::prelude::*;
@@ -17,7 +23,7 @@ pub struct Ledger {
 }
 
 /// Commands accepted by [`Ledger`].
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema, Variants)]
 pub enum LedgerCommand {
     /// Record one entry.
     Record {
@@ -29,7 +35,7 @@ pub enum LedgerCommand {
 }
 
 /// Events emitted by [`Ledger`].
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema, Variants)]
 pub enum LedgerEvent {
     /// An entry was recorded.
     Recorded {
@@ -41,23 +47,20 @@ pub enum LedgerEvent {
 }
 
 /// Domain errors for [`Ledger`].
-#[derive(Clone, Debug, PartialEq, Eq, Error, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Error, Serialize, JsonSchema, DomainError)]
 pub enum LedgerError {
     /// Zero-amount entries are meaningless.
     #[error("amount must not be zero")]
+    #[triad(
+        code = "ledger.zero_amount",
+        http = 422,
+        hint = "Send a non-zero amount."
+    )]
     ZeroAmount,
     /// The ledger is full.
     #[error("ledger already has {MAX_ENTRIES} entries")]
+    #[triad(code = "ledger.full", http = 409, hint = "Start a new ledger.")]
     Full,
-}
-
-impl DomainError for LedgerError {
-    fn code(&self) -> &'static str {
-        match self {
-            Self::ZeroAmount => "ledger.zero_amount",
-            Self::Full => "ledger.full",
-        }
-    }
 }
 
 impl Aggregate for Ledger {
@@ -99,25 +102,19 @@ impl Aggregate for Ledger {
     }
 
     fn declaration() -> Declaration {
+        use LedgerCommand as C;
+        use LedgerError as Err;
+        use LedgerEvent as E;
         Declaration::new()
             .doc("A tiny running ledger, persisted as a state row.")
             .command(
-                CommandDecl::new("Record")
-                    .doc("Record one entry.")
-                    .emits(["Recorded"])
-                    .errors(["ledger.zero_amount", "ledger.full"]),
+                CommandDecl::new(C::RECORD)
+                    .emits([E::RECORDED])
+                    .errors([Err::ZERO_AMOUNT, Err::FULL]),
             )
-            .event(EventDecl::new("Recorded").doc("An entry was recorded."))
-            .error(
-                ErrorDecl::new("ledger.zero_amount")
-                    .http(422)
-                    .hint("Send a non-zero amount."),
-            )
-            .error(
-                ErrorDecl::new("ledger.full")
-                    .http(409)
-                    .hint("Start a new ledger."),
-            )
+            .command_docs_of::<C>()
+            .events_of::<E>()
+            .errors_of::<Err>()
     }
 
     fn invariants() -> Vec<Invariant<Self>> {
@@ -153,11 +150,11 @@ impl Spec for Ledger {
                 }),
             Self::scenario("A zero amount is rejected")
                 .when(record(0))
-                .then_error("ledger.zero_amount"),
+                .then_error(LedgerError::ZERO_AMOUNT),
             Self::scenario("A full ledger rejects further entries")
                 .given([recorded(1), recorded(1), recorded(1)])
                 .when(record(1))
-                .then_error("ledger.full"),
+                .then_error(LedgerError::FULL),
         ]
     }
 }

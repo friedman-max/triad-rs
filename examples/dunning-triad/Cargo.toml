@@ -1,0 +1,15 @@
+[package]
+name = "dunning-triad"
+description = "The `triad` binary for the dunning example."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+dunning = { path = "../dunning" }
+triad-cli.workspace = true
+
+[lints]
+workspace = true

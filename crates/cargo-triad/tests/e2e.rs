@@ -532,3 +532,107 @@ fn a_build_failure_that_is_not_a_compile_error_is_a_setup_error() {
     assert!(stderr.contains("reported no compiler error"), "{stderr}");
     let _ = std::fs::remove_dir_all(&parent);
 }
+
+#[test]
+fn add_aggregate_writes_a_module_that_passes_the_gate() {
+    if !in_checkout() {
+        return;
+    }
+    let _serial = serial();
+    let parent = fresh_dir("add");
+    let project = scaffold(&parent, "my-shop");
+    let (code, stdout, stderr) = triad(&project, &["add", "aggregate", "LineItem"]);
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert!(project.join("src/line_item.rs").exists());
+    let lib = std::fs::read_to_string(project.join("src/lib.rs")).unwrap();
+    assert!(lib.contains("pub mod line_item;"), "{lib}");
+    assert!(
+        lib.contains(".aggregate::<line_item::LineItem>(Persistence::EventSourced)"),
+        "{lib}"
+    );
+
+    // 6 Task scenarios plus 3 generated ones, all passing, every command covered.
+    let (code, stdout, stderr) = triad(&project, &["check", "--strict"]);
+    assert_eq!(
+        (code, stdout.trim()),
+        (0, "9 scenarios, 0 failed, PASS"),
+        "{stderr}"
+    );
+    let (_, stdout, _) = triad(&project, &["describe"]);
+    assert!(stdout.contains("LineItem [event_sourced]"), "{stdout}");
+    let (_, stdout, _) = triad(&project, &["describe", "--json", "--no-schemas"]);
+    assert!(stdout.contains("\"line_item.already_exists\""), "{stdout}");
+
+    // Adding it again, or a bad name, is refused without touching anything.
+    let (code, _, stderr) = triad(&project, &["add", "aggregate", "LineItem"]);
+    assert_eq!(code, 2);
+    assert!(stderr.contains("already exists"), "{stderr}");
+    let (code, _, stderr) = triad(&project, &["add", "aggregate", "line_item"]);
+    assert_eq!(code, 2);
+    assert!(stderr.contains("UpperCamelCase"), "{stderr}");
+    assert_eq!(
+        std::fs::read_to_string(project.join("src/lib.rs")).unwrap(),
+        lib
+    );
+}
+
+#[test]
+fn new_with_postgres_adds_a_server_that_builds() {
+    if !in_checkout() {
+        return;
+    }
+    let _serial = serial();
+    let parent = fresh_dir("with");
+    let out = tool()
+        .current_dir(&parent)
+        .args([
+            "triad",
+            "new",
+            "my-api",
+            "--with",
+            "http,postgres",
+            "--path-to-triad",
+        ])
+        .arg(repo_root())
+        .output()
+        .unwrap();
+    let (stdout, stderr) = text(&out);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(stdout.contains("cargo run --bin server"), "{stdout}");
+    let project = parent.join("my-api");
+    let _ = std::fs::copy(repo_root().join("Cargo.lock"), project.join("Cargo.lock"));
+    let manifest = std::fs::read_to_string(project.join("Cargo.toml")).unwrap();
+    for dep in [
+        "triad-http",
+        "triad-runtime",
+        "triad-store-postgres",
+        "tokio",
+        "axum",
+    ] {
+        assert!(
+            manifest.contains(&format!("\n{dep} = ")),
+            "{dep}: {manifest}"
+        );
+    }
+    let server = std::fs::read_to_string(project.join("src/bin/server.rs")).unwrap();
+    assert!(server.contains("PostgresStore") && server.contains("my_api::app()"));
+
+    let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cargo
+        .current_dir(&project)
+        .env("CARGO_TARGET_DIR", shared_target())
+        .args(["build", "--quiet", "--bin", "server"]);
+    if std::env::var_os("TRIAD_E2E_OFFLINE").is_some() {
+        cargo.arg("--offline");
+    }
+    let built = cargo.output().unwrap();
+    let (stdout, stderr) = text(&built);
+    assert!(built.status.success(), "{stdout}{stderr}");
+    // The gate is unaffected by the extra binary.
+    let (code, stdout, stderr) = triad(&project, &["check", "--strict"]);
+    assert_eq!(
+        (code, stdout.trim()),
+        (0, "6 scenarios, 0 failed, PASS"),
+        "{stderr}"
+    );
+}

@@ -4,7 +4,7 @@ use std::panic::{AssertUnwindSafe, Location, catch_unwind};
 
 use serde_json::Value;
 
-use crate::aggregate::{Persistence, Spec};
+use crate::aggregate::{Declaration, Persistence, Spec};
 use crate::catalog::{
     AggregateModel, CATALOG_VERSION, Catalog, CommandModel, ErrorModel, EventModel, InvariantModel,
     RustTypes, Schemas, compute_coverage, model_hash,
@@ -17,6 +17,7 @@ pub(crate) trait Registered: Send + Sync {
     fn name(&self) -> &'static str;
     fn model(&self) -> AggregateModel;
     fn run_scenarios(&self, runner: &str) -> Vec<ScenarioResult>;
+    fn declaration(&self) -> Option<Declaration>;
 }
 
 struct Entry<A: Spec> {
@@ -59,6 +60,11 @@ impl<A: Spec> Registered for Entry<A> {
                 build_error: Some(panic_message(payload.as_ref())),
             }
         })
+    }
+
+    fn declaration(&self) -> Option<Declaration> {
+        // User code; a panic is already reported by `model()` as `build_error`.
+        catch_unwind(A::declaration).ok()
     }
 
     fn run_scenarios(&self, runner: &str) -> Vec<ScenarioResult> {
@@ -235,6 +241,18 @@ impl App {
     /// Problems found while building the registry (reported by `check`).
     pub fn registration_errors(&self) -> &[String] {
         &self.registration_errors
+    }
+
+    /// Each registered aggregate's name and [`Declaration`], built once.
+    ///
+    /// Adapters that run commands (the runtime) call this once at startup instead of calling
+    /// `A::declaration()` on every command or stored event. An aggregate whose `declaration()`
+    /// panics is left out; [`catalog`](Self::catalog) reports it as a build error.
+    pub fn declarations(&self) -> Vec<(&'static str, Declaration)> {
+        self.aggregates
+            .iter()
+            .filter_map(|a| a.declaration().map(|d| (a.name(), d)))
+            .collect()
     }
 
     /// Builds the catalog. Pure: connects to nothing and runs no scenarios.

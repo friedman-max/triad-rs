@@ -1,0 +1,21 @@
+[package]
+name = "bench-triad-rs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Not a member of the triad-rs workspace: `scripts/check.sh` does not build the benchmark.
+[workspace]
+
+[dependencies]
+tasks = { path = "../../examples/tasks" }
+triad-http = { package = "triad-rs-http", path = "../../crates/triad-http" }
+triad-runtime = { package = "triad-rs-runtime", path = "../../crates/triad-runtime" }
+triad-store-postgres = { package = "triad-rs-store-postgres", path = "../../crates/triad-store-postgres" }
+axum = { version = "0.8", default-features = false, features = ["json", "tokio", "http1"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

@@ -1,0 +1,23 @@
+//! The HTTP service: `cargo run --bin server`, then open <http://127.0.0.1:3000/_triad>.
+//!
+//! Routes: `POST /tasks/{id}/commands`, `GET /tasks/{id}`, `GET /model`, `GET /openapi.json`
+//! and the dev dashboard at `/_triad`. Commands run through `triad-runtime`, which checks every
+//! result against the model's declaration before anything is stored.
+
+use std::sync::Arc;
+
+use triad_http::Api;
+use triad_runtime::{MemoryStore, Runtime};
+use {{ident}}::Task;
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    let runtime = Arc::new(Runtime::new(&{{ident}}::app(), MemoryStore::new()));
+    // The dashboard is unauthenticated: keep it for local development and drop
+    // `.dev_dashboard()` before you deploy.
+    let app = Api::new(runtime).aggregate::<Task>().dev_dashboard().build();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
+    println!("store: in-memory (data is lost on restart)");
+    println!("listening on http://127.0.0.1:3000 (dashboard: http://127.0.0.1:3000/_triad)");
+    axum::serve(listener, app).await
+}

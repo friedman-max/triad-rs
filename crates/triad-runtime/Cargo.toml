@@ -25,12 +25,16 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { version = "1", features = ["time"] }
+uuid = { version = "1", features = ["v7"] }
+tracing = "0.1"
 
 [dev-dependencies]
 schemars.workspace = true
 bank = { path = "../../examples/bank" }
+dunning = { path = "../../examples/dunning" }
 ledger = { path = "../../examples/ledger" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
 [lints]
 workspace = true

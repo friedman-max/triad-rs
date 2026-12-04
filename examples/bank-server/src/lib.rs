@@ -24,7 +24,7 @@ use axum::{Json, Router};
 use bank::Account;
 use serde_json::{Value, json};
 use triad_core::Aggregate as _;
-use triad_http::{Problem, aggregate_routes, model_routes};
+use triad_http::{Api, Problem};
 use triad_runtime::{
     MemoryStore, NewEvent, OutboxMessage, Runtime, Store, StoreError, StoredEvent,
 };
@@ -256,13 +256,20 @@ async fn export(
 
 /// The full HTTP surface.
 pub fn router(state: AppState) -> Router {
+    // `/accounts/{id}/commands`, `/accounts/{id}`, `/model` and `/openapi.json`. The dev
+    // dashboard is only mounted when `TRIAD_DEV_DASHBOARD=1`, which no deployment sets.
+    let api = Api::new(state.runtime.clone()).aggregate::<Account>();
+    let api = if std::env::var("TRIAD_DEV_DASHBOARD").is_ok_and(|v| v == "1") {
+        api.dev_dashboard()
+    } else {
+        api
+    };
     Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/accounts/{id}/export", post(export))
-        .merge(aggregate_routes::<Account, AnyStore>("/accounts").with_state(state.runtime.clone()))
-        .merge(model_routes::<AnyStore>().with_state(state.runtime.clone()))
         .with_state(state)
+        .merge(api.build())
 }
 
 /// Publishes pending outbox rows to SQS forever (at-least-once: a crash between send and mark

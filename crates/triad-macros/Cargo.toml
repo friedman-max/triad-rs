@@ -1,0 +1,24 @@
+[package]
+name = "triad-rs-macros"
+description = "Derive macros for triad-rs: DomainError (codes, HTTP statuses, hints) and Variants (wire names)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["triad","ddd","derive","event-sourcing"]
+categories = ["development-tools", "rust-patterns"]
+
+[lib]
+name = "triad_macros"
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["derive", "parsing", "printing", "proc-macro", "clone-impls"], default-features = false }
+
+[lints]
+workspace = true

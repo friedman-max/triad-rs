@@ -1,0 +1,11 @@
+# 2026-12-04T05:42:23Z Linux 6.18.44-fc-v1252 x86_64, 4 CPUs; server on 0-1, oha on 2-3; 10s per cell after 3s warm-up
+impl	endpoint	conc	req_s	p50_ms	p95_ms	p99_ms	status	server_cpu_pct	server_rss_mib
+triad-rs	health	16	159377	0.09	0.2	0.3	200:1594699	175	9
+triad-rs	read	16	21720	0.7	1.22	1.65	200:217267	126	10
+triad-rs	create	16	5369	2.83	4.23	5.36	200:53698	90	10
+triad-rs	health	64	198417	0.24	0.63	2.31	200:1985242	181	10
+triad-rs	read	64	19870	2.88	5.28	6.17	200:198826	128	12
+triad-rs	create	64	4701	13.31	17.85	21.37	200:46991	89	13
+triad-rs	health	256	211767	0.66	4.66	5.78	200:2120905	186	16
+triad-rs	read	256	18901	13.87	18.18	21.25	200:188983	120	20
+triad-rs	create	256	5077	48.77	61.33	71.76	200:50581	92	22

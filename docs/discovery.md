@@ -4,7 +4,7 @@ You have an idea ("a tool library for the neighbourhood") and no model yet. This
 
 - **What works today:** everything that touches `cargo triad` or the model code. The three gate runs in the worked example below were run on 2026-12-03 and are replayed by `crates/cargo-triad/tests/e2e.rs`, using the files in `crates/cargo-triad/tests/fixtures/`.
 - **What is a method, not a tool:** event storming, the glossary and the interview are techniques that you or your agent do on paper or in Markdown. Triad has no discovery command and nothing here generates the model for you. The tooling starts at `cargo triad new`.
-- **Planned, not built:** policies as code (process managers) and read models (projections) are designed ([DESIGN.md](DESIGN.md)) but do not exist yet. Where this guide mentions them, it says what to do today.
+- **Runners exist.** A policy is `drive_policy` and a read model is `project` ([patterns.md](patterns.md), [examples/dunning](../examples/dunning)). This guide still treats the workshop notes as a method: nothing here generates the model for you.
 - **Time:** about 30 minutes. **Prerequisites:** [quickstart](quickstart.md) (the tool installed).
 
 | Step | You produce |
@@ -53,8 +53,8 @@ Write one line per term, in the experts' words. Record what a term does **not** 
 | Aggregate (yellow) | `impl Aggregate`: pure `decide(&self, command, ctx)` and `evolve(&mut self, event)`. This is Jérémie Chassaing's [decider pattern](https://thinkbeforecoding.com/post/2021/12/17/functional-event-sourcing-decider) (`decide: Command -> State -> Event list`, `evolve: State -> Event -> State`) | works today |
 | Rule that must always hold | Either a check in `decide` that returns a coded error, or an `Invariant` checked after every event in every scenario | works today |
 | Hot spot | A question in `docs/domain/`; does not enter the model until answered | method |
-| Policy (lilac): "when X, do Y" | A process manager reacting to events | **planned**. Today: the outbox plus a relay (`bank-server` shows SQS), or application code that sends the next command |
-| Read model (green) | A projection of events | **planned**. Today: read the aggregate's state (`GET /{base}/{id}`), or query your own tables from the outbox |
+| Policy (lilac): "when X, do Y" | `Policy::react` plus `drive_policy`, or a process aggregate such as `examples/dunning` | works today |
+| Read model (green) | `project` over `read_all`, checkpointed by name | works today |
 | External system (pink) | An adapter crate | works today for Postgres, SQS, S3 (examples) |
 
 **Finding aggregates.** An aggregate is a *consistency boundary*: the set of things that must be correct together, in one transaction. Vaughn Vernon's [Effective Aggregate Design](https://www.dddcommunity.org/library/vernon_2011/) gives four rules that carry straight over:
@@ -62,7 +62,7 @@ Write one line per term, in the experts' words. Record what a term does **not** 
 1. **Protect true invariants inside the boundary.** Ask "what must never be false, even for a moment?". A tool is on loan to at most one member: that is an invariant, so check-out and return belong to the same aggregate.
 2. **Design small aggregates.** One tool, not "the whole library". Big aggregates mean contention (Triad's runtime uses optimistic concurrency per aggregate id) and slow, tangled `decide` functions.
 3. **Refer to other aggregates by id only.** A `Loan` event holds a member id, not a `Member`.
-4. **Use eventual consistency outside the boundary.** If "a member may hold at most 3 tools" spans many tools, do not make one giant aggregate: either a `Member` aggregate owns that count, or a policy enforces it after the fact (**planned**), and the business must accept the delay.
+4. **Use eventual consistency outside the boundary.** If "a member may hold at most 3 tools" spans many tools, do not make one giant aggregate: either a `Member` aggregate owns that count, or a policy enforces it after the fact (`drive_policy`), and the business must accept the delay.
 
 **Invariants versus validation.** Input shape ("the name is 1 to 80 characters") is a rule of one command; give it a coded error such as `tool.invalid_name`. A relationship between parts of state ("on loan means there is a borrower") is an invariant; write it as an `Invariant`. Both are exercised by scenarios.
 
@@ -120,8 +120,8 @@ Rules of thumb: every command gets one happy-path scenario; every rule gets at l
 | Events | `Registered`, `CheckedOut { member, due_at_ms }`, `Returned { at_ms }` |
 | Invariant | on loan if and only if there is a borrower and a due date |
 | Errors | `tool.already_registered`, `tool.invalid_name`, `tool.not_registered`, `tool.already_on_loan`, `tool.invalid_loan_length`, `tool.not_on_loan` |
-| Policy | "When a loan is overdue, remind the member": **planned** (process manager); out of scope for the first model |
-| Read model | "Who has what": **planned** (projection); today `GET` the tool's state |
+| Policy | "When a loan is overdue, remind the member": `drive_policy` or a timer (`docs/patterns.md`). Park it until the first model passes the gate |
+| Read model | "Who has what": `project`, or `GET` the tool's state for the first model |
 | Persistence | `EventSourced`: the librarians want the history ("who had it last month") |
 | Contexts | One. `Member` registration is someone else's concern for now; `member` is just an id |
 
@@ -141,7 +141,7 @@ mkdir -p docs/domain
 | Registered | Register, librarian | Tool | |
 | CheckedOut | CheckOut, librarian for a member | Tool | due date = now + days |
 | Returned | Return, librarian | Tool | |
-| ReminderSent | (policy, planned) | | hot spot: wording of the reminder |
+| ReminderSent | (policy or timer; see patterns.md) | | hot spot: wording of the reminder |
 ```
 
 **Write the aggregate.** Replace `src/lib.rs` (the scaffold's `Task`) with `Tool`. Every part follows the decisions above; for example the heart of it is `decide`:
@@ -213,7 +213,7 @@ You now have a first model whose rules are examples that run. From here: add `Re
 
 ## Let the agent run it
 
-The `triad-discovery` skill (also copied into every project made by `cargo triad new`) turns this guide into an interview workflow: it asks the questions above one topic at a time, runs `cargo triad new` first (in a directory you choose, outside any Cargo workspace) so that every note lands inside the project, writes `docs/domain/glossary.md`, `events.md` and `aggregates.md` from templates, then writes stub scenarios from the examples and loops on `cargo triad check --json --strict` until it passes. In Claude Code the entry point is `/triad-rs:discover <your idea>`. The agent never invents features: policies and read models stay in the notes as **planned** until they exist. See [skills.md](skills.md).
+The `triad-discovery` skill (also copied into every project made by `cargo triad new`) turns this guide into an interview workflow: it asks the questions above one topic at a time, runs `cargo triad new` first (in a directory you choose, outside any Cargo workspace) so that every note lands inside the project, writes `docs/domain/glossary.md`, `events.md` and `aggregates.md` from templates, then writes stub scenarios from the examples and loops on `cargo triad check --json --strict` until it passes. In Claude Code the entry point is `/triad-rs:discover <your idea>`. The agent never invents features. Policies and read models use `drive_policy` and `project` ([patterns.md](patterns.md)); anything else that is not in [status.md](status.md) stays planned. See [skills.md](skills.md).
 
 ## Further reading
 

@@ -3,6 +3,11 @@
 use thiserror::Error;
 use triad_core::prelude::*;
 
+/// Compiles the repository README's Rust example as a doctest, so it cannot drift from the API.
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+struct ReadmeDoctests;
+
 /// Lifecycle of a task.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum Status {

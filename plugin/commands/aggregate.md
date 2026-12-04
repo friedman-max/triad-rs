@@ -18,7 +18,7 @@ Change requested: $ARGUMENTS
    - run `check --json`. It reports `command_not_declared` and `event_not_declared` with stubs. Complete the declaration with `.doc`, `.emits` and `.errors`, and give every new error an `ErrorDecl` with `.http` and `.hint`.
 3. **New aggregate:** follow `docs/tutorial.md` steps 2–7, then register it in `app()` with the persistence the user asked for. If they did not say, choose `EventSourced` when history matters and `StateStored` otherwise, and state your choice.
 4. Write scenarios: a happy path, and one per declared error. Repeat until `check --json --strict` exits 0.
-5. Never rename or remove event variants that may already be stored. Event versioning is planned, not built.
+5. Never rename or remove a stored event, or add a required field, without bumping `EventDecl` version and registering an upcaster. `cargo triad check --against` the previous catalog enforces this.
 6. If the project has a snapshot test, run `TRIAD_UPDATE=1 cargo test -q -p <app> --test snapshot`. In the triad-rs repository finish with `scripts/check.sh` (exit 0). In a standalone project finish with `cargo test` and `cargo triad check --strict`.
 
 Summarize what was added and paste the new `describe` output.

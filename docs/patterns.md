@@ -68,40 +68,79 @@ loop {
     if page.is_empty() { break; }
     for record in &page {
         cursor = record.position;
-        // apply record.payload to the read model
+        // apply the record to the read model
     }
 }
 ```
 
-`fold_log` is that loop for one page. Rebuild by starting at position 0. The outbox is the
-delivery queue for the relay, not the projection source: `mark_published` is global, so two
-consumers cannot share it.
+Payloads in the log are stored as they were written, so an event recorded before a schema
+bump still has its old shape. Decode with `decode_record::<A>(&A::declaration(), record)`,
+which runs the declared upcasters, instead of `serde_json::from_value(record.payload)`. Build
+the declaration once, outside the loop. `drive_policy` decodes this way already.
+
+`fold_log` is that loop for one page. The runner is `project(store, name, batch, apply)`. It
+reads after the checkpoint named `name`, calls `apply` for each record, then writes the
+checkpoint once. A crash before that write replays the page, so `apply` must be idempotent
+(ignore an event id you have already folded). `reset_projection` sets the checkpoint to 0.
+`FollowReport` is the last position, the log head, the lag (`head - position`) and how many
+records this call applied. One call reads one page; call it again while `lag` is greater than
+zero. The outbox is the delivery queue for the relay, not the projection source:
+`mark_published` is global, so two consumers cannot share it.
+
+## Commands that need data from elsewhere
+
+`decide` cannot do IO, so a command that depends on another system (a price, a credit check, whether an email is taken) takes one of three shapes:
+
+- **Look it up first and put it in the command.** The HTTP handler or caller fetches the price and sends `Order::AddLine { sku, unit_price_cents }`. `decide` validates what it was given, and a scenario can state "a line at 0 cents is rejected" without a fake service. Use this when the caller is trusted, or when the value is checked again later.
+- **Decide, then react.** `decide` records the intent (`PaymentRequested`). A policy ([below](#process-managers-and-policies)) calls the payment provider and sends the outcome back as a command (`RecordPayment` or `RecordPaymentFailure`). Use this when the IO is slow, can fail, or must not happen twice.
+- **Keep the invariant in one aggregate.** "Email must be unique" across users is a set rule. Model the set as its own aggregate (`EmailRegistry`, keyed by the normalized email) and claim the email there before creating the user.
 
 ## Process managers and policies
 
-Two shapes:
+Two shapes, and both are driven by code in `triad-runtime`:
 
 - **The process is an aggregate.** Dunning, a saga step, anything that must remember where it
-  is: model it as its own aggregate. A driver reads `read_all` (or the outbox, if it is the
-  only consumer) and calls `Runtime::execute` with the next command. `decide` stays pure and
-  idempotent because the state remembers what it has already done.
-- **The reaction is stateless.** Implement `Policy`. `react` turns one source event plus
-  `EventMeta` into `Intent`s (`aggregate`, `id`, command JSON). The caller deserializes and
-  executes them. The runtime does not dispatch intents itself, so a policy cannot hide a write
-  inside `decide`.
+  is: model it as its own aggregate. `decide` stays pure. The example is
+  [`examples/dunning`](../examples/dunning): `Subscription` emits `PaymentFailed`, and `Dunning`
+  counts distinct payment ids and emits `Escalated` on the third.
+- **The reaction names the next command.** Implement `Policy`. `react` takes the source event
+  and a `PolicyContext` (metadata, stream id, event id, log position) and returns `Intent`s
+  (`aggregate`, `id`, command JSON). `drive_policy` deserializes each new event for
+  `P::Source`, calls `react`, and awaits your `dispatch` closure. The checkpoint is written
+  after every record whose dispatches returned `Ok`, including events the policy ignores, so
+  lag reaches zero. A failed dispatch is retried. Dispatch with
+  `ExecuteOptions::idempotent` and the event id as the key: delivery is at-least-once.
 
-There is no timer service. A process aggregate stores the time it cares about (`ctx.now_ms` or
-a field on the command) and an external scheduler sends the command when that time arrives.
+`drive_policy` does not itself call `Runtime::execute`. The closure does, which keeps a policy
+from hiding a write inside `decide`. The dunning saga test
+(`crates/triad-runtime/tests/dunning.rs`) runs both policies on one `MemoryStore`.
+
+## Timers
+
+`schedule(store, &NewTimer { id, due_ms, aggregate, stream_id, command })` stores a command
+for a future logical time. `due_ms` is the caller's clock, the same clock as `Ctx.now_ms`, not
+the database clock. Scheduling the same id again does nothing. `fire_due(store, now_ms,
+lease_ms, limit, fire)` claims due timers whose lease has expired (`FOR UPDATE SKIP LOCKED` on
+Postgres), runs `fire`, and marks a timer complete only when `fire` returns `Ok`. A crash
+before completion, or a lease that expires first, delivers the timer again. Use the timer id
+as the command's idempotency key. `examples/dunning` schedules `EndTrial` at `ends_ms` and the
+test jumps the clock from 500 to 1000.
 
 ## Idempotency
 
-The supported pattern is inside `decide`: the command carries the key (a payment id, an
-idempotency token) and the state remembers the keys it has already applied, emitting no events
-the second time. That decision is saved in the same transaction as the events.
+Two layers, and they compose:
 
-An HTTP `Idempotency-Key` checked in a side table is not transactional with the command. There
-is no hook that writes application rows in the store's transaction. Use the domain key when a
-retry must not double-apply.
+- **Inside `decide`.** The command carries a domain id (a payment id) and the state remembers
+  it, emitting no events the second time. That is how `Dunning` ignores a repeated payment.
+- **Around the command.** `ExecuteOptions::idempotent(key)` (HTTP: the `Idempotency-Key`
+  header) stores the command's fingerprint and its result in the same transaction as the
+  events or the state row. The same key and the same command return the stored events and
+  state and do not append again. A different command with that key is
+  `triad.idempotency_mismatch` (HTTP 409). Postgres takes a transaction advisory lock on the
+  key, so two concurrent requests append once. A no-op success is stored too.
+
+Domain errors are not stored. A rejected command can be retried with the same key after the
+state changes. The fingerprint is the JSON of the command. Keys do not expire.
 
 ## Optimistic concurrency
 

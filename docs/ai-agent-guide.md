@@ -125,18 +125,17 @@ Fix the cause the message names. Do not weaken the expectation unless the behavi
 
 None of these exist yet:
 
-- `#[derive(Model)]`;
-- `triad test`, `triad dev`, `triad diff` (the snapshot diff and `check --against` exist; a `triad diff` command does not);
+- `#[derive(Model)]` (the smaller `#[derive(Variants)]` and `#[derive(DomainError)]` exist);
+- `triad test`, `triad diff` (the snapshot diff and `check --against` exist; a `triad diff` command does not);
 - the `affected`, `path` and `explain_error` queries;
-- an MCP server;
+- MCP resources and prompts (the `cargo triad mcp` server has tools only);
 - property tests (`triad-test`) and simulation (`triad-sim`);
-- a hosted projection or process-manager runtime (the `read_all` log, `Policy`, and the process-as-aggregate pattern exist; see [patterns.md](patterns.md));
-- OpenAPI and AsyncAPI output;
-- transactional HTTP idempotency keys (a key inside `decide` works today);
+- AsyncAPI output (OpenAPI exists: `describe --openapi`);
+- persistent snapshots (`Runtime::with_state_cache` is in memory);
 - a built-in identity system (`AggregateRoute::authorize` is the hook);
 - SNS fan-out or other brokers;
 - generated IaC.
 
-`cargo install cargo-triad` works. 0.1.0 is the published release.
+`cargo install cargo-triad` from crates.io installs 0.1.0. This repository is 0.2.0 and is not published; see [upgrading.md](upgrading.md). Projections, policies, idempotency keys and timers are in [patterns.md](patterns.md).
 
 If a task needs one of them, say that it is planned (see [status.md](status.md)) and propose a manual alternative.

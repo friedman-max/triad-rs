@@ -148,7 +148,12 @@ pub fn select(
     }
 }
 
-fn locate(package: Option<&str>, manifest_path: Option<&Path>) -> Result<Target, String> {
+/// Finds the model binary target: `-p PKG`, else the package of the current directory, else the
+/// only candidate.
+///
+/// # Errors
+/// No project, no model binary, or several and none picked.
+pub fn locate(package: Option<&str>, manifest_path: Option<&Path>) -> Result<Target, String> {
     let meta = metadata(manifest_path)?;
     let cwd = std::env::current_dir().map_err(|e| format!("cannot read the current dir: {e}"))?;
     let cwd = cwd.canonicalize().unwrap_or(cwd);

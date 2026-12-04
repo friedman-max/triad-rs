@@ -6,9 +6,9 @@
 //! [`Intent`]s the caller executes. Neither kind runs inside [`Runtime::execute`](crate::Runtime::execute);
 //! the caller owns the loop, which keeps the domain free of hidden dispatch.
 //!
-//! Idempotency that has to be exactly-once with the command belongs in `decide` (the command
-//! carries the key, the state remembers it). An HTTP `Idempotency-Key` checked in a side table
-//! is not transactional with the event write; there is no store hook for that yet.
+//! Idempotency that has to be exactly-once with the command can live in `decide` (the command
+//! carries the key) or in [`crate::ExecuteOptions::idempotent`], which stores the result in the
+//! same transaction as the events.
 
 use serde_json::Value;
 use triad_core::Aggregate;
@@ -26,16 +26,29 @@ pub struct Intent {
     pub command: Value,
 }
 
+/// Where an event sat in the log when a policy saw it.
+pub struct PolicyContext<'a> {
+    /// Actor, tenant, and correlation copied from the command that wrote the event.
+    pub meta: &'a EventMeta,
+    /// Aggregate instance that emitted the event.
+    pub stream_id: &'a str,
+    /// Stable id of the stored event.
+    pub event_id: &'a str,
+    /// Global log position.
+    pub position: u64,
+}
+
 /// A pure reaction from one aggregate's events to commands.
 ///
-/// The caller deserializes each [`LogRecord`], calls `react`, and executes the intents.
-/// Keeping that loop outside the runtime means a policy cannot hide a write inside `decide`.
+/// [`crate::drive_policy`] deserializes each log record, calls `react`, and the caller executes
+/// the intents. Keeping that loop outside `decide` means a policy cannot hide a write inside the
+/// aggregate.
 pub trait Policy {
     /// Aggregate whose events this policy handles.
     type Source: Aggregate;
 
     /// Commands to run because `event` happened. Empty when the event is irrelevant.
-    fn react(event: &<Self::Source as Aggregate>::Event, meta: &EventMeta) -> Vec<Intent>;
+    fn react(event: &<Self::Source as Aggregate>::Event, ctx: &PolicyContext<'_>) -> Vec<Intent>;
 }
 
 /// Reads one page of the global log and folds it into `apply`.

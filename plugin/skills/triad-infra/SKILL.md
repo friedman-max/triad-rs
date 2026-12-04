@@ -101,10 +101,8 @@ It needs Rust 1.88+ because of the AWS SDK.
 
 ## Planned (not built)
 
-- `triad dev`;
+- a dev loop that starts Postgres and the emulators (`cargo triad dev` reruns the gate and restarts the server only);
 - an SNS or other broker abstraction (`triad-bus`);
-- idempotency keys;
 - authentication;
-- OpenAPI;
 - RDS password-rotation handling;
 - IaC generated from the model.

@@ -1,0 +1,18 @@
+[package]
+name = "dunning"
+description = "A subscription and a dunning process: the projection and timer example."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+triad-core.workspace = true
+serde.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

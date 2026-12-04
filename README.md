@@ -1,110 +1,238 @@
 # triad-rs
 
-**Write your domain model once, as ordinary Rust. It becomes the spec, the test suite, the docs and the AI's context.**
+**Write your domain model once, as ordinary Rust: aggregates, commands, events, errors and scenarios. The tests, the coverage gate, the HTTP API and its OpenAPI document, and your AI agent's context all come from it, and none of them can drift from it.**
 
-> **Status: 0.1.0 is on crates.io; the API is still 0.x.** Authentication is a hook you supply, not a built-in identity system. [docs/status.md](docs/status.md) lists exactly what **works today**, what is **written, not yet run**, and what is **planned**. Every page in this repository uses those labels.
+> **Pre-1.0.** 0.1.0 is on crates.io; this repository is 0.2.0 and not yet published ([what changed](docs/upgrading.md)). MSRV 1.85. [docs/status.md](docs/status.md) lists exactly what works today, what is written but not yet run, and what is planned.
+
+triad-rs is for event-sourced and state-stored services built the domain-driven way: a `decide` function turns a command into events or a coded error, `evolve` folds events into state, and both are pure. Around that core, a **declaration** says what each command may emit and which errors it may return, and **scenarios** say what it does. The runtime refuses anything undeclared, and `cargo triad check --strict` fails while any command, event or error has no scenario.
+
+## Taste of it
 
 ```rust
-impl Aggregate for Task {
-    fn decide(&self, command: &TaskCommand, ctx: &Ctx) -> Result<Vec<TaskEvent>, TaskError> { /* pure */ }
-    fn evolve(&mut self, event: &TaskEvent) { /* total */ }
-    fn declaration() -> Declaration { /* commands, what they emit, which errors, HTTP status + hint */ }
+use triad_core::prelude::*;
+
+/// A to-do item.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Todo {
+    pub title: String,
+    pub done: bool,
 }
 
-impl Spec for Task {
-    fn scenarios() -> Vec<Scenario<Self>> {
-        vec![Self::scenario("Completing twice is rejected")
-            .given([created("Buy milk"), TaskEvent::Completed { at_ms: 1 }])
-            .when(TaskCommand::Complete)
-            .then_error("task.already_done")]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema, Variants)]
+pub enum TodoCommand {
+    /// Add the item.
+    Add { title: String },
+    /// Tick it off.
+    Complete,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema, Variants)]
+pub enum TodoEvent {
+    /// The item was added.
+    Added { title: String },
+    /// The item was ticked off.
+    Completed { at_ms: i64 },
+}
+
+#[derive(Clone, Debug, PartialEq, thiserror::Error, Serialize, JsonSchema, DomainError)]
+pub enum TodoError {
+    #[error("no such item")]
+    #[triad(code = "todo.not_found", http = 404, hint = "Send Add first.")]
+    NotFound,
+    #[error("already done")]
+    #[triad(code = "todo.already_done", http = 409)]
+    AlreadyDone,
+}
+
+impl Aggregate for Todo {
+    const NAME: &'static str = "Todo";
+    type Id = String;
+    type Command = TodoCommand;
+    type Event = TodoEvent;
+    type Error = TodoError;
+
+    fn initial() -> Self {
+        Self::default()
+    }
+
+    // Pure: state + command + context in, events or a coded error out. No IO, no clock.
+    fn decide(&self, command: &TodoCommand, ctx: &Ctx) -> Result<Vec<TodoEvent>, TodoError> {
+        match command {
+            TodoCommand::Add { title } => Ok(vec![TodoEvent::Added { title: title.clone() }]),
+            TodoCommand::Complete if self.title.is_empty() => Err(TodoError::NotFound),
+            TodoCommand::Complete if self.done => Err(TodoError::AlreadyDone),
+            TodoCommand::Complete => Ok(vec![TodoEvent::Completed { at_ms: ctx.now_ms }]),
+        }
+    }
+
+    fn evolve(&mut self, event: &TodoEvent) {
+        match event {
+            TodoEvent::Added { title } => self.title.clone_from(title),
+            TodoEvent::Completed { .. } => self.done = true,
+        }
+    }
+
+    // The contract: what each command may emit and which errors it may return.
+    fn declaration() -> Declaration {
+        use {TodoCommand as C, TodoError as Err, TodoEvent as E};
+        Declaration::new()
+            .command(CommandDecl::new(C::ADD).emits([E::ADDED]))
+            .command(
+                CommandDecl::new(C::COMPLETE)
+                    .emits([E::COMPLETED])
+                    .errors([Err::NOT_FOUND, Err::ALREADY_DONE]),
+            )
+            .command_docs_of::<C>()
+            .events_of::<E>()
+            .errors_of::<Err>()
     }
 }
+
+impl Spec for Todo {
+    fn scenarios() -> Vec<Scenario<Self>> {
+        use {TodoCommand as C, TodoError as Err, TodoEvent as E};
+        let added = || E::Added { title: "Buy milk".into() };
+        vec![
+            Self::scenario("Add an item")
+                .when(C::Add { title: "Buy milk".into() })
+                .then_events([added()]),
+            Self::scenario("Complete records the time")
+                .given([added()])
+                .at(1_700_000_000_000)
+                .when(C::Complete)
+                .then_events([E::Completed { at_ms: 1_700_000_000_000 }]),
+            Self::scenario("Completing twice is rejected")
+                .given([added(), E::Completed { at_ms: 1 }])
+                .when(C::Complete)
+                .then_error(Err::ALREADY_DONE),
+            Self::scenario("Completing a missing item is rejected")
+                .when(C::Complete)
+                .then_error(Err::NOT_FOUND),
+        ]
+    }
+}
+
+/// The registry: every aggregate, and how it is stored.
+pub fn app() -> App {
+    App::new("todo").aggregate::<Todo>(Persistence::EventSourced)
+}
+
+#[test]
+fn spec() {
+    triad_core::assert_passes(&app()); // every scenario, plus the strict coverage gate
+}
 ```
 
-From that one model you get:
+From this one file (CI compiles it from this README):
 
-| Output | How | Status |
-|---|---|---|
-| **Tests**: every scenario runs | `triad_core::assert_passes(&app())` | works today |
-| **A coverage gate**: no command, error or event without a scenario, with stubs to paste | `cargo triad check --strict` | works today |
-| **A catalog** for humans and agents (JSON, schemas, sliced queries) | `describe --json`, `query …` | works today |
-| **An HTTP service** with problem+json errors that use your declared statuses and hints | `triad-http` + `triad-runtime` | works today |
-| **Persistence**: in-memory or Postgres, event-sourced or state-stored, with an outbox | `triad-store-postgres` | works today |
-| Local AWS (Ministack) | `examples/local-ministack` | works today (smoke verified manually) |
-| Docker image, AWS Terraform | `examples/docker`, `examples/aws-deploy` | **written, not yet run** (validated only) |
-| `#[derive(Model)]`, property tests, simulation, OpenAPI, `triad dev`, MCP | — | planned |
+| You get | With |
+|---|---|
+| **Tests**: every scenario runs as a test | `cargo test` |
+| **A coverage gate** that fails on a command, event or error with no scenario, and prints a stub to paste | `cargo triad check --strict` |
+| **A catalog** of the model for people and agents: commands, events, errors with HTTP status and hint, invariants, scenarios, JSON Schemas | `cargo triad describe [--json]` |
+| **An HTTP API** with problem+json errors that use the declared statuses and hints | `triad_http::Api::new(runtime).aggregate::<Todo>().build()` |
+| **OpenAPI 3.1** for that API, and a **Mermaid** diagram of the model | `cargo triad describe --openapi`, `--mermaid`, `GET /openapi.json` |
+| **Persistence**: in memory or Postgres, event-sourced or state-stored, with a transactional outbox | `triad-runtime`, `triad-store-postgres` |
+| **A dev dashboard** to browse the model, send commands and watch the event log | `Api::dev_dashboard()` → `/_triad` |
+| **Context for AI agents**: the same catalog as an MCP server, plus `AGENTS.md` and skills | `cargo triad mcp` |
 
-## Install and first run
+Change a variant name and the declaration stops compiling. Add a command without a scenario and the gate fails. Return an undeclared error and the runtime refuses to store anything. That is the "cannot drift" part.
 
-triad-rs is a framework: you **install the tooling once** and **depend on the crates**, you do not clone it. The tooling is `cargo-triad`, a Cargo subcommand (the same pattern as `cargo nextest` or `sqlx-cli`).
+## Quick start
+
+You need Rust (via [rustup](https://rustup.rs)). No database, no Docker, no clone.
 
 ```sh
-# 1. Prerequisites: Rust stable via https://rustup.rs (MSRV 1.85)
-# 2. Install the tool (works today). The repository is private, so Git needs your credentials:
-gh auth setup-git                      # once; or: export CARGO_NET_GIT_FETCH_WITH_CLI=true
 cargo install cargo-triad
-#    from a checkout of this repository, to try unreleased changes:
-#    cargo install --path crates/cargo-triad
-
-# 3. Create a project and use the tooling
 cargo triad new my-app && cd my-app
-cargo triad check          # 6 scenarios, 0 failed, PASS
-cargo triad describe       # the model, for humans (add --json for tools)
-cargo triad query uncovered_commands    # [] when every command has a scenario
+cargo triad check
 ```
 
-These commands were run and their output is in the [quickstart](docs/quickstart.md#1-install). The next step there is adding a command and a scenario and watching the gate fail, then pass.
+```text
+6 scenarios, 0 failed, PASS
+```
 
-## Start here
+Then:
 
-1. **[Quickstart](docs/quickstart.md)** (10 min): install, create a project, run the gate, add a command. Needs only Rust.
-2. **[Tutorial](docs/tutorial.md)** (45 min): build `Task` from an empty crate to HTTP + Postgres. Every step was run, and the result is committed in `examples/tasks*`.
-3. **[Discovery](docs/discovery.md)**: from a vague idea to a first model (event storming lite, glossary, aggregates, first scenarios).
-4. **[Migration](docs/migration.md)**: bring an existing service over one bounded context at a time.
-5. **[Concepts](docs/concepts.md)**: aggregates, declarations, scenarios, the gate, the catalog, the runtime.
+```sh
+cargo triad describe                      # the model, as text (add --json for tools)
+cargo triad query uncovered_commands      # the to-do list: commands with no scenario
+cargo triad add aggregate Invoice         # a second aggregate that already passes the gate
+cargo triad dev                           # rerun the gate on every save
+```
 
-Requirements:
+`cargo triad new my-api --with http` also writes a server: run `cargo run --bin server`, then open <http://127.0.0.1:3000/_triad>. (`--with`, `add` and `dev` are 0.2.0 features: until 0.2.0 is published, install `cargo-triad` from a clone; [quickstart](docs/quickstart.md) has the details.)
 
-- Rust stable (edition 2024). MSRV is 1.85 for the core; `bank-server` needs 1.88 because of the AWS SDK.
-- Git access to this private repository, until it is public.
+The [quickstart](docs/quickstart.md) continues with adding a command and watching the gate catch what you forgot (10 minutes). The [tutorial](docs/tutorial.md) builds a service from an empty crate to HTTP and Postgres (45 minutes).
 
-Contributing, or running the bundled examples from a clone? See [CONTRIBUTING.md](CONTRIBUTING.md): `git clone`, then `scripts/check.sh`.
+## Why triad-rs
 
-## Run it anywhere
-
-| Where | Guide | Verified |
+| You need | Usual Rust stack | triad-rs |
 |---|---|---|
-| Laptop, in memory | [examples/bank-server](examples/bank-server/README.md) | yes |
-| Laptop + Postgres | [docs/infra.md](docs/infra.md#postgresql) | yes, manually (PostgreSQL 17); CI job added, not yet run on GitHub |
-| Laptop + Ministack (S3, SQS) | [examples/local-ministack](examples/local-ministack/README.md) | yes, manually (smoke test); CI job added, not yet run on GitHub |
-| Docker Compose (app + Postgres + Ministack) | [examples/docker](examples/docker/README.md) | **written, not yet run** (config and hadolint only) |
-| AWS (ECS Fargate, private RDS, ALB, SQS, S3) | [examples/aws-deploy](examples/aws-deploy/README.md) | **written, not yet run** (`terraform validate` and trivy only; never applied) |
+| Aggregates and an event store | cqrs-es, or hand-rolled with sqlx | `Aggregate` + `MemoryStore` / `PostgresStore` |
+| Given/when/then tests | a test fixture per aggregate | `Spec::scenarios()`, which are also coverage and documentation |
+| "Every command is tested" | review discipline | `cargo triad check --strict` |
+| HTTP routes and error mapping | axum handlers per command, a hand-written error enum → status table | `Api::new(rt).aggregate::<A>()`; status and hint come from the declaration |
+| OpenAPI | utoipa annotations, kept in sync by hand | generated from the model |
+| Schema evolution of stored events | careful code review | upcasters, and `check --against triad.model.json` |
+| Projections, process managers, timers, outbox | assembled per project | in `triad-runtime` ([patterns](docs/patterns.md)) |
+| An agent that understands the domain | grep and hope | `describe --json`, `cargo triad mcp`, a gate that names what is missing |
 
-## Working with AI agents
+Coming from cqrs-es, Encore, Axon or Marten? [docs/coming-from.md](docs/coming-from.md) maps the vocabulary, and [docs/cqrs-comparison.md](docs/cqrs-comparison.md) compares the read side honestly.
 
-triad-rs is designed so that a coding agent can ask the model questions instead of grepping the code. The gate tells the agent exactly what is missing.
+### What it is not
 
-- [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md) are read automatically.
-- [docs/ai-agent-guide.md](docs/ai-agent-guide.md) is the full guide.
-- [docs/skills.md](docs/skills.md) describes the **Claude Code plugin**: 8 skills and 7 slash commands. Install it with `/plugin marketplace add justhamade/triad-rs`.
+- **Not an ORM** and not a general web framework. It covers the write model and its contract; use sqlx and axum directly for everything else.
+- **Not an identity system.** Authentication is a hook (`AggregateRoute::authorize`); the default actor and tenant headers are not authenticated.
+- **Not infrastructure-from-code.** The Docker and AWS examples are hand-written (and not yet run; see below).
+- **Not a message broker.** There is a transactional outbox and a reference SQS relay; a broker abstraction is planned.
 
-## Repository map
+## Built for humans and AI agents
 
-| Path | What |
+An agent should not have to reconstruct a domain from handlers, migrations and tests. In triad-rs it can ask: `describe --json` returns the whole model, `query uncovered_commands` returns the to-do list, and `check --json --strict` says exactly what is missing, with a stub to paste. `cargo triad mcp` serves the same answers as MCP tools. Every new project ships `AGENTS.md`, `CLAUDE.md` and the triad skills.
+
+With Claude Code, install the plugin (8 skills, 7 slash commands such as `/triad-rs:new` and `/triad-rs:scenario`):
+
+```text
+/plugin marketplace add justhamade/triad-rs
+```
+
+See [docs/ai-agent-guide.md](docs/ai-agent-guide.md) and [docs/skills.md](docs/skills.md).
+
+## Status and limits
+
+| | |
 |---|---|
-| `crates/triad-core` (`triad-rs-core`) | The pure core: `Aggregate`, `Spec`, `App`, `Catalog`, `check` |
-| `crates/triad-cli` (`triad-rs-cli`) | Per-app CLI library (`describe`, `check`, `query`) |
-| `crates/cargo-triad` | The installable `cargo triad` tool: `new`, `doctor`, and passthrough to the app's CLI |
-| `crates/triad-runtime`, `triad-store-postgres`, `triad-http` (`triad-rs-runtime`, `triad-rs-store-postgres`, `triad-rs-http`) | Adapters: async runtime, stores, axum routes |
-| `examples/` | `bank`, `ledger`, `tasks` (domains); `*-triad` (CLIs); `bank-server`, `tasks-server`; `local-ministack`, `docker`, `aws-deploy` |
-| `plugin/`, `.claude-plugin/` | Claude Code plugin and marketplace |
-| `docs/` | Guides ([index](docs/README.md)), [DESIGN.md](docs/DESIGN.md), [REVIEW-LOG.md](docs/REVIEW-LOG.md) |
-| `scripts/check.sh`, `scripts/check-docs.sh` | The CI gates |
+| **Works today** | The core, scenarios and the gate; the CLI and `cargo triad` (`new`, `add`, `dev`, `doctor`, `describe`, `check`, `query`, `mcp`); the runtime (concurrency, idempotency keys, upcasting, projections, policies, timers, state cache, tracing); `MemoryStore` and `PostgresStore`; HTTP with OpenAPI and the dev dashboard; local AWS emulation (verified manually) |
+| **Written, not yet run** | The Docker image and Compose stack, and the AWS Terraform (validated statically; never built or applied) |
+| **Planned** | `#[derive(Model)]` for the whole declaration, property tests, deterministic simulation, persistent snapshots, declared projections and queries, a broker abstraction, generated IaC |
 
-## Relationship to TriadJS
+The API is 0.x and will change; [upgrading.md](docs/upgrading.md) lists every break. [status.md](docs/status.md) is the source of truth, row by row.
 
-triad-rs is a sibling of [TriadJS](https://github.com/justhamade/triadjs), not a port. They share the "one model, many outputs" idea and aim to share a catalog format. See [DESIGN.md §6](docs/DESIGN.md).
+## Documentation
+
+- **Learn:** [quickstart](docs/quickstart.md) · [tutorial](docs/tutorial.md) · [concepts](docs/concepts.md) · [coming from another framework](docs/coming-from.md)
+- **Design a model:** [discovery](docs/discovery.md) (from a vague idea) · [migration](docs/migration.md) (from an existing service) · [patterns](docs/patterns.md)
+- **Reference:** [CLI](docs/cli.md) · [testing](docs/testing.md) · [infrastructure](docs/infra.md) · [FAQ](docs/faq.md) · [all docs](docs/README.md)
+- **Examples:** [`bank`](examples/bank) (event-sourced, invariants) · [`ledger`](examples/ledger) (state-stored, derives) · [`dunning`](examples/dunning) (projection, policy, timer) · [`tasks`](examples/tasks) + [`tasks-server`](examples/tasks-server) (the tutorial) · [`bank-server`](examples/bank-server/README.md) (Postgres, SQS, S3)
+
+| Crate | Imported as | What |
+|---|---|---|
+| `triad-rs-core` | `triad_core` | The pure core: `Aggregate`, `Spec`, `App`, the catalog, the gate, OpenAPI and Mermaid output, the derives |
+| `triad-rs-runtime` | `triad_runtime` | Runs commands against a `Store`; projections, policies, timers |
+| `triad-rs-store-postgres` | `triad_store_postgres` | PostgreSQL store: events, state rows, global log, outbox |
+| `triad-rs-http` | `triad_http` | axum routes, problem+json, `/openapi.json`, the dev dashboard |
+| `triad-rs-cli` | `triad_cli` | The per-app `triad` binary: `describe`, `check`, `query`, `mcp` |
+| `cargo-triad` | — | `cargo triad`: scaffolding and the dev loop |
+
+The crates are published as `triad-rs-*` because `triad-core` on crates.io is an unrelated project ([why](docs/publishing.md#crate-names)).
+
+## Contributing
+
+Clone, then run `scripts/check.sh` (it must print `ALL CHECKS PASSED`). [CONTRIBUTING.md](CONTRIBUTING.md) has the rules. The design history is in [design/](design/README.md).
+
+triad-rs is a sibling of [TriadJS](https://github.com/justhamade/triadjs): the same "one model, many outputs" idea, for domain models in Rust instead of HTTP APIs in TypeScript.
 
 ## License
 
-MIT. The same license as the sibling [TriadJS](https://github.com/justhamade/triadjs) project. Copyright (c) 2026 Justin Hamade; see [LICENSE](LICENSE).
+MIT. Copyright (c) 2026 Justin Hamade; see [LICENSE](LICENSE).

@@ -11,12 +11,16 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use bank::{Account, AccountCommand};
 use ledger::{Ledger, LedgerCommand};
 use triad_core::Ctx;
-use triad_runtime::{NewEvent, Runtime, Store, StoreError};
+use triad_runtime::{ExecuteOptions, NewEvent, NewTimer, Runtime, Store, StoreError};
 use triad_store_postgres::PostgresStore;
 
 /// Tests that call `pending_outbox` claim rows table-wide, so they take this lock to avoid
 /// claiming each other's rows when cargo runs them in parallel.
 static OUTBOX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Tests that assert how far a reader is behind the head of the global log, and the test that
+/// floods the log from many writers, take this lock so one does not move the other's head.
+static LOG_HEAD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn store() -> Option<PostgresStore> {
     let Ok(url) = std::env::var("TRIAD_TEST_DATABASE_URL") else {
@@ -142,6 +146,77 @@ async fn outbox_is_written_with_the_change_and_can_be_marked() {
     store.expire_outbox_claims().await.unwrap();
     let after = store.pending_outbox(10_000).await.unwrap();
     assert!(after.iter().all(|m| m.stream_id != id));
+}
+
+#[tokio::test]
+async fn outbox_reads_the_payload_through_the_log_and_prunes_published_rows() {
+    let Some(store) = store().await else { return };
+    let _serial = OUTBOX.lock().await;
+    let id = unique("prune");
+    store
+        .append_events("Account", &id, 0, &[event(4), event(5)])
+        .await
+        .unwrap();
+    // The outbox row stores no payload copy; pending_outbox joins it from triad_log.
+    let copies: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM triad_outbox WHERE stream_id = $1 AND payload IS NOT NULL",
+    )
+    .bind(&id)
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(copies, 0);
+    let pending = store.pending_outbox(10_000).await.unwrap();
+    let mine: Vec<_> = pending.iter().filter(|m| m.stream_id == id).collect();
+    assert_eq!(mine.len(), 2);
+    assert_eq!(mine[0].payload, event(4).payload);
+    assert_eq!(mine[1].payload, event(5).payload);
+    let ids: Vec<i64> = mine.iter().map(|m| m.id).collect();
+    store.mark_published(&ids).await.unwrap();
+
+    // Only rows published longer ago than the cut-off are deleted.
+    sqlx::query("UPDATE triad_outbox SET published_at = now() - interval '2 days' WHERE id = $1")
+        .bind(ids[0])
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let pruned = store
+        .prune_published_outbox(std::time::Duration::from_secs(24 * 3600))
+        .await
+        .unwrap();
+    assert!(pruned >= 1);
+    let left: Vec<i64> = sqlx::query_scalar("SELECT id FROM triad_outbox WHERE stream_id = $1")
+        .bind(&id)
+        .fetch_all(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, [ids[1]]);
+}
+
+#[tokio::test]
+async fn event_ids_are_uuid_v7_and_unique() {
+    let Some(store) = store().await else { return };
+    let id = unique("uuid");
+    store
+        .append_events("Account", &id, 0, &[event(1), event(2)])
+        .await
+        .unwrap();
+    let events = store.load_enriched("Account", &id).await.unwrap();
+    for stored in &events {
+        let parsed = uuid::Uuid::parse_str(&stored.event_id).expect("a UUID");
+        assert_eq!(parsed.get_version_num(), 7);
+    }
+    assert_ne!(events[0].event_id, events[1].event_id);
+    // The unique index rejects a second log row with the same id.
+    let duplicate = sqlx::query(
+        "INSERT INTO triad_log (event_id, aggregate, stream_id, stream_version, schema_version, \
+         event_type, payload) VALUES ($1, 'Account', $2, 99, 1, 'Deposited', '{}')",
+    )
+    .bind(&events[0].event_id)
+    .bind(&id)
+    .execute(store.pool())
+    .await;
+    assert!(duplicate.is_err(), "event ids are unique in triad_log");
 }
 
 #[tokio::test]
@@ -321,6 +396,77 @@ async fn triad_migrations_leave_sqlx_migrations_alone() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[tokio::test]
+async fn upgrade_from_a_0_1_0_database_that_used_sqlx_migrations() {
+    let Ok(url) = std::env::var("TRIAD_TEST_DATABASE_URL") else {
+        eprintln!("skipped: set TRIAD_TEST_DATABASE_URL to run Postgres integration tests");
+        return;
+    };
+    let name = unique("upgrade").replace('-', "_");
+    let (base, _) = url.rsplit_once('/').expect("database url");
+    let admin = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&format!("{base}/postgres"))
+        .await
+        .expect("admin connection");
+    sqlx::query(&format!("CREATE DATABASE {name}"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let store = PostgresStore::connect(&format!("{base}/{name}"))
+        .await
+        .unwrap();
+
+    let dir = std::env::temp_dir().join(format!("triad-old-mig-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("migrations")).unwrap();
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    for file in [
+        "20261203000001_triad_store.sql",
+        "20261203000002_outbox_claim.sql",
+    ] {
+        std::fs::copy(src.join(file), dir.join("migrations").join(file)).unwrap();
+    }
+    sqlx::migrate::Migrator::new(dir.join("migrations"))
+        .await
+        .unwrap()
+        .run(store.pool())
+        .await
+        .expect("0.1.0 migrator");
+
+    store.migrate().await.expect("adopt the 0.1.0 database");
+    store
+        .migrate()
+        .await
+        .expect("second boot after the upgrade");
+    store
+        .append_events("Account", "legacy", 0, &[event(4)])
+        .await
+        .unwrap();
+    let loaded = store.load_events("Account", "legacy").await.unwrap();
+    assert_eq!(loaded.len(), 1);
+    let page = store.read_all(0, 10).await.unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].schema_version, 1);
+    assert!(!page[0].event_id.is_empty());
+
+    let old_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(old_rows, 2, "0.1.0 rows stay in _sqlx_migrations");
+    let new_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM triad_schema_migrations")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert!(new_rows >= 3, "the new table records every triad migration");
+    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Splits `postgres://user:password@host/db` into a URL without the password and that password.
 fn split_url_password(url: &str) -> (String, Option<String>) {
     let Some((scheme, rest)) = url.split_once("://") else {
@@ -376,14 +522,251 @@ async fn read_all_returns_events_in_position_order() {
         return;
     };
     let id = unique("log");
+    let start = store.log_head().await.unwrap();
     store
         .append_events("Account", &id, 0, &[event(1)])
         .await
         .unwrap();
-    let page = store.read_all(0, 10_000).await.unwrap();
+    let page = store.read_all(start, 10_000).await.unwrap();
     let mine: Vec<_> = page.iter().filter(|row| row.stream_id == id).collect();
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0].schema_version, 1);
     assert!(!mine[0].event_id.is_empty());
     assert!(mine[0].position > 0);
+}
+
+#[tokio::test]
+async fn an_idempotency_key_commits_once_and_rejects_a_different_command() {
+    let Some(store) = store().await else {
+        return;
+    };
+    let rt = std::sync::Arc::new(Runtime::new(&bank::app(), store));
+    let id = unique("idem");
+    let open = AccountCommand::Open {
+        owner: "ada".into(),
+        overdraft_limit_cents: 0,
+    };
+    let options = ExecuteOptions::idempotent(format!("open-{id}"));
+    let first_ctx = Ctx::new(0);
+    let second_ctx = Ctx::new(1);
+    let (left, right) = tokio::join!(
+        rt.execute_with::<Account>(&id, &open, &first_ctx, options.clone()),
+        rt.execute_with::<Account>(&id, &open, &second_ctx, options.clone()),
+    );
+    let left = left.expect("first writer");
+    let right = right.expect("second writer replays");
+    assert_eq!(left.version, 1);
+    assert_eq!(right.version, 1);
+    assert_eq!(rt.load::<Account>(&id).await.unwrap().version, 1);
+    let other = AccountCommand::Open {
+        owner: "bob".into(),
+        overdraft_limit_cents: 0,
+    };
+    let err = rt
+        .execute_with::<Account>(&id, &other, &Ctx::new(2), options)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "triad.idempotency_mismatch");
+}
+
+#[tokio::test]
+async fn timers_follow_the_caller_clock_and_projections_checkpoint() {
+    let Some(store) = store().await else {
+        return;
+    };
+    let versions: Vec<i64> =
+        sqlx::query_scalar("SELECT version FROM triad_schema_migrations ORDER BY version")
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+    assert!(
+        versions.contains(&20261203000004),
+        "followers migration missing: {versions:?}"
+    );
+    let tables: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.tables \
+         WHERE table_name IN ('triad_checkpoints', 'triad_idempotency', 'triad_timers')",
+    )
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(tables, 3);
+
+    let id = unique("timed");
+    let rt = Runtime::new(&bank::app(), store);
+    rt.execute::<Account>(
+        &id,
+        &AccountCommand::Open {
+            owner: "ada".into(),
+            overdraft_limit_cents: 0,
+        },
+        &Ctx::new(0),
+    )
+    .await
+    .unwrap();
+    let timer_id = unique("timer");
+    let due = 50_i64;
+    let timer = NewTimer {
+        id: timer_id.clone(),
+        due_ms: due,
+        aggregate: "Account".into(),
+        stream_id: id.clone(),
+        command: serde_json::json!({"Deposit": {"amount_cents": 25}}),
+    };
+    triad_runtime::schedule(rt.store(), &timer).await.unwrap();
+    triad_runtime::schedule(rt.store(), &timer).await.unwrap();
+    let early = rt
+        .store()
+        .claim_due_timers(due - 1, 1_000, 100)
+        .await
+        .unwrap();
+    assert!(early.iter().all(|row| row.id != timer_id));
+    let claimed = rt.store().claim_due_timers(due, 1_000, 100).await.unwrap();
+    assert!(claimed.iter().any(|row| row.id == timer_id));
+    let held = rt
+        .store()
+        .claim_due_timers(due + 10, 1_000, 100)
+        .await
+        .unwrap();
+    assert!(held.iter().all(|row| row.id != timer_id));
+    let again = rt
+        .store()
+        .claim_due_timers(due + 1_000, 1_000, 100)
+        .await
+        .unwrap();
+    assert!(again.iter().any(|row| row.id == timer_id));
+    let runtime = &rt;
+    let fired = triad_runtime::fire_due(rt.store(), due + 2_000, 1_000, 100, |due_timer| {
+        let stream_id = due_timer.stream_id.clone();
+        let command = due_timer.command.clone();
+        let key = due_timer.id.clone();
+        let mine = key == timer_id;
+        async move {
+            if !mine {
+                return Ok(());
+            }
+            let command: AccountCommand = serde_json::from_value(command).unwrap();
+            runtime
+                .execute_with::<Account>(
+                    &stream_id,
+                    &command,
+                    &Ctx::new(due + 2_000),
+                    ExecuteOptions::idempotent(key),
+                )
+                .await
+                .map(|_| ())
+                .map_err(|err| err.to_string())
+        }
+    })
+    .await
+    .unwrap();
+    assert!(fired >= 1);
+    assert_eq!(
+        rt.load::<Account>(&id).await.unwrap().state.balance_cents,
+        25
+    );
+    let finished = rt
+        .store()
+        .claim_due_timers(due + 5_000, 1_000, 100)
+        .await
+        .unwrap();
+    assert!(finished.iter().all(|row| row.id != timer_id));
+
+    let name = unique("proj");
+    let _log = LOG_HEAD.lock().await;
+    // Start near the head so a long-lived test database does not need many pages.
+    let head = rt.store().log_head().await.unwrap();
+    rt.store()
+        .write_checkpoint(&name, head.saturating_sub(5))
+        .await
+        .unwrap();
+    let report = triad_runtime::project(rt.store(), &name, 10_000, |_| {})
+        .await
+        .unwrap();
+    assert_eq!(report.lag, 0);
+    assert!(report.position > 0);
+    let idle = triad_runtime::project(rt.store(), &name, 10_000, |_| {})
+        .await
+        .unwrap();
+    assert_eq!(idle.applied, 0);
+}
+
+/// Regression test for issue 6: `read_all` must never skip an event because a transaction
+/// that took a lower log position committed after one that took a higher position.
+///
+/// Many writers append concurrently while a reader pages through the log with a cursor, the
+/// way `project` and `drive_policy` do. Every event must be seen exactly once.
+#[tokio::test]
+async fn read_all_never_skips_events_committed_out_of_order() {
+    let Ok(url) = std::env::var("TRIAD_TEST_DATABASE_URL") else {
+        eprintln!("skipped: set TRIAD_TEST_DATABASE_URL to run Postgres integration tests");
+        return;
+    };
+    let config = triad_store_postgres::PoolConfig {
+        max_connections: 24,
+        acquire_timeout: std::time::Duration::from_secs(10),
+        ..triad_store_postgres::PoolConfig::default()
+    };
+    let store = PostgresStore::connect_with(&url, config)
+        .await
+        .expect("connect");
+    store.migrate().await.expect("migrate");
+    let _log = LOG_HEAD.lock().await;
+    let prefix = unique("gap");
+    let writers = 16u32;
+    let per_writer = 100u64;
+    let start = store.log_head().await.unwrap();
+
+    let mut handles = Vec::new();
+    for w in 0..writers {
+        let store = store.clone();
+        let stream = format!("{prefix}-{w}");
+        handles.push(tokio::spawn(async move {
+            for n in 0..per_writer {
+                store
+                    .append_events("Account", &stream, n, &[event(n + 1)])
+                    .await
+                    .expect("append");
+            }
+        }));
+    }
+
+    let expected = u64::from(writers) * per_writer;
+    let mut cursor = start;
+    let mut seen = std::collections::HashSet::new();
+    // Read while the writers run; after they finish, one more pass drains what is left.
+    let mut drained = false;
+    loop {
+        let page = store.read_all(cursor, 7).await.expect("read_all");
+        for record in &page {
+            assert!(record.position > cursor, "positions only move forward");
+            cursor = record.position;
+            if record.stream_id.starts_with(&prefix) {
+                assert!(seen.insert(record.event_id.clone()), "event seen twice");
+            }
+        }
+        if page.is_empty() {
+            if drained {
+                break;
+            }
+            if handles.iter().all(tokio::task::JoinHandle::is_finished) {
+                drained = true;
+            }
+            tokio::task::yield_now().await;
+        }
+    }
+    for handle in handles {
+        handle.await.unwrap();
+    }
+    assert_eq!(
+        seen.len() as u64,
+        expected,
+        "the reader's cursor moved past events that committed later"
+    );
+    // Leave no unpublished outbox rows behind for the outbox tests to page through.
+    sqlx::query("UPDATE triad_outbox SET published_at = now() WHERE stream_id LIKE $1")
+        .bind(format!("{prefix}-%"))
+        .execute(store.pool())
+        .await
+        .unwrap();
 }

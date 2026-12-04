@@ -13,6 +13,10 @@
 //! statuses (see [`status_for`]). The default routes read unauthenticated `x-actor` / `x-tenant`
 //! headers. [`AggregateRoute::authorize`] is where a real auth layer supplies the [`Ctx`].
 
+mod api;
+
+pub use api::Api;
+
 use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -89,7 +93,7 @@ impl IntoResponse for Problem {
         // Clients can retry a conflict immediately and should back off when the store is down.
         // The pool's acquire timeout is what bounds `/readyz`; this header is for command calls.
         let retry_after = match self.code.as_str() {
-            "triad.conflict" => Some("0"),
+            "triad.conflict" | "triad.idempotency_mismatch" => Some("0"),
             "triad.store_unavailable" => Some("1"),
             _ => None,
         };
@@ -119,7 +123,7 @@ pub fn status_for<E: DomainError>(
             .and_then(|d| d.http)
             .and_then(|s| StatusCode::from_u16(s).ok())
             .unwrap_or(StatusCode::UNPROCESSABLE_ENTITY),
-        ExecError::Conflict => StatusCode::CONFLICT,
+        ExecError::Conflict | ExecError::IdempotencyMismatch => StatusCode::CONFLICT,
         ExecError::Store(_) => StatusCode::SERVICE_UNAVAILABLE,
         ExecError::Unregistered(_)
         | ExecError::UndeclaredBehaviour(_)
@@ -161,6 +165,9 @@ where
             .map(|d| d.hint.clone())
             .filter(|h| !h.is_empty()),
         ExecError::Conflict => Some("Reload and retry the command.".to_owned()),
+        ExecError::IdempotencyMismatch => {
+            Some("Use a new Idempotency-Key for a different command.".to_owned())
+        }
         _ => None,
     };
     let detail = match error {
@@ -352,6 +359,7 @@ where
     let ctx = authorize(&headers)?;
     let id = map_id(&ctx, &raw_id)?;
     let expected = expected_version(&headers)?;
+    let idempotency_key = header_value(&headers, "idempotency-key").map(str::to_owned);
     let command: A::Command = serde_json::from_slice(&body).map_err(|e| {
         let names = rt
             .catalog()
@@ -383,6 +391,7 @@ where
             ExecuteOptions {
                 expected_version: expected,
                 retry: None,
+                idempotency_key,
             },
         )
         .await

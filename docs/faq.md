@@ -3,10 +3,10 @@
 ## General
 
 **Is this production-ready?**
-No. It is a pre-release prototype with no published crates and no stable API. Authentication and idempotency are missing, and the Docker and AWS examples have never run for real. See [status.md](status.md).
+0.1.0 is on crates.io and the API is still 0.x. This repository is 0.2.0 and is not published ([upgrading.md](upgrading.md)). Authentication is a hook you supply. Command idempotency keys exist (`Idempotency-Key`). The Docker and AWS examples have never been started or applied. See [status.md](status.md).
 
 **How does this relate to TriadJS?**
-It is a sibling, not a port. Both aim for "one model, many outputs" and a shared catalog idea. triad-rs is built around a pure `decide`/`evolve` core; TriadJS is built around HTTP endpoint definitions. See [DESIGN.md §6](DESIGN.md).
+It is a sibling, not a port. Both aim for "one model, many outputs" and a shared catalog idea. triad-rs is built around a pure `decide`/`evolve` core; TriadJS is built around HTTP endpoint definitions. See [DESIGN.md §6](../design/DESIGN.md).
 
 **Event-sourced or state-stored?**
 Choose per aggregate in `app()`.
@@ -17,7 +17,7 @@ Choose per aggregate in `app()`.
 Events go to the outbox either way, and the domain code does not change.
 
 **Where is `#[derive(Model)]`?**
-It is planned (M1a). Today you write `declaration()` by hand, and the gate makes sure it matches your enums.
+It is planned (M1a). Two smaller derives work today: `#[derive(Variants)]` on command and event enums gives every variant a name constant (`LedgerEvent::RECORDED`), and `#[derive(DomainError)]` puts each error's code, HTTP status and hint on the variant (`#[triad(code = "ledger.full", http = 409, hint = "...")]`). `Declaration::command_docs_of`, `events_of` and `errors_of` then fill the declaration from them, so a rename is a compile error instead of a gate failure. You still list which events and errors each command may produce. See `examples/ledger`.
 
 ## Gate and tests
 

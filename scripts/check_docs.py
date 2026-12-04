@@ -7,7 +7,8 @@
    must be shown as a final `[exit N]` line.
    `cargo triad ...` commands run the freshly built `cargo-triad` from this checkout. A line
    `<!-- check-cwd: PATH -->` right before a block sets the working directory (relative to the
-   repo root); `@my-app` means a project scaffolded by `cargo triad new my-app` (path source).
+   repo root); `@my-app` means a project scaffolded by `cargo triad new my-app` (path source);
+   `@tmp` means a fresh empty directory outside the repository (for `cargo triad new` itself).
 3. Plugin manifests parse; every skill/command has frontmatter and is listed in docs/skills.md.
 
 Usage: scripts/check_docs.py [--update-cli]   (--update-cli rewrites the console blocks)
@@ -130,7 +131,13 @@ def check_console(rel, update):
         cwd = ROOT
         directive = CWD_DIRECTIVE.search(text[:block.start()])
         if directive:
-            cwd = scaffold_my_app() if directive.group(1) == "@my-app" else ROOT / directive.group(1)
+            where = directive.group(1)
+            if where == "@my-app":
+                cwd = scaffold_my_app()
+            elif where == "@tmp":
+                cwd = tempfile.mkdtemp(prefix="triad-docs-new-")
+            else:
+                cwd = ROOT / where
         env = dict(os.environ)
         if "cargo triad" in command:
             env["CARGO_TRIAD"] = cargo_triad()

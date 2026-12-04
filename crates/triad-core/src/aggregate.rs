@@ -124,6 +124,28 @@ pub trait DomainError: std::error::Error + Send + Sync + 'static {
     fn code(&self) -> &'static str;
 }
 
+/// Wire names of a command or event enum. Implement it with `#[derive(Variants)]`.
+///
+/// The derive also adds one constant per variant (`TaskEvent::COMPLETED == "Completed"`), so a
+/// declaration can say `.emits([TaskEvent::COMPLETED])` and a typo fails to compile.
+pub trait Variants {
+    /// Every variant's serde wire name, in declaration order.
+    const NAMES: &'static [&'static str];
+    /// The wire name of this value's variant, without serializing it.
+    fn variant(&self) -> &'static str;
+    /// The first paragraph of the doc comment on the variant named `name` (empty if none).
+    fn doc(name: &str) -> &'static str;
+}
+
+/// Every error code of an error enum with its declaration. Implement it with
+/// `#[derive(DomainError)]` and `#[triad(code = "..", http = .., hint = "..")]` on each variant.
+pub trait ErrorCodes: DomainError {
+    /// Every code, in declaration order.
+    const CODES: &'static [&'static str];
+    /// One [`ErrorDecl`] per code, with the HTTP status and hint from the attributes.
+    fn error_decls() -> Vec<ErrorDecl>;
+}
+
 /// How an aggregate is persisted. Chosen at registration, not in the domain crate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -351,6 +373,45 @@ impl Declaration {
     /// Adds an error.
     pub fn error(mut self, error: ErrorDecl) -> Self {
         self.errors.push(error);
+        self
+    }
+
+    /// Declares every variant of the event enum `E` that is not declared yet, with the variant's
+    /// doc comment as its doc.
+    ///
+    /// Declare events that need a [`version`](EventDecl::version) or upcasters with
+    /// [`event`](Self::event) first; `events_of` then fills in the rest.
+    #[must_use]
+    pub fn events_of<E: Variants>(mut self) -> Self {
+        for name in E::NAMES {
+            if !self.events.iter().any(|e| e.name == *name) {
+                self.events.push(EventDecl::new(name).doc(E::doc(name)));
+            }
+        }
+        self
+    }
+
+    /// Declares every error of `E` that is not declared yet, with the HTTP status and hint from
+    /// its `#[triad(..)]` attribute.
+    #[must_use]
+    pub fn errors_of<E: ErrorCodes>(mut self) -> Self {
+        for decl in E::error_decls() {
+            if !self.errors.iter().any(|e| e.code == decl.code) {
+                self.errors.push(decl);
+            }
+        }
+        self
+    }
+
+    /// Fills in the doc of every declared command whose doc is empty from the doc comment on its
+    /// variant in `C`. Call it after the commands are declared.
+    #[must_use]
+    pub fn command_docs_of<C: Variants>(mut self) -> Self {
+        for command in &mut self.commands {
+            if command.doc.is_empty() {
+                command.doc = C::doc(command.name);
+            }
+        }
         self
     }
 }

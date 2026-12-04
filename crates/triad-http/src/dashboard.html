@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>triad dev dashboard</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff; --panel: #f5f5f7;
+          --line: #d2d2d7; --accent: #0a66c2; --ok: #1a7f37; --err: #cf222e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e6e6e6; --muted: #9a9aa0; --bg: #161618; --panel: #202024; --line: #3a3a40;
+            --accent: #58a6ff; --ok: #3fb950; --err: #f85149; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  header { display: flex; gap: 1rem; align-items: baseline; padding: .75rem 1.25rem;
+           border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 1rem; margin: 0; }
+  header .warn { color: var(--err); font-size: .8rem; }
+  nav button { background: none; border: 0; padding: .25rem .5rem; color: var(--muted); cursor: pointer;
+               font: inherit; border-bottom: 2px solid transparent; }
+  nav button.on { color: var(--fg); border-color: var(--accent); }
+  main { display: grid; grid-template-columns: 16rem 1fr; min-height: calc(100vh - 3rem); }
+  aside { border-right: 1px solid var(--line); padding: .75rem; background: var(--panel); }
+  aside a { display: block; padding: .3rem .5rem; border-radius: 6px; color: var(--fg); text-decoration: none; }
+  aside a.on { background: var(--bg); font-weight: 600; }
+  aside small { color: var(--muted); }
+  section { padding: 1rem 1.25rem; overflow: auto; }
+  h2 { margin: 0 0 .25rem; font-size: 1.15rem; }
+  h3 { margin: 1.25rem 0 .5rem; font-size: .95rem; }
+  p.doc { margin: 0 0 1rem; color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: .35rem .5rem; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; color: var(--muted); font-size: .8rem; }
+  code, pre, textarea, input { font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
+  .chip { display: inline-block; padding: 0 .4rem; margin: 0 .2rem .2rem 0; border-radius: 999px;
+          border: 1px solid var(--line); font-size: .78rem; }
+  .chip.err { border-color: var(--err); color: var(--err); }
+  .chip.ev { border-color: var(--ok); color: var(--ok); }
+  .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .4rem 0; }
+  input, textarea, select { background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+                            border-radius: 6px; padding: .35rem .5rem; }
+  textarea { width: 100%; min-height: 8rem; }
+  button.go { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: .4rem .8rem;
+              cursor: pointer; font: inherit; }
+  .out { margin-top: .5rem; padding: .5rem; border-radius: 6px; background: var(--panel); }
+  .out.bad { outline: 1px solid var(--err); }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">triad</h1>
+  <nav>
+    <button data-tab="model" class="on">Model</button>
+    <button data-tab="streams">Streams</button>
+    <button data-tab="log">Log</button>
+  </nav>
+  <span class="warn">dev only: unauthenticated</span>
+</header>
+<main>
+  <aside id="aggregates"></aside>
+  <section>
+    <div id="tab-model"></div>
+    <div id="tab-streams" class="hidden">
+      <h2>Stream</h2>
+      <p class="doc">Events (event-sourced) or the state row (state-stored) of one instance, as stored.</p>
+      <div class="row">
+        <select id="stream-agg"></select>
+        <input id="stream-id" placeholder="id" size="30">
+        <button class="go" id="stream-load">Load</button>
+      </div>
+      <div id="stream-out"></div>
+    </div>
+    <div id="tab-log" class="hidden">
+      <h2>Global log</h2>
+      <p class="doc">Every event in commit order, the feed projections and policies read.</p>
+      <div class="row">
+        <label>after position <input id="log-after" value="0" size="8"></label>
+        <button class="go" id="log-load">Read</button>
+        <label><input type="checkbox" id="log-follow"> follow</label>
+      </div>
+      <table><thead><tr><th>#</th><th>stream</th><th>event</th><th>payload</th><th>meta</th></tr></thead>
+        <tbody id="log-rows"></tbody></table>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v; else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const child of children.flat()) node.append(child instanceof Node ? child : String(child ?? ""));
+  return node;
+};
+const pretty = (value) => JSON.stringify(value, null, 2);
+let model = null, routes = {}, current = null;
+
+async function getJson(url, options) {
+  const response = await fetch(url, options);
+  const text = await response.text();
+  let body; try { body = JSON.parse(text); } catch { body = text; }
+  return { ok: response.ok, status: response.status, body };
+}
+
+// A starting body for a command, from its JSON Schema (serde's external tagging).
+function resolve(schema, root) {
+  if (schema && schema.$ref) {
+    const name = schema.$ref.split("/").pop();
+    return resolve((root.$defs || root.definitions || {})[name] || {}, root);
+  }
+  return schema || {};
+}
+function skeleton(schema, root, depth = 0) {
+  schema = resolve(schema, root);
+  if (depth > 6) return null;
+  if ("default" in schema) return schema.default;
+  if (schema.const !== undefined) return schema.const;
+  if (schema.enum) return schema.enum[0];
+  const variant = schema.oneOf || schema.anyOf;
+  if (variant) return skeleton(variant.find((s) => resolve(s, root).type !== "null") || variant[0], root, depth + 1);
+  const type = Array.isArray(schema.type) ? schema.type.find((t) => t !== "null") : schema.type;
+  switch (type) {
+    case "object": {
+      const out = {};
+      for (const [k, v] of Object.entries(schema.properties || {})) out[k] = skeleton(v, root, depth + 1);
+      return out;
+    }
+    case "array": return [];
+    case "integer": case "number": return schema.minimum ?? 0;
+    case "boolean": return false;
+    case "string": return "";
+    default: return null;
+  }
+}
+function commandBody(agg, name) {
+  const schema = agg.schemas && agg.schemas.command;
+  if (!schema) return { [name]: {} };
+  for (const option of schema.oneOf || []) {
+    const s = resolve(option, schema);
+    if (s.enum && s.enum.includes(name)) return name;
+    if (s.const === name) return name;
+    if (s.properties && name in s.properties) return { [name]: skeleton(s.properties[name], schema) };
+  }
+  return { [name]: {} };
+}
+
+function renderNav() {
+  const nav = $("aggregates");
+  nav.replaceChildren(el("small", {}, model.app));
+  for (const agg of model.aggregates) {
+    const link = el("a", { href: "#" + agg.name, class: agg.name === current ? "on" : "",
+      onclick: (e) => { e.preventDefault(); show(agg.name); } },
+      agg.name, " ", el("small", {}, routes[agg.name] || "not mounted"));
+    nav.append(link);
+  }
+  $("stream-agg").replaceChildren(...model.aggregates.map((a) => el("option", { value: a.name }, a.name)));
+}
+
+function show(name) {
+  current = name;
+  renderNav();
+  const agg = model.aggregates.find((a) => a.name === name);
+  const base = routes[name];
+  const errors = Object.fromEntries(agg.errors.map((e) => [e.code, e]));
+  const view = $("tab-model");
+  view.replaceChildren(
+    el("h2", {}, agg.name, " ", el("small", {}, agg.persistence.replace("_", "-"))),
+    el("p", { class: "doc" }, agg.doc || ""),
+    el("h3", {}, "Commands"),
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "command"), el("th", {}, "emits / errors"), el("th", {}, "scenarios"), el("th", {}, ""))),
+      el("tbody", {}, agg.commands.map((c) => el("tr", {},
+        el("td", {}, el("code", {}, c.name), el("div", { class: "doc" }, c.doc)),
+        el("td", {}, c.emits.map((e) => el("span", { class: "chip ev" }, e)),
+          c.errors.map((code) => el("span", { class: "chip err", title: (errors[code] || {}).hint || "" }, code, errors[code] && errors[code].http ? " " + errors[code].http : ""))),
+        el("td", {}, String(c.scenarios.length)),
+        el("td", {}, base ? el("button", { class: "go", onclick: () => compose(agg, c.name) }, "Try") : ""))))),
+    el("div", { id: "composer" }),
+    el("h3", {}, "Events"),
+    el("table", {}, el("tbody", {}, agg.events.map((e) => el("tr", {},
+      el("td", {}, el("code", {}, e.name), e.version > 1 ? el("small", {}, " v" + e.version) : ""), el("td", { class: "doc" }, e.doc))))),
+    el("h3", {}, "Errors"),
+    el("table", {}, el("tbody", {}, agg.errors.map((e) => el("tr", {},
+      el("td", {}, el("code", {}, e.code)), el("td", {}, String(e.http || 422)), el("td", { class: "doc" }, e.hint))))),
+    agg.invariants.length ? el("h3", {}, "Invariants") : "",
+    agg.invariants.length ? el("ul", {}, agg.invariants.map((i) => el("li", {}, el("code", {}, i.id), " ", i.doc))) : "",
+  );
+}
+
+function compose(agg, name) {
+  const base = routes[agg.name];
+  const id = el("input", { placeholder: "id", size: 24, value: localStorage.getItem("triad.id." + agg.name) || "" });
+  const version = el("input", { placeholder: "x-expected-version (optional)", size: 26 });
+  const key = el("input", { placeholder: "idempotency-key (optional)", size: 26 });
+  const body = el("textarea", {}, pretty(commandBody(agg, name)));
+  const out = el("div");
+  const send = async () => {
+    localStorage.setItem("triad.id." + agg.name, id.value);
+    const headers = { "content-type": "application/json" };
+    if (version.value) headers["x-expected-version"] = version.value;
+    if (key.value) headers["idempotency-key"] = key.value;
+    const url = `${base}/${encodeURIComponent(id.value)}/commands`;
+    const result = await getJson(url, { method: "POST", headers, body: body.value });
+    out.replaceChildren(el("div", { class: "out" + (result.ok ? "" : " bad") },
+      el("div", {}, `POST ${url} → ${result.status}`), el("pre", {}, pretty(result.body))));
+  };
+  $("composer").replaceChildren(el("h3", {}, "Send ", el("code", {}, name)),
+    el("div", { class: "row" }, id, version, key), body,
+    el("div", { class: "row" }, el("button", { class: "go", onclick: send }, "Send")), out);
+}
+
+async function loadStream() {
+  const agg = $("stream-agg").value, id = $("stream-id").value;
+  const result = await getJson(`/_triad/streams/${encodeURIComponent(agg)}/${encodeURIComponent(id)}`);
+  const out = $("stream-out");
+  if (!result.ok) return out.replaceChildren(el("pre", { class: "out bad" }, pretty(result.body)));
+  const b = result.body;
+  if (b.persistence === "state_stored") {
+    return out.replaceChildren(el("p", {}, `version ${b.version}`), el("pre", { class: "out" }, pretty(b.state)));
+  }
+  out.replaceChildren(el("p", {}, `${b.events.length} events, version ${b.version}`),
+    el("table", {}, el("thead", {}, el("tr", {}, ["v", "event", "payload", "meta"].map((h) => el("th", {}, h)))),
+      el("tbody", {}, b.events.map((e) => el("tr", {}, el("td", {}, String(e.version)),
+        el("td", {}, el("code", {}, e.event_type), e.schema_version > 1 ? el("small", {}, " v" + e.schema_version) : ""),
+        el("td", {}, el("pre", {}, pretty(e.payload))), el("td", {}, el("pre", {}, pretty(compact(e.meta)))))))));
+}
+
+const compact = (meta) => Object.fromEntries(Object.entries(meta).filter(([, v]) => v != null));
+
+async function loadLog() {
+  const after = Number($("log-after").value) || 0;
+  const result = await getJson(`/_triad/log?after=${after}&limit=100`);
+  if (!result.ok) return;
+  const rows = $("log-rows");
+  for (const r of result.body.records) {
+    rows.prepend(el("tr", {}, el("td", {}, String(r.position)),
+      el("td", {}, el("code", {}, `${r.aggregate}/${r.stream_id}`), el("small", {}, " v" + r.stream_version)),
+      el("td", {}, el("code", {}, r.event_type)),
+      el("td", {}, el("pre", {}, pretty(r.payload))), el("td", {}, el("pre", {}, pretty(compact(r.meta))))));
+    $("log-after").value = r.position;
+  }
+}
+
+for (const button of document.querySelectorAll("nav button")) {
+  button.addEventListener("click", () => {
+    for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b === button);
+    for (const tab of ["model", "streams", "log"]) $("tab-" + tab).classList.toggle("hidden", tab !== button.dataset.tab);
+    if (button.dataset.tab === "log") loadLog();
+  });
+}
+$("stream-load").addEventListener("click", loadStream);
+$("log-load").addEventListener("click", loadLog);
+setInterval(() => { if ($("log-follow").checked) loadLog(); }, 1500);
+
+(async () => {
+  const [m, r] = await Promise.all([getJson("/model"), getJson("/_triad/routes")]);
+  model = m.body;
+  routes = Object.fromEntries(r.body.map((x) => [x.aggregate, x.base]));
+  $("title").textContent = `triad · ${model.app}`;
+  document.title = `triad · ${model.app}`;
+  if (model.aggregates.length) show(model.aggregates[0].name); else renderNav();
+})();
+</script>
+</body>
+</html>

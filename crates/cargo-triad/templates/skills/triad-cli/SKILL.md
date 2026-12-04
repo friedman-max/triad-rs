@@ -47,4 +47,4 @@ Always check the **exit code** (`scripts/check.sh; echo $?`). Do not rely only o
 
 ## Planned (do not call)
 
-`triad test`, `triad dev`, `triad diff`, `triad schema`, the `affected`/`path`/`explain_error` queries, MCP, and installing from crates.io. Today each of these fails with `unknown command` (exit 2).
+`triad test`, `triad diff`, `triad schema`, and the `affected`/`path`/`explain_error` queries. Today each of these fails with `unknown command` (exit 2). These **do** exist: `describe --openapi`, `describe --mermaid`, `mcp` (an MCP server on stdio with describe/check/query tools), `cargo triad add aggregate NAME`, `cargo triad new --with http[,postgres]` and `cargo triad dev` (see `docs/cli.md`). `cargo install cargo-triad` installs 0.1.0 from crates.io, which has none of them until 0.2.0 is published.

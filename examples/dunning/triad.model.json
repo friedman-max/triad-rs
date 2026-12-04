@@ -1,0 +1,817 @@
+{
+  "catalog_version": 1,
+  "generator": "triad-rs 0.2.0",
+  "language": "rust",
+  "app": "dunning",
+  "model_hash": "fnv1a64:d7a371e64ed64f5e",
+  "aggregates": [
+    {
+      "name": "Subscription",
+      "doc": "A subscription on trial, and the commands a dunning process sends it.",
+      "persistence": "event_sourced",
+      "registered_at": "",
+      "rust_types": {
+        "state": "",
+        "command": "",
+        "event": "",
+        "error": ""
+      },
+      "schemas": {
+        "id": {
+          "title": "string",
+          "type": "string"
+        },
+        "command": {
+          "description": "Commands for [`Subscription`].",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "Open a trial that the scheduler should end at `ends_ms`.",
+              "properties": {
+                "StartTrial": {
+                  "properties": {
+                    "ends_ms": {
+                      "description": "Logical trial end, milliseconds since the Unix epoch.",
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ends_ms"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "StartTrial"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A payment attempt failed.",
+              "properties": {
+                "FailPayment": {
+                  "properties": {
+                    "payment_id": {
+                      "description": "Provider payment id. Repeated ids are still events; dunning dedupes them.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "payment_id"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "FailPayment"
+              ],
+              "type": "object"
+            },
+            {
+              "const": "Suspend",
+              "description": "Stop the subscription after dunning gives up.",
+              "type": "string"
+            },
+            {
+              "const": "EndTrial",
+              "description": "The trial clock fired.",
+              "type": "string"
+            }
+          ],
+          "title": "SubscriptionCommand"
+        },
+        "event": {
+          "description": "Events from [`Subscription`].",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "A trial began.",
+              "properties": {
+                "TrialStarted": {
+                  "properties": {
+                    "ends_ms": {
+                      "description": "Logical trial end.",
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ends_ms"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "TrialStarted"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A payment failed.",
+              "properties": {
+                "PaymentFailed": {
+                  "properties": {
+                    "payment_id": {
+                      "description": "Provider payment id.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "payment_id"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "PaymentFailed"
+              ],
+              "type": "object"
+            },
+            {
+              "const": "Suspended",
+              "description": "The subscription was suspended.",
+              "type": "string"
+            },
+            {
+              "const": "TrialEnded",
+              "description": "The trial ended on schedule.",
+              "type": "string"
+            }
+          ],
+          "title": "SubscriptionEvent"
+        },
+        "error": {
+          "description": "Errors from [`Subscription`].",
+          "oneOf": [
+            {
+              "const": "AlreadyStarted",
+              "description": "StartTrial on a subscription that already left `New`.",
+              "type": "string"
+            },
+            {
+              "const": "NotBillable",
+              "description": "A billing command arrived before a trial or after it stopped.",
+              "type": "string"
+            },
+            {
+              "const": "NotInTrial",
+              "description": "EndTrial when the subscription is not on trial.",
+              "type": "string"
+            }
+          ],
+          "title": "SubscriptionError"
+        }
+      },
+      "commands": [
+        {
+          "name": "StartTrial",
+          "doc": "Open a trial.",
+          "emits": [
+            "TrialStarted"
+          ],
+          "errors": [
+            "subscription.already_started"
+          ],
+          "scenarios": [
+            "a trial can start",
+            "starting twice is rejected"
+          ]
+        },
+        {
+          "name": "FailPayment",
+          "doc": "Record a failed payment attempt.",
+          "emits": [
+            "PaymentFailed"
+          ],
+          "errors": [
+            "subscription.not_billable"
+          ],
+          "scenarios": [
+            "a payment can fail during a trial",
+            "a payment cannot fail before the trial"
+          ]
+        },
+        {
+          "name": "Suspend",
+          "doc": "Suspend after dunning escalates.",
+          "emits": [
+            "Suspended"
+          ],
+          "errors": [
+            "subscription.not_billable"
+          ],
+          "scenarios": [
+            "dunning can suspend a trial",
+            "suspend before a trial is rejected"
+          ]
+        },
+        {
+          "name": "EndTrial",
+          "doc": "End the trial when its timer fires.",
+          "emits": [
+            "TrialEnded"
+          ],
+          "errors": [
+            "subscription.not_in_trial"
+          ],
+          "scenarios": [
+            "the trial timer ends it",
+            "ending a subscription that is not on trial is rejected"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "name": "TrialStarted",
+          "doc": "A trial began.",
+          "version": 1
+        },
+        {
+          "name": "PaymentFailed",
+          "doc": "A payment failed.",
+          "version": 1
+        },
+        {
+          "name": "Suspended",
+          "doc": "The subscription was suspended.",
+          "version": 1
+        },
+        {
+          "name": "TrialEnded",
+          "doc": "The trial ended.",
+          "version": 1
+        }
+      ],
+      "errors": [
+        {
+          "code": "subscription.already_started",
+          "http": 409,
+          "hint": ""
+        },
+        {
+          "code": "subscription.not_billable",
+          "http": 409,
+          "hint": ""
+        },
+        {
+          "code": "subscription.not_in_trial",
+          "http": 409,
+          "hint": ""
+        }
+      ],
+      "invariants": [],
+      "scenarios": [
+        {
+          "name": "a trial can start",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "StartTrial",
+              "when": {
+                "StartTrial": {
+                  "ends_ms": 1000
+                }
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "TrialStarted": {
+                        "ends_ms": 1000
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "starting twice is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "TrialStarted": {
+                "ends_ms": 1000
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "StartTrial",
+              "when": {
+                "StartTrial": {
+                  "ends_ms": 2000
+                }
+              },
+              "then": [
+                {
+                  "error": "subscription.already_started"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "a payment can fail during a trial",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "TrialStarted": {
+                "ends_ms": 1000
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "FailPayment",
+              "when": {
+                "FailPayment": {
+                  "payment_id": "pay-1"
+                }
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "PaymentFailed": {
+                        "payment_id": "pay-1"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "a payment cannot fail before the trial",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "FailPayment",
+              "when": {
+                "FailPayment": {
+                  "payment_id": "pay-1"
+                }
+              },
+              "then": [
+                {
+                  "error": "subscription.not_billable"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "dunning can suspend a trial",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "TrialStarted": {
+                "ends_ms": 1000
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Suspend",
+              "when": "Suspend",
+              "then": [
+                {
+                  "events": [
+                    "Suspended"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "suspend before a trial is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Suspend",
+              "when": "Suspend",
+              "then": [
+                {
+                  "error": "subscription.not_billable"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "the trial timer ends it",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "TrialStarted": {
+                "ends_ms": 1000
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "EndTrial",
+              "when": "EndTrial",
+              "then": [
+                {
+                  "events": [
+                    "TrialEnded"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "ending a subscription that is not on trial is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "EndTrial",
+              "when": "EndTrial",
+              "then": [
+                {
+                  "error": "subscription.not_in_trial"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Dunning",
+      "doc": "Counts failed payments for one subscription and escalates on the third.",
+      "persistence": "state_stored",
+      "registered_at": "",
+      "rust_types": {
+        "state": "",
+        "command": "",
+        "event": "",
+        "error": ""
+      },
+      "schemas": {
+        "id": {
+          "title": "string",
+          "type": "string"
+        },
+        "command": {
+          "description": "Commands for [`Dunning`].",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "Count a failed payment. The same id does nothing. The third distinct id escalates.",
+              "properties": {
+                "NoteFailure": {
+                  "properties": {
+                    "payment_id": {
+                      "description": "Provider payment id.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "payment_id"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "NoteFailure"
+              ],
+              "type": "object"
+            },
+            {
+              "const": "Clear",
+              "description": "Forget the failures after the subscription is healthy again.",
+              "type": "string"
+            }
+          ],
+          "title": "DunningCommand"
+        },
+        "event": {
+          "description": "Events from [`Dunning`].",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "A new failure was counted.",
+              "properties": {
+                "FailureNoted": {
+                  "properties": {
+                    "payment_id": {
+                      "description": "Provider payment id.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "payment_id"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "FailureNoted"
+              ],
+              "type": "object"
+            },
+            {
+              "const": "Escalated",
+              "description": "Three distinct failures; the subscription should be suspended.",
+              "type": "string"
+            },
+            {
+              "const": "Cleared",
+              "description": "The count was reset.",
+              "type": "string"
+            }
+          ],
+          "title": "DunningEvent"
+        },
+        "error": {
+          "description": "Errors from [`Dunning`].",
+          "oneOf": [
+            {
+              "const": "AlreadyEscalated",
+              "description": "NoteFailure after escalation.",
+              "type": "string"
+            },
+            {
+              "const": "Empty",
+              "description": "Clear when there is nothing to forget.",
+              "type": "string"
+            }
+          ],
+          "title": "DunningError"
+        }
+      },
+      "commands": [
+        {
+          "name": "NoteFailure",
+          "doc": "Count a failed payment.",
+          "emits": [
+            "FailureNoted",
+            "Escalated"
+          ],
+          "errors": [
+            "dunning.already_escalated"
+          ],
+          "scenarios": [
+            "the first failure is noted",
+            "the same payment is ignored",
+            "the third failure escalates",
+            "a failure after escalation is rejected"
+          ]
+        },
+        {
+          "name": "Clear",
+          "doc": "Reset the count.",
+          "emits": [
+            "Cleared"
+          ],
+          "errors": [
+            "dunning.empty"
+          ],
+          "scenarios": [
+            "clear resets the count",
+            "clear on an empty process is rejected"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "name": "FailureNoted",
+          "doc": "A new failure was counted.",
+          "version": 1
+        },
+        {
+          "name": "Escalated",
+          "doc": "Three failures; suspend the subscription.",
+          "version": 1
+        },
+        {
+          "name": "Cleared",
+          "doc": "The count was reset.",
+          "version": 1
+        }
+      ],
+      "errors": [
+        {
+          "code": "dunning.already_escalated",
+          "http": 409,
+          "hint": ""
+        },
+        {
+          "code": "dunning.empty",
+          "http": 409,
+          "hint": ""
+        }
+      ],
+      "invariants": [
+        {
+          "id": "at_most_three_failures",
+          "doc": "Dunning remembers at most three distinct payment ids."
+        }
+      ],
+      "scenarios": [
+        {
+          "name": "the first failure is noted",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "NoteFailure",
+              "when": {
+                "NoteFailure": {
+                  "payment_id": "pay-1"
+                }
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "FailureNoted": {
+                        "payment_id": "pay-1"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "the same payment is ignored",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "FailureNoted": {
+                "payment_id": "pay-1"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "NoteFailure",
+              "when": {
+                "NoteFailure": {
+                  "payment_id": "pay-1"
+                }
+              },
+              "then": [
+                {
+                  "events": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "the third failure escalates",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "FailureNoted": {
+                "payment_id": "pay-1"
+              }
+            },
+            {
+              "FailureNoted": {
+                "payment_id": "pay-2"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "NoteFailure",
+              "when": {
+                "NoteFailure": {
+                  "payment_id": "pay-3"
+                }
+              },
+              "then": [
+                {
+                  "events": [
+                    {
+                      "FailureNoted": {
+                        "payment_id": "pay-3"
+                      }
+                    },
+                    "Escalated"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "a failure after escalation is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "FailureNoted": {
+                "payment_id": "pay-1"
+              }
+            },
+            {
+              "FailureNoted": {
+                "payment_id": "pay-2"
+              }
+            },
+            {
+              "FailureNoted": {
+                "payment_id": "pay-3"
+              }
+            },
+            "Escalated"
+          ],
+          "steps": [
+            {
+              "command": "NoteFailure",
+              "when": {
+                "NoteFailure": {
+                  "payment_id": "pay-4"
+                }
+              },
+              "then": [
+                {
+                  "error": "dunning.already_escalated"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "clear resets the count",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "FailureNoted": {
+                "payment_id": "pay-1"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Clear",
+              "when": "Clear",
+              "then": [
+                {
+                  "events": [
+                    "Cleared"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "clear on an empty process is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [],
+          "steps": [
+            {
+              "command": "Clear",
+              "when": "Clear",
+              "then": [
+                {
+                  "error": "dunning.empty"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "resources": [],
+  "coverage": {
+    "commands_with_scenarios": "6/6",
+    "uncovered_commands": [],
+    "errors_without_scenario": [],
+    "undeclared_variants": []
+  }
+}

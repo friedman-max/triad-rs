@@ -6,7 +6,7 @@ You do not need a rewrite. This guide shows how to move an existing service to t
 
 - **Works today:** `cargo triad` (scaffold, `describe`, `check`, `query`), the model, scenarios and the gate; the async runtime with memory and Postgres stores (event-sourced and state-stored) and the transactional outbox; axum routes for an aggregate (`triad-http`).
 - **Written, not yet run in this repository:** nesting `triad-http` routes into an existing axum router (it is an ordinary `axum::Router`; see Axum below). Nothing else on this page was executed against a real legacy system; the commands that are shown are the ones in the [quickstart](quickstart.md).
-- **Planned, not built:** event versioning with upcasters (`EventDecl::version(n)` exists, upcasting does not), snapshots, process managers, projections, a broker abstraction, and **any tool that reads an existing codebase or database and generates a model** (there is no importer, no `cargo triad migrate`, and no record-and-replay tool). The inventory, the characterization scenarios and the comparison script are work you or your agent do, with the [`triad-migration`](../plugin/skills/triad-migration/SKILL.md) skill or `/triad-rs:migrate`.
+- **Planned, not built:** snapshots, a broker abstraction, and **any tool that reads an existing codebase or database and generates a model** (there is no importer, no `cargo triad migrate`, and no record-and-replay tool). Upcasters, projections and process managers exist; see [patterns.md](patterns.md) and [upgrading.md](upgrading.md). The inventory, the characterization scenarios and the comparison script are work you or your agent do, with the [`triad-migration`](../plugin/skills/triad-migration/SKILL.md) skill or `/triad-rs:migrate`.
 - Authentication and authorization are not built. Keep yours in front.
 
 ## Why incremental
@@ -87,7 +87,7 @@ Switch an aggregate to `Persistence::EventSourced` when its history has value (a
 
 - Write one synthetic **opening event** per instance that carries the legacy state (for example `Imported { balance_cents, as_of_ms }`), then continue with real events. The strict gate fails on a declared event that no scenario emits (`event_never_emitted`), and a `given` list does not count. So the opening event needs a command that emits it (an `Import` command with a scenario), **and that command is reachable over HTTP**: `aggregate_routes` mounts every command of the aggregate, and `x-actor` is not authenticated. Make `decide` reject `Import` unless `ctx.actor` is your migration actor, and let only your authenticating proxy set `x-actor` (Triad does not authenticate it). Or backfill with a one-off job that calls `Store::append_events` directly, and accept that the gate then warns about the undeclared-in-scenarios event.
 - Reconstructing *real* past events from audit logs is possible only if the logs are complete. Prefer the opening event over fiction.
-- **Upcasting** (reading old event shapes as new ones) and **snapshots** are **planned**. Until they exist, never rename or remove a stored event variant; add new ones.
+- **Upcasting** (reading old event shapes as new ones) works today ([upgrading.md](upgrading.md), [patterns.md](patterns.md)); `check --against triad.model.json` catches a breaking change to a stored event. Persistent **snapshots** are **planned**; long streams can use `Runtime::with_state_cache` meanwhile.
 
 ### 7. Run side by side
 
@@ -114,14 +114,14 @@ Next context: repeat from step 2. Order by dependency (contexts nothing else dep
 | In the legacy system | In triad-rs |
 |---|---|
 | `POST`/`PUT`/`DELETE` handler that changes something | a **command** (a variant), with declared `emits` and `errors` |
-| `GET` handler for one record | the aggregate's state via `GET /{base}/{id}` today; richer queries need a projection (**planned**) |
+| `GET` handler for one record | the aggregate's state via `GET /{base}/{id}` today; richer queries need a projection (`triad_runtime::project`, see [patterns.md](patterns.md)) |
 | Table row, status column | aggregate state (a `State` enum plus fields) |
 | Validation in a handler or ORM | a check in `decide` returning a coded error (`area.snake_case`) |
 | DB constraint, trigger | `Invariant`, or a `decide` check |
 | `updated_at = now()` | `ctx.now_ms` (time comes from the context, never read inside `decide`) |
 | HTTP status of a failure | `ErrorDecl::new("code").http(409).hint("...")` |
 | Domain event published to a queue | the event, delivered through the outbox (at-least-once; the relay in `bank-server` publishes to SQS) |
-| Cron job "remind if overdue" | a policy: **planned** (process manager); today a scheduled job sends the command |
+| Cron job "remind if overdue" | `schedule` / `fire_due` (the caller's clock) or a policy; see [patterns.md](patterns.md) |
 | Service-to-service call | an event over the outbox, or a command sent over HTTP by your adapter |
 | Existing tests | characterization scenarios (step 3) plus the gate |
 
@@ -186,4 +186,4 @@ Make the seams first: identify contexts inside the monolith and make them talk t
 - Martin Fowler, [Strangler Fig Application](https://martinfowler.com/bliki/StranglerFigApplication.html); Microsoft, [Strangler Fig pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/strangler-fig) and [Anti-corruption Layer pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/anti-corruption-layer).
 - Michael Feathers, [Characterization Testing](https://michaelfeathers.silvrback.com/characterization-testing).
 - Martin Fowler, [Event Sourcing](https://martinfowler.com/eaaDev/EventSourcing.html).
-- [discovery.md](discovery.md) for finding the contexts, and [DESIGN.md](DESIGN.md) for the planned upcasters and snapshots.
+- [discovery.md](discovery.md) for finding the contexts, and [DESIGN.md](../design/DESIGN.md) for the planned upcasters and snapshots.

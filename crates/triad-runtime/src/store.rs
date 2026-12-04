@@ -109,17 +109,13 @@ pub struct LogRecord {
     pub meta: EventMeta,
 }
 
-/// A new id for one stored event. Unique within a process; not a parseable UUID.
+/// A new id for one stored event: a UUIDv7 in its hyphenated text form.
+///
+/// UUIDv7 is unique across processes and replicas (74 random bits per millisecond) and sorts
+/// roughly by creation time. The Postgres store enforces uniqueness with an index.
 #[must_use]
 pub fn new_event_id() -> String {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTER: AtomicU64 = AtomicU64::new(1);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("{nanos:x}-{n:x}")
+    uuid::Uuid::now_v7().to_string()
 }
 
 /// An event waiting in the outbox to be published (written in the same transaction as the
@@ -154,6 +150,79 @@ pub enum StoreError {
     /// Anything else (connection, SQL, serialization).
     #[error("store error: {0}")]
     Backend(String),
+    /// The same idempotency key was used for a different command.
+    #[error("idempotency key reused for a different command")]
+    IdempotencyMismatch,
+}
+
+/// A successful command stored against an idempotency key.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CachedCommand {
+    /// The key the caller supplied.
+    pub key: String,
+    /// Stable serialization of the command that produced this result.
+    pub fingerprint: String,
+    /// Aggregate version after the command.
+    pub version: u64,
+    /// Externally tagged events, as a JSON array.
+    pub events: Value,
+    /// Aggregate state after the command.
+    pub state: Value,
+}
+
+/// What a write that carries an idempotency key did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ApplyOutcome {
+    /// The command was stored.
+    Applied {
+        /// Version after the write.
+        version: u64,
+    },
+    /// This key was already committed; nothing new was written.
+    Replayed(CachedCommand),
+}
+
+/// The idempotency record to store with a write. `version` is filled in by the store.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IdempotencyWrite {
+    /// Caller-supplied key.
+    pub key: String,
+    /// Stable serialization of the command.
+    pub fingerprint: String,
+    /// Externally tagged events, as a JSON array.
+    pub events: Value,
+    /// Aggregate state after the command.
+    pub state: Value,
+}
+
+/// A command to run when `due_ms` is reached on the caller's clock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewTimer {
+    /// Stable id. Scheduling the same id twice is a no-op.
+    pub id: String,
+    /// Logical time, milliseconds since the Unix epoch.
+    pub due_ms: i64,
+    /// Aggregate the command targets.
+    pub aggregate: String,
+    /// Aggregate instance id.
+    pub stream_id: String,
+    /// Command JSON in serde's external tagging.
+    pub command: Value,
+}
+
+/// A timer a scheduler has claimed and should execute.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DueTimer {
+    /// Stable id.
+    pub id: String,
+    /// Logical due time.
+    pub due_ms: i64,
+    /// Aggregate the command targets.
+    pub aggregate: String,
+    /// Aggregate instance id.
+    pub stream_id: String,
+    /// Command JSON in serde's external tagging.
+    pub command: Value,
 }
 
 /// Persistence port used by [`Runtime`](crate::Runtime).
@@ -268,6 +337,24 @@ pub trait Store: Send + Sync {
         }
     }
 
+    /// The events of one stream with `version > after_version`, in order.
+    ///
+    /// The runtime's state cache uses this to bring a cached state up to date without reading
+    /// the whole stream. The default loads everything and drops the prefix, so it is correct
+    /// for any store; [`MemoryStore`](crate::MemoryStore) and `PostgresStore` read only the tail.
+    fn load_enriched_after(
+        &self,
+        aggregate: &str,
+        id: &str,
+        after_version: u64,
+    ) -> impl Future<Output = Result<Vec<EnrichedEvent>, StoreError>> + Send {
+        async move {
+            let mut events = self.load_enriched(aggregate, id).await?;
+            events.retain(|event| event.version > after_version);
+            Ok(events)
+        }
+    }
+
     /// Events from the global log with `position > after_position`, oldest first, at most `limit`.
     ///
     /// The default fails: a store that cannot see a global order must say so, rather than look
@@ -281,6 +368,142 @@ pub trait Store: Send + Sync {
             let _ = (after_position, limit);
             Err(StoreError::Backend(
                 "read_all is not implemented by this store".to_owned(),
+            ))
+        }
+    }
+
+    /// Position a projection or policy named `name` has consumed. `0` when it has never run.
+    fn read_checkpoint(&self, name: &str) -> impl Future<Output = Result<u64, StoreError>> + Send {
+        async move {
+            let _ = name;
+            Err(StoreError::Backend(
+                "checkpoints are not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// Records the position a projection or policy has consumed.
+    fn write_checkpoint(
+        &self,
+        name: &str,
+        position: u64,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let _ = (name, position);
+            Err(StoreError::Backend(
+                "checkpoints are not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// Highest global log position, or `0` when the log is empty.
+    fn log_head(&self) -> impl Future<Output = Result<u64, StoreError>> + Send {
+        async {
+            Err(StoreError::Backend(
+                "log_head is not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// The stored result for this key, if any.
+    fn lookup_idempotency(
+        &self,
+        aggregate: &str,
+        id: &str,
+        key: &str,
+    ) -> impl Future<Output = Result<Option<CachedCommand>, StoreError>> + Send {
+        async move {
+            let _ = (aggregate, id, key);
+            Err(StoreError::Backend(
+                "idempotency is not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// Appends events and the idempotency row in one transaction.
+    fn append_idempotent(
+        &self,
+        aggregate: &str,
+        id: &str,
+        expected_version: u64,
+        events: &[EventWrite],
+        idempotency: &IdempotencyWrite,
+    ) -> impl Future<Output = Result<ApplyOutcome, StoreError>> + Send {
+        let _ = (aggregate, id, expected_version, events, idempotency);
+        async {
+            Err(StoreError::Backend(
+                "idempotency is not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// Saves state and the idempotency row in one transaction.
+    fn save_state_idempotent(
+        &self,
+        aggregate: &str,
+        id: &str,
+        expected_version: u64,
+        state: &Value,
+        events: &[EventWrite],
+        idempotency: &IdempotencyWrite,
+    ) -> impl Future<Output = Result<ApplyOutcome, StoreError>> + Send {
+        let _ = (aggregate, id, expected_version, state, events, idempotency);
+        async {
+            Err(StoreError::Backend(
+                "idempotency is not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// Records a no-op command against an idempotency key (no events were produced).
+    fn remember_idempotency(
+        &self,
+        aggregate: &str,
+        id: &str,
+        cached: &CachedCommand,
+    ) -> impl Future<Output = Result<ApplyOutcome, StoreError>> + Send {
+        let _ = (aggregate, id, cached);
+        async {
+            Err(StoreError::Backend(
+                "idempotency is not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// Stores a timer. The same `id` is ignored if it is already stored.
+    fn schedule_timer(
+        &self,
+        timer: &NewTimer,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        let _ = timer;
+        async {
+            Err(StoreError::Backend(
+                "timers are not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// Claims due timers until `now_ms + lease_ms` on the caller's clock.
+    fn claim_due_timers(
+        &self,
+        now_ms: i64,
+        lease_ms: i64,
+        limit: u32,
+    ) -> impl Future<Output = Result<Vec<DueTimer>, StoreError>> + Send {
+        async move {
+            let _ = (now_ms, lease_ms, limit);
+            Err(StoreError::Backend(
+                "timers are not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// Marks a timer completed so it is not claimed again.
+    fn complete_timer(&self, id: &str) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let _ = id;
+            Err(StoreError::Backend(
+                "timers are not implemented by this store".into(),
             ))
         }
     }
@@ -374,11 +597,100 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
         self.as_ref().load_enriched(aggregate, id).await
     }
 
+    async fn load_enriched_after(
+        &self,
+        aggregate: &str,
+        id: &str,
+        after_version: u64,
+    ) -> Result<Vec<EnrichedEvent>, StoreError> {
+        self.as_ref()
+            .load_enriched_after(aggregate, id, after_version)
+            .await
+    }
+
     async fn read_all(
         &self,
         after_position: u64,
         limit: u32,
     ) -> Result<Vec<LogRecord>, StoreError> {
         self.as_ref().read_all(after_position, limit).await
+    }
+
+    async fn read_checkpoint(&self, name: &str) -> Result<u64, StoreError> {
+        self.as_ref().read_checkpoint(name).await
+    }
+
+    async fn write_checkpoint(&self, name: &str, position: u64) -> Result<(), StoreError> {
+        self.as_ref().write_checkpoint(name, position).await
+    }
+
+    async fn log_head(&self) -> Result<u64, StoreError> {
+        self.as_ref().log_head().await
+    }
+
+    async fn lookup_idempotency(
+        &self,
+        aggregate: &str,
+        id: &str,
+        key: &str,
+    ) -> Result<Option<CachedCommand>, StoreError> {
+        self.as_ref().lookup_idempotency(aggregate, id, key).await
+    }
+
+    async fn append_idempotent(
+        &self,
+        aggregate: &str,
+        id: &str,
+        expected_version: u64,
+        events: &[EventWrite],
+        idempotency: &IdempotencyWrite,
+    ) -> Result<ApplyOutcome, StoreError> {
+        self.as_ref()
+            .append_idempotent(aggregate, id, expected_version, events, idempotency)
+            .await
+    }
+
+    async fn save_state_idempotent(
+        &self,
+        aggregate: &str,
+        id: &str,
+        expected_version: u64,
+        state: &Value,
+        events: &[EventWrite],
+        idempotency: &IdempotencyWrite,
+    ) -> Result<ApplyOutcome, StoreError> {
+        self.as_ref()
+            .save_state_idempotent(aggregate, id, expected_version, state, events, idempotency)
+            .await
+    }
+
+    async fn remember_idempotency(
+        &self,
+        aggregate: &str,
+        id: &str,
+        cached: &CachedCommand,
+    ) -> Result<ApplyOutcome, StoreError> {
+        self.as_ref()
+            .remember_idempotency(aggregate, id, cached)
+            .await
+    }
+
+    async fn schedule_timer(&self, timer: &NewTimer) -> Result<(), StoreError> {
+        self.as_ref().schedule_timer(timer).await
+    }
+
+    async fn claim_due_timers(
+        &self,
+        now_ms: i64,
+        lease_ms: i64,
+        limit: u32,
+    ) -> Result<Vec<DueTimer>, StoreError> {
+        self.as_ref()
+            .claim_due_timers(now_ms, lease_ms, limit)
+            .await
+    }
+
+    async fn complete_timer(&self, id: &str) -> Result<(), StoreError> {
+        self.as_ref().complete_timer(id).await
     }
 }

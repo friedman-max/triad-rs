@@ -143,7 +143,7 @@ enum BombEvt {
     Boom,
 }
 
-static BOMB_DECIDES: AtomicU32 = AtomicU32::new(0);
+static BOMB_REJECTS: AtomicU32 = AtomicU32::new(0);
 
 impl Aggregate for Bomb {
     const NAME: &'static str = "Bomb";
@@ -157,12 +157,14 @@ impl Aggregate for Bomb {
     }
 
     fn decide(&self, command: &BombCmd, _ctx: &Ctx) -> Result<Vec<BombEvt>, Nope> {
-        BOMB_DECIDES.fetch_add(1, Ordering::SeqCst);
         match command {
             BombCmd::Tick => Ok(vec![BombEvt::Ticked]),
             BombCmd::ExplodeDecide => panic!("decide blew up"),
             BombCmd::ExplodeEvolve => Ok(vec![BombEvt::Boom]),
-            BombCmd::Reject => Err(Nope),
+            BombCmd::Reject => {
+                BOMB_REJECTS.fetch_add(1, Ordering::SeqCst);
+                Err(Nope)
+            }
         }
     }
 
@@ -337,7 +339,7 @@ async fn expected_version_conflicts_before_decide() {
 #[tokio::test]
 async fn domain_errors_are_not_retried() {
     let rt = Runtime::new(&app(), MemoryStore::new());
-    BOMB_DECIDES.store(0, Ordering::SeqCst);
+    let rejects_before = BOMB_REJECTS.load(Ordering::SeqCst);
     let err = rt
         .execute_with::<Bomb>(
             &"b2".to_owned(),
@@ -352,7 +354,7 @@ async fn domain_errors_are_not_retried() {
         .await
         .unwrap_err();
     assert!(matches!(err, ExecError::Domain(_)));
-    assert_eq!(BOMB_DECIDES.load(Ordering::SeqCst), 1);
+    assert_eq!(BOMB_REJECTS.load(Ordering::SeqCst) - rejects_before, 1);
 }
 
 struct Flaky {
@@ -492,13 +494,13 @@ struct OpenedToLedger;
 
 impl Policy for OpenedToLedger {
     type Source = Account;
-    fn react(event: &AccountEvent, meta: &EventMeta) -> Vec<Intent> {
+    fn react(event: &AccountEvent, ctx: &triad_runtime::PolicyContext<'_>) -> Vec<Intent> {
         match event {
             AccountEvent::Opened { owner, .. } => vec![Intent {
                 aggregate: Ledger::NAME,
                 id: owner.clone(),
                 command: json!({
-                    "Record": { "memo": meta.tenant.clone().unwrap_or_default(), "amount_cents": 1 }
+                    "Record": { "memo": ctx.meta.tenant.clone().unwrap_or_default(), "amount_cents": 1 }
                 }),
             }],
             _ => Vec::new(),
@@ -525,7 +527,15 @@ async fn two_apps_share_one_store_and_a_policy_reads_the_log() {
     let position = fold_log(accounts.store(), 0, 10, |record| {
         if record.event_type == "Opened" {
             let event: AccountEvent = serde_json::from_value(record.payload.clone()).unwrap();
-            let intents = OpenedToLedger::react(&event, &record.meta);
+            let intents = OpenedToLedger::react(
+                &event,
+                &triad_runtime::PolicyContext {
+                    meta: &record.meta,
+                    stream_id: &record.stream_id,
+                    event_id: &record.event_id,
+                    position: record.position,
+                },
+            );
             assert_eq!(intents.len(), 1);
             assert_eq!(intents[0].id, "ada");
         }
@@ -549,4 +559,92 @@ async fn two_apps_share_one_store_and_a_policy_reads_the_log() {
     assert_eq!(page[1].aggregate, "Ledger");
     assert_eq!(page[1].meta.causation_id.as_deref(), Some("opened"));
     assert!(page[1].position > page[0].position);
+}
+
+struct StartedToLabel;
+
+impl Policy for StartedToLabel {
+    type Source = Sub;
+    fn react(event: &SubEvt, ctx: &triad_runtime::PolicyContext<'_>) -> Vec<Intent> {
+        match event {
+            SubEvt::Started {
+                label,
+                discount_pct,
+            } => vec![Intent {
+                aggregate: Sub::NAME,
+                id: ctx.stream_id.to_owned(),
+                command: json!({ "label": label, "discount_pct": discount_pct }),
+            }],
+            SubEvt::PaidPeriodStarted { label } => vec![Intent {
+                aggregate: Sub::NAME,
+                id: ctx.stream_id.to_owned(),
+                command: json!({ "renamed": label }),
+            }],
+        }
+    }
+}
+
+#[tokio::test]
+async fn policies_and_projections_see_stored_v1_events_upcast() {
+    let store = MemoryStore::new();
+    store
+        .append_writes("Sub", "s1", 0, &[old_started()])
+        .await
+        .unwrap();
+    store
+        .append_writes(
+            "Sub",
+            "s2",
+            0,
+            &[EventWrite {
+                event_type: "Activated".into(),
+                payload: json!({"Activated": {"label": "yearly"}}),
+                schema_version: 1,
+                meta: EventMeta::default(),
+            }],
+        )
+        .await
+        .unwrap();
+
+    let mut seen = Vec::new();
+    let report = triad_runtime::drive_policy::<_, StartedToLabel, _, _>(
+        &store,
+        "labels",
+        10,
+        |intent, _record| {
+            seen.push(intent.command);
+            async { Ok(()) }
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(report.lag, 0);
+    assert_eq!(
+        seen,
+        vec![
+            json!({ "label": "pro", "discount_pct": 0 }),
+            json!({ "renamed": "yearly" })
+        ]
+    );
+    assert_eq!(store.read_checkpoint("labels").await.unwrap(), 2);
+
+    let declaration = Sub::declaration();
+    let mut events = Vec::new();
+    triad_runtime::project(&store, "read-model", 10, |record| {
+        events.push(triad_runtime::decode_record::<Sub>(&declaration, record).unwrap());
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        events,
+        vec![
+            SubEvt::Started {
+                label: "pro".into(),
+                discount_pct: 0
+            },
+            SubEvt::PaidPeriodStarted {
+                label: "yearly".into()
+            }
+        ]
+    );
 }

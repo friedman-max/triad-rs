@@ -15,7 +15,13 @@ categories = ["development-tools", "development-tools::testing"]
 [lib]
 name = "triad_core"
 
+[features]
+default = ["derive"]
+## `#[derive(DomainError)]` and `#[derive(Variants)]` (re-exported from `triad-rs-macros`).
+derive = ["dep:triad-macros"]
+
 [dependencies]
+triad-macros = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true

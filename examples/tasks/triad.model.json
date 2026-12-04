@@ -1,6 +1,6 @@
 {
   "catalog_version": 1,
-  "generator": "triad-rs 0.1.0",
+  "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "tasks",
   "model_hash": "fnv1a64:72db1447cea32d68",

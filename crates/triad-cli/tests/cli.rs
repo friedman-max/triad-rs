@@ -190,3 +190,67 @@ fn check_against_flags_a_removed_stored_event() {
     );
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn describe_openapi_and_mermaid() {
+    let openapi = run(&["describe", "--openapi"]).unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&openapi.stdout).unwrap();
+    assert_eq!(doc["openapi"], "3.1.0");
+    let post = &doc["paths"]["/accounts/{id}/commands"]["post"];
+    assert_eq!(
+        post["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/AccountCommand"
+    );
+    // Every declared error status appears, with the codes in its description.
+    let responses = post["responses"].as_object().unwrap();
+    assert!(responses.contains_key("200"));
+    assert!(responses.contains_key("409"));
+    // No `$defs` references survive the move into components.
+    assert!(!openapi.stdout.contains("#/$defs/"));
+
+    let mermaid = run(&["describe", "--mermaid"]).unwrap();
+    assert!(mermaid.stdout.starts_with("flowchart LR\n"));
+    assert!(mermaid.stdout.contains("Account_c_Withdraw"));
+
+    let both = run(&["describe", "--json", "--mermaid"]);
+    assert!(both.unwrap_err().contains("choose one"));
+}
+
+#[test]
+fn mcp_session_lists_and_calls_tools() {
+    let app = bank::app();
+    let input = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}"#,
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"uncovered_commands","arguments":{}}}"#,
+        r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"scenarios_for","arguments":{"target":"Account.Nope"}}}"#,
+        r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"check","arguments":{}}}"#,
+        r#"{"jsonrpc":"2.0","id":6,"method":"resources/list"}"#,
+        "not json",
+    ]
+    .join("\n");
+    let mut output = Vec::new();
+    triad_cli::mcp::serve(&app, input.as_bytes(), &mut output).unwrap();
+    let responses: Vec<serde_json::Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    // The notification gets no response: 7 responses for 8 messages.
+    assert_eq!(responses.len(), 7);
+    assert_eq!(responses[0]["result"]["protocolVersion"], "2025-06-18");
+    let tools = responses[1]["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|t| t["name"] == "describe"));
+    assert_eq!(responses[2]["result"]["content"][0]["text"], "[]\n");
+    assert_eq!(responses[3]["result"]["isError"], true);
+    let check: serde_json::Value = serde_json::from_str(
+        responses[4]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(check["passed"], true);
+    assert_eq!(responses[5]["error"]["code"], -32601);
+    assert_eq!(responses[6]["error"]["code"], -32700);
+}

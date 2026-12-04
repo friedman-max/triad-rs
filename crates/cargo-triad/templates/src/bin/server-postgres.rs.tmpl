@@ -1,0 +1,40 @@
+//! The HTTP service: `cargo run --bin server`, then open <http://127.0.0.1:3000/_triad>.
+//!
+//! In memory by default; with `DATABASE_URL=postgres://...` it uses Postgres and applies the
+//! store's migrations at start. Routes: `POST /tasks/{id}/commands`, `GET /tasks/{id}`,
+//! `GET /model`, `GET /openapi.json` and the dev dashboard at `/_triad`.
+
+use std::sync::Arc;
+
+use triad_http::Api;
+use triad_runtime::{MemoryStore, Runtime, Store};
+use triad_store_postgres::PostgresStore;
+use {{ident}}::Task;
+
+async fn serve<S: Store + 'static>(store: S) -> std::io::Result<()> {
+    let runtime = Arc::new(Runtime::new(&{{ident}}::app(), store));
+    // The dashboard is unauthenticated: keep it for local development and drop
+    // `.dev_dashboard()` before you deploy.
+    let app = Api::new(runtime).aggregate::<Task>().dev_dashboard().build();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
+    println!("listening on http://127.0.0.1:3000 (dashboard: http://127.0.0.1:3000/_triad)");
+    axum::serve(listener, app).await
+}
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    match std::env::var("DATABASE_URL") {
+        Ok(url) if !url.is_empty() => {
+            let store = PostgresStore::connect(&url)
+                .await
+                .map_err(std::io::Error::other)?;
+            store.migrate().await.map_err(std::io::Error::other)?;
+            println!("store: postgres (migrations applied)");
+            serve(store).await
+        }
+        _ => {
+            println!("store: in-memory (set DATABASE_URL for Postgres; data is lost on restart)");
+            serve(MemoryStore::new()).await
+        }
+    }
+}

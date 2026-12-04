@@ -3,6 +3,53 @@
 All notable changes to triad-rs are documented here. This file is generated
 by [git-cliff](https://git-cliff.org) from Conventional Commits. It is not
 published automatically.
+
+## [0.2.0] — not published
+
+Breaking relative to crates.io 0.1.0. Do not `cargo publish` from this commit. Details and the database steps are in [docs/upgrading.md](docs/upgrading.md).
+
+### Breaking
+
+- `ExecError::Panicked` (`triad.internal`). A panic in `decide` or `evolve` is this error and saves nothing.
+- `ExecError::IdempotencyMismatch` and `StoreError::IdempotencyMismatch` (`triad.idempotency_mismatch`).
+- `EventDecl` has an `upcasters` field. Struct literals that listed every field need it; `EventDecl::new` does not.
+- `ExecuteOptions` has an `idempotency_key` field.
+- `Policy::react` takes `&PolicyContext`. `Policy` was not in the published 0.1.0 crates.
+- `PostgresStore::connect` waits at most 2 seconds for a pool connection (the sqlx default was 30 seconds).
+- Migrations are recorded in `triad_schema_migrations`, not `_sqlx_migrations`. A 0.1.0 database upgrades by calling `migrate()`; the old rows stay, and the idempotent SQL runs again.
+- `cargo triad new` from this binary pins `=0.2.0`. That version is not on crates.io yet.
+- Event ids are UUIDv7 strings (they were process-local `<nanos>-<counter>`). Migration `20261204000005` dedupes old ids and adds unique indexes.
+- `triad_outbox.payload` is nullable; new rows read it through `triad_log` via `log_position`. SQL that reads the outbox table directly must join the log (`pending_outbox` does).
+
+### Fixed
+
+- `read_all` could skip events: a transaction holding a lower `triad_log` position could commit after a reader had already moved past a higher one, so projections and policies lost those events for good (reproduced: 4 to 6 lost per 640 concurrent writes). Log positions are now assigned in commit order under a transaction-scoped advisory lock. A regression test with 16 concurrent writers fails without the lock.
+- `drive_policy` decoded log payloads without running upcasters, so a policy failed on events stored before a schema bump. It now upcasts, and `decode_record::<A>` does the same for `project` callbacks. It also writes one checkpoint per page for records that cause no effect, instead of one per record.
+
+### Added
+
+- Event upcasting, and `cargo triad check --against` for stored-event changes.
+- Global `triad_log` (position, event id, actor, tenant, correlation, causation) and `read_all`.
+- `project` / `reset_projection` (checkpoint, lag, rebuild) and `drive_policy`.
+- Transactional idempotency keys, including the HTTP `Idempotency-Key` header.
+- `schedule` / `fire_due` on the caller's clock, in memory and Postgres.
+- `examples/dunning`: a subscription, a dunning process, and a trial-end timer.
+- Postgres tests in CI, including migration coexistence and the 0.1.0 upgrade.
+- `#[derive(Variants)]` and `#[derive(DomainError)]` (crate `triad-rs-macros`, re-exported by `triad-core`), with `Declaration::command_docs_of`, `events_of` and `errors_of`.
+- `triad_http::Api`: one builder for every aggregate route, `GET /model`, `GET /openapi.json`, and an opt-in dev dashboard at `/_triad`.
+- `describe --openapi` (OpenAPI 3.1) and `describe --mermaid`; `triad_core::openapi` and `triad_core::mermaid`.
+- `triad mcp` / `cargo triad mcp`: an MCP server exposing describe, check and query as tools.
+- A `triad.command` tracing span around every command.
+- `cargo triad add aggregate`, `cargo triad new --with http[,postgres]`, `cargo triad dev`.
+- `PostgresStore::prune_published_outbox`.
+
+### Performance
+
+- `Runtime::with_state_cache`: event-sourced loads read only the events since the cached version.
+- Declarations are built once per runtime instead of once per stored event.
+- Events are serialized once per command, and the state is serialized only when it is stored.
+- Postgres writes batch all of a command's events: one statement for `triad_events`, one for `triad_log` plus `triad_outbox` (2.3× faster for a 10-event append; a 1-event append is unchanged).
+
 ## [Unreleased]
 
 ### Bug Fixes

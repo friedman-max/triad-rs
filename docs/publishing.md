@@ -16,7 +16,7 @@ this repository can be newer than 0.1.0; that code is not published until a rele
 | 1 | ~~Two crate names are taken~~ **Resolved** | See [Crate names](#crate-names). |
 | 2 | ~~No LICENSE files~~ **Resolved** | The repository is MIT, matching TriadJS (`LICENSE` in that project is MIT, copyright "Triad contributors"). triad-rs uses a single [LICENSE](../LICENSE) (MIT, Copyright (c) 2026 Justin Hamade) rather than the Rust-community dual MIT OR Apache-2.0, so the siblings stay aligned. Every manifest has `license.workspace = true` (`license = "MIT"`). Cargo does not auto-include a workspace-root LICENSE in member packages, so each publishable crate also has a copy of that file as `crates/<name>/LICENSE`. `cargo package --list` includes it. The manifests use only the SPDX `license` field (not `license-file`), because Cargo warns when both are set for a standard SPDX expression. |
 | 3 | First publish needs an API token | crates.io [Trusted Publishing](https://crates.io/docs/trusted-publishing) only works for crates that already exist, so the first version of each crate is published by hand with a token. |
-| 4 | ~~Version number~~ **Resolved** | The workspace is **0.1.0**. This is the first public-API-bearing release; under SemVer, 0.x still signals that the API may change without a 1.0 stability promise. |
+| 4 | ~~Version number~~ **Resolved for 0.1.0** | **0.1.0** is the published release. This repository's workspace is **0.2.0** and is not published. Under SemVer, 0.x still signals that the API may change without a 1.0 stability promise. See [upgrading.md](upgrading.md). |
 | 5 | MSRV of `bank-server` | Not published (`publish = false`), but the AWS SDK needs Rust 1.88. All publishable crates build on Rust 1.85. |
 
 ## Crate names

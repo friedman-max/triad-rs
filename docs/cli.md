@@ -3,18 +3,20 @@
 **Works today.** Install once, then use it in any project:
 
 ```sh
-cargo install --git https://github.com/justhamade/triad-rs cargo-triad     # see the quickstart for private-repo auth
-cargo triad new my-app                                                  # a standalone project
+cargo install cargo-triad        # see the quickstart for the 0.1.0 / 0.2.0 versions
+cargo triad new my-app           # a standalone project
 cd my-app && cargo triad check
 ```
 
-`cargo triad` is a Cargo [external subcommand](https://doc.rust-lang.org/cargo/reference/external-tools.html#custom-subcommands) (the `cargo-triad` binary). It does three things:
+`cargo triad` is a Cargo [external subcommand](https://doc.rust-lang.org/cargo/reference/external-tools.html#custom-subcommands) (the `cargo-triad` binary):
 
 | Command | What it does |
 |---|---|
-| `cargo triad new NAME [source options]` | scaffold a standalone project with a sample aggregate, six scenarios, the model binary, `AGENTS.md`, `CLAUDE.md` and the agent skills |
+| `cargo triad new NAME [--with http[,postgres]] [source options]` | scaffold a standalone project with a sample aggregate, six scenarios, the model binary, `AGENTS.md`, `CLAUDE.md` and the agent skills; `--with http` adds an HTTP server |
+| `cargo triad add aggregate NAME [--state-stored]` | write `src/<name>.rs`, an aggregate that passes the gate, and register it ([below](#cargo-triad-add-aggregate)) |
+| `cargo triad dev [--no-server] [--strict]` | rerun the gate on every change and restart `src/bin/server.rs` ([below](#cargo-triad-dev)) |
 | `cargo triad doctor [--build]` | check the toolchain and the project wiring (exit 1 on a failure) |
-| `cargo triad [-p PKG] describe\|check\|query ...` | build and run the project's model binary and pass its exit code through |
+| `cargo triad [-p PKG] describe\|check\|query\|mcp ...` | build and run the project's model binary and pass its exit code through |
 
 The model binary is the app's own tiny `triad` binary. It is the thing that knows your model, and it is two lines of code:
 
@@ -35,10 +37,14 @@ $ cargo triad new --help
 cargo triad new: create a standalone triad-rs project
 
 USAGE
-  cargo triad new <name> [source options]
+  cargo triad new <name> [--with http[,postgres]] [source options]
 
 NAME is a lowercase Rust package name (letters, digits, `-` or `_`, starting with a letter).
 It is created as ./<name>; an existing directory is never overwritten.
+
+  --with http                add src/bin/server.rs: the HTTP routes, /openapi.json and the dev
+                             dashboard at /_triad over an in-memory store (`cargo run --bin server`)
+  --with postgres            the same server, on Postgres when DATABASE_URL is set (implies http)
 
 Source options: where the new project gets the framework crates (`triad-rs-core` as `triad-core`, `triad-rs-cli` as `triad-cli`):
   (default)                  crates.io, pinned to this cargo-triad's version (`=X.Y.Z`)
@@ -66,13 +72,19 @@ $ cargo triad --help
 cargo triad: scaffold a triad-rs project and run its model gate
 
 USAGE
-  cargo triad new <name> [source options]   create ./<name> (a standalone project)
+  cargo triad new <name> [--with http[,postgres]] [source options]
+                                         create ./<name> (a standalone project)
+  cargo triad add aggregate <Name> [--state-stored]
+                                         write src/<name>.rs and register it in src/lib.rs
   cargo triad doctor [--build]              check the toolchain and the project wiring
+  cargo triad dev [--no-server] [--strict]  rerun the gate on every change; restart src/bin/server.rs
   cargo triad [-p PKG] [--workspace] <command> [args]
                                          run one model binary, or every one with --workspace:
       cargo triad describe [--json] [--aggregate NAME] [--no-schemas]
       cargo triad check [--json] [--strict] [--against FILE]
+      cargo triad describe --openapi | --mermaid
       cargo triad query uncovered_commands | scenarios_for AGG.COMMAND | list_aggregates
+      cargo triad mcp                     an MCP server on stdio (describe, check, query as tools)
   cargo triad --version
 
 `new` source options (where the generated project gets triad-rs-core / triad-rs-cli, imported as triad-core / triad-cli):
@@ -115,7 +127,7 @@ scenario coverage: 3/3
 $ cargo triad -p bank-triad describe --json --no-schemas --aggregate Account | head -20
 {
   "catalog_version": 1,
-  "generator": "triad-rs 0.1.0",
+  "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "bank",
   "model_hash": "fnv1a64:884fa0dd74f57143",
@@ -146,6 +158,8 @@ triad <command>
   describe [--json] [--aggregate NAME] [--no-schemas] [--no-locations]
                                    print the model catalog (schemas dominate its size;
                                    --no-locations gives the committable form)
+  describe --openapi               OpenAPI 3.1 document of the triad-http routes (JSON)
+  describe --mermaid               Mermaid flowchart: commands, events, errors
   check [--json] [--strict] [--all-results] [--against FILE]
                                    run scenarios + coverage gate (exit 1 on failure);
                                    --against compares stored events to a committed catalog
@@ -154,6 +168,7 @@ triad <command>
   query list_aggregates            compact aggregate list (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
   query uncovered_commands         commands with no scenario (JSON)
+  mcp                              serve describe/check/query to an AI agent over MCP (stdio)
 
 exit 2
 ```
@@ -308,6 +323,8 @@ triad <command>
   describe [--json] [--aggregate NAME] [--no-schemas] [--no-locations]
                                    print the model catalog (schemas dominate its size;
                                    --no-locations gives the committable form)
+  describe --openapi               OpenAPI 3.1 document of the triad-http routes (JSON)
+  describe --mermaid               Mermaid flowchart: commands, events, errors
   check [--json] [--strict] [--all-results] [--against FILE]
                                    run scenarios + coverage gate (exit 1 on failure);
                                    --against compares stored events to a committed catalog
@@ -316,20 +333,80 @@ triad <command>
   query list_aggregates            compact aggregate list (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
   query uncovered_commands         commands with no scenario (JSON)
+  mcp                              serve describe/check/query to an AI agent over MCP (stdio)
 
 exit 2
 ```
 
+## `describe --openapi` and `describe --mermaid`
+
+`describe --openapi` prints an OpenAPI 3.1 document for the routes `triad-http` serves for this model: `POST /{base}/{id}/commands` with one response per declared HTTP status (the error codes are listed in each description), `GET /{base}/{id}` and `GET /model`. Commands, events, errors, ids and states are components built from the JSON Schemas. A service built with [`triad_http::Api`](../crates/triad-http/src/api.rs) serves the same document at `GET /openapi.json`, with its real base paths. Base paths default to the aggregate name in kebab case, pluralized (`Account` → `/accounts`, `LedgerEntry` → `/ledger-entries`). The bank, ledger and tasks documents pass `openapi-spec-validator`.
+
+`describe --mermaid` prints a [Mermaid](https://mermaid.js.org) flowchart: each command, the events it emits and the errors it can return. GitHub renders it inside a `mermaid` code block.
+
+```console
+$ cargo triad -p ledger-triad describe --mermaid
+flowchart LR
+  subgraph Ledger["Ledger (state-stored)"]
+    direction LR
+    Ledger_c_Record["Record"]:::command
+    Ledger_c_Record --> Ledger_e_Recorded(["Recorded"]):::event
+    Ledger_c_Record -.-> Ledger_x_ledger_zero_amount{{"ledger.zero_amount"}}:::error
+    Ledger_c_Record -.-> Ledger_x_ledger_full{{"ledger.full"}}:::error
+  end
+  classDef command fill:#e8f0fe,stroke:#3367d6
+  classDef event fill:#e6f4ea,stroke:#188038
+  classDef error fill:#fce8e6,stroke:#c5221f
+```
+
+Both flags print to stdout and cannot be combined with `--json`. `--openapi` always includes the schemas.
+
+## `mcp`: the model as tools for an agent
+
+`cargo triad mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout (JSON-RPC 2.0, protocol `2025-06-18`, no async runtime). Its tools run the same code as the commands on this page and return their output as text:
+
+| Tool | Same as |
+|---|---|
+| `describe` (`aggregate`, `schemas`) | `describe --json --no-schemas [--aggregate NAME]` |
+| `check` (`strict`, default true) | `check --json --strict` |
+| `list_aggregates`, `uncovered_commands`, `scenarios_for` (`target`) | `query ...` |
+| `openapi`, `mermaid` | `describe --openapi`, `describe --mermaid` |
+
+Register it in a project's `.mcp.json` (Claude Code and other MCP clients read it):
+
+```json
+{ "mcpServers": { "triad": { "command": "cargo", "args": ["triad", "mcp"] } } }
+```
+
+A failing gate is a normal answer (`isError: false`, with the failures in the text). A usage error such as an unknown aggregate comes back with `isError: true`.
+
+## `cargo triad add aggregate`
+
+```sh
+cargo triad add aggregate LineItem            # EventSourced
+cargo triad add aggregate Settings --state-stored
+```
+
+This writes `src/line_item.rs` with a `LineItem` aggregate: a `Create { name }` command, a `Created` event, `line_item.already_exists` (409) and `line_item.invalid_name` (422), and a scenario for each outcome. It uses the `Variants` and `DomainError` derives, so every name and HTTP status is written once. Then it adds `pub mod line_item;` and `.aggregate::<line_item::LineItem>(Persistence::EventSourced)` to `src/lib.rs`. If it cannot tell where those go, it prints them for you to paste. The project passes `cargo triad check --strict` straight away (the end-to-end tests check this). An existing file is never overwritten.
+
+## `cargo triad dev`
+
+```sh
+cargo triad dev              # gate + server, restarted on every save
+cargo triad dev --no-server  # only the gate
+```
+
+`dev` watches `src/`, `tests/`, `Cargo.toml` and `Cargo.lock` by polling file times (no watcher dependency). After each change it runs `check` (add `--strict` for the strict gate) and, when the project has `src/bin/server.rs` (`cargo triad new --with http`), restarts `cargo run --bin server`. If the build fails, the server stays stopped until the next change. Ctrl-C stops both.
+
 ## Planned commands (not built)
 
-These appear in [DESIGN.md](DESIGN.md) and **do not exist yet**:
+These appear in [DESIGN.md](../design/DESIGN.md) and **do not exist yet**:
 
 - `triad test --json`
-- `triad dev`
 - `triad diff`
 - the `affected`, `path` and `explain_error` queries
 - `triad schema catalog`
-- an MCP server
+- a dev loop that also starts Postgres and the AWS emulators (today `cargo triad dev` reruns the gate and restarts your server)
 
 Calling one of them today gives `error: unknown command` (exit 2).
 

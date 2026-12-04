@@ -14,6 +14,8 @@
 
 use std::process::ExitCode;
 
+pub mod mcp;
+
 use serde::Serialize;
 use triad_core::{App, CheckOptions, check};
 
@@ -23,6 +25,8 @@ triad <command>
   describe [--json] [--aggregate NAME] [--no-schemas] [--no-locations]
                                    print the model catalog (schemas dominate its size;
                                    --no-locations gives the committable form)
+  describe --openapi               OpenAPI 3.1 document of the triad-http routes (JSON)
+  describe --mermaid               Mermaid flowchart: commands, events, errors
   check [--json] [--strict] [--all-results] [--against FILE]
                                    run scenarios + coverage gate (exit 1 on failure);
                                    --against compares stored events to a committed catalog
@@ -31,6 +35,7 @@ triad <command>
   query list_aggregates            compact aggregate list (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
   query uncovered_commands         commands with no scenario (JSON)
+  mcp                              serve describe/check/query to an AI agent over MCP (stdio)
 ";
 
 /// What a command produced, separated from printing so it can be tested.
@@ -45,6 +50,21 @@ pub struct Output {
 /// Runs the CLI against `app`, printing to stdout/stderr. `args` excludes the program name.
 pub fn run(app: App, args: impl IntoIterator<Item = String>) -> ExitCode {
     let args: Vec<String> = args.into_iter().collect();
+    if args.first().map(String::as_str) == Some("mcp") {
+        if let Err(message) = parse(&args[1..], &[], &[], 0) {
+            eprintln!("error: {message}\n\n{USAGE}");
+            return ExitCode::from(2);
+        }
+        let stdin = std::io::stdin();
+        let stdout = std::io::stdout();
+        return match mcp::serve(&app, stdin.lock(), stdout.lock()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("error: mcp: {error}");
+                ExitCode::from(1)
+            }
+        };
+    }
     match execute(&app, &args) {
         Ok(output) => {
             print!("{}", output.stdout);
@@ -67,6 +87,9 @@ pub fn execute(app: &App, args: &[String]) -> Result<Output, String> {
         "describe" => describe(app, rest),
         "check" => run_check(app, rest),
         "query" => query(app, rest),
+        "mcp" => {
+            Err("`mcp` talks MCP over stdin/stdout; run it through `triad_cli::run`".to_owned())
+        }
         "help" | "--help" | "-h" => {
             parse(rest, &[], &[], 0)?;
             Ok(Output {
@@ -143,10 +166,23 @@ fn json_output(value: &impl Serialize, exit: u8) -> Result<Output, String> {
 fn describe(app: &App, args: &[String]) -> Result<Output, String> {
     let parsed = parse(
         args,
-        &["--json", "--no-schemas", "--no-locations"],
+        &[
+            "--json",
+            "--no-schemas",
+            "--no-locations",
+            "--openapi",
+            "--mermaid",
+        ],
         &["--aggregate"],
         0,
     )?;
+    let formats = ["--json", "--openapi", "--mermaid"]
+        .iter()
+        .filter(|f| parsed.flag(f))
+        .count();
+    if formats > 1 {
+        return Err("choose one of `--json`, `--openapi` and `--mermaid`".to_owned());
+    }
     let mut catalog = app.catalog();
     if let Some(name) = parsed.value("--aggregate") {
         catalog = catalog.slice_aggregate(name).ok_or_else(|| {
@@ -167,6 +203,19 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
     }
     if parsed.flag("--no-locations") {
         catalog = catalog.without_locations();
+    }
+    if parsed.flag("--openapi") {
+        if parsed.flag("--no-schemas") {
+            return Err("`--openapi` needs the schemas; drop `--no-schemas`".to_owned());
+        }
+        let options = triad_core::openapi::Options::default();
+        return json_output(&triad_core::openapi::document(&catalog, &options), 0);
+    }
+    if parsed.flag("--mermaid") {
+        return Ok(Output {
+            stdout: triad_core::mermaid::flowchart(&catalog),
+            exit: 0,
+        });
     }
     if parsed.flag("--json") {
         return json_output(&catalog, 0);

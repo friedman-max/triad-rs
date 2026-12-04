@@ -14,7 +14,44 @@ pub const DEFAULT_GIT: &str = "https://github.com/justhamade/triad-rs";
 pub const FRAMEWORK_PACKAGES: &[(&str, &str)] = &[
     ("triad-core", "triad-rs-core"),
     ("triad-cli", "triad-rs-cli"),
+    ("triad-runtime", "triad-rs-runtime"),
+    ("triad-http", "triad-rs-http"),
+    ("triad-store-postgres", "triad-rs-store-postgres"),
 ];
+
+/// Optional parts of a new project (`cargo triad new --with http,postgres`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Features {
+    /// `src/bin/server.rs`: the HTTP service with the dev dashboard (in-memory store).
+    pub http: bool,
+    /// The server also uses Postgres when `DATABASE_URL` is set. Implies `http`.
+    pub postgres: bool,
+}
+
+impl Features {
+    /// Parses a comma-separated `--with` value.
+    ///
+    /// # Errors
+    /// An unknown feature name.
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let mut features = Self::default();
+        for part in raw.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            match part {
+                "http" => features.http = true,
+                "postgres" => {
+                    features.http = true;
+                    features.postgres = true;
+                }
+                other => {
+                    return Err(format!(
+                        "unknown `--with {other}`; choose from `http` and `postgres`"
+                    ));
+                }
+            }
+        }
+        Ok(features)
+    }
+}
 
 fn crates_io_package(alias: &str) -> &str {
     FRAMEWORK_PACKAGES
@@ -221,18 +258,39 @@ pub fn render(template: &str, name: &str, deps: &str) -> String {
 ///
 /// # Errors
 /// Filesystem errors, or `dir` already exists.
-pub fn write_project(dir: &Path, name: &str, source: &Source) -> Result<Vec<PathBuf>, String> {
+pub fn write_project(
+    dir: &Path,
+    name: &str,
+    source: &Source,
+    features: Features,
+) -> Result<Vec<PathBuf>, String> {
     if dir.exists() {
         return Err(format!(
             "`{}` already exists; choose another name or remove it",
             dir.display()
         ));
     }
-    let deps = format!(
+    let mut deps = format!(
         "{}\n{}",
         source.dependency("triad-core"),
         source.dependency("triad-cli")
     );
+    if features.http {
+        // Only `src/bin/server.rs` uses these; the domain in `src/lib.rs` stays synchronous.
+        for line in [
+            source.dependency("triad-runtime"),
+            source.dependency("triad-http"),
+            "axum = { version = \"0.8\", default-features = false, features = [\"json\", \"tokio\", \"http1\"] }".to_owned(),
+            "tokio = { version = \"1\", features = [\"macros\", \"rt-multi-thread\", \"net\"] }".to_owned(),
+        ] {
+            deps.push('\n');
+            deps.push_str(&line);
+        }
+    }
+    if features.postgres {
+        deps.push('\n');
+        deps.push_str(&source.dependency("triad-store-postgres"));
+    }
     let mut written = Vec::new();
     let mut put = |relative: String, content: String| -> Result<(), String> {
         let path = dir.join(&relative);
@@ -245,6 +303,14 @@ pub fn write_project(dir: &Path, name: &str, source: &Source) -> Result<Vec<Path
     };
     for (relative, template) in FILES {
         put((*relative).to_owned(), render(template, name, &deps))?;
+    }
+    if features.http {
+        let server = if features.postgres {
+            include_str!("../templates/src/bin/server-postgres.rs.tmpl")
+        } else {
+            include_str!("../templates/src/bin/server.rs.tmpl")
+        };
+        put("src/bin/server.rs".to_owned(), render(server, name, &deps))?;
     }
     for (skill, body) in SKILLS {
         put(
@@ -260,10 +326,14 @@ pub const NEW_HELP: &str = "\
 cargo triad new: create a standalone triad-rs project
 
 USAGE
-  cargo triad new <name> [source options]
+  cargo triad new <name> [--with http[,postgres]] [source options]
 
 NAME is a lowercase Rust package name (letters, digits, `-` or `_`, starting with a letter).
 It is created as ./<name>; an existing directory is never overwritten.
+
+  --with http                add src/bin/server.rs: the HTTP routes, /openapi.json and the dev
+                             dashboard at /_triad over an in-memory store (`cargo run --bin server`)
+  --with postgres            the same server, on Postgres when DATABASE_URL is set (implies http)
 
 Source options: where the new project gets the framework crates (`triad-rs-core` as `triad-core`, `triad-rs-cli` as `triad-cli`):
   (default)                  crates.io, pinned to this cargo-triad's version (`=X.Y.Z`)
@@ -317,6 +387,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     let mut pins: Vec<(String, String)> = Vec::new();
     let mut path: Option<PathBuf> = None;
     let mut version: Option<String> = None;
+    let mut features = Features::default();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = |flag: &str| -> Result<String, String> {
@@ -335,6 +406,11 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                 pins.push((arg.trim_start_matches('-').to_owned(), value(arg)?));
             }
             "--version" => version = Some(value("--version")?),
+            "--with" => {
+                let parsed = Features::parse(&value("--with")?)?;
+                features.http |= parsed.http;
+                features.postgres |= parsed.postgres;
+            }
             "--path-to-triad" => path = Some(PathBuf::from(value("--path-to-triad")?)),
             flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
             other if name.is_none() => name = Some(other.to_owned()),
@@ -385,13 +461,16 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     };
     let dir = PathBuf::from(&name);
     refuse_inside_workspace(&dir)?;
-    let written = write_project(&dir, &name, &source)?;
+    let written = write_project(&dir, &name, &source, features)?;
     println!(
         "Created `{name}` in ./{name} ({} files; triad-core and triad-cli from {}).",
         written.len(),
         source.describe()
     );
     println!("\nNext:\n  cd {name}\n  cargo triad check\n  cargo triad describe");
+    if features.http {
+        println!("  cargo run --bin server   # then open http://127.0.0.1:3000/_triad");
+    }
     Ok(0)
 }
 

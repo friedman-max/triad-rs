@@ -78,7 +78,7 @@ fn declaration() -> Declaration {
 - Error codes match `^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`, are unique per app, and may not start with `triad.`.
 - The number of error enum variants should equal the number of declared codes. A mismatch is a warning (`error_declaration_mismatch`), so it fails strict mode.
 - `.http(status)` is what `triad-http` returns; the default is 422. Write `.hint(..)` for the API caller.
-- `EventDecl::version(n)` exists, but upcasting is **planned**. Never rename or remove stored event variants.
+- `EventDecl::version(n)` plus `upcast_from` / `upcast_renamed_from` is how a stored payload changes. `cargo triad check --against` the previous `triad.model.json` fails a rename, a removal, or a new required field unless the version increased and an upcaster reaches it. See `docs/upgrading.md`.
 
 ## Invariants
 

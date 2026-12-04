@@ -4,12 +4,16 @@
 //! Book, "Custom subcommands"). This crate then does one of three things:
 //!
 //! - `new <name>`: scaffold a standalone project ([`scaffold`]);
+//! - `add aggregate <Name>`: generate an aggregate module and register it ([`add`]);
+//! - `dev`: rerun the gate on every change and keep the server running ([`dev`]);
 //! - `doctor`: check the toolchain and the project wiring ([`project::doctor`]);
 //! - anything else (`describe`, `check`, `query`, ...): find the project's model binary,
 //!   build it, and run it with the same arguments and exit code ([`project::run_model`]).
 //!   Passing everything through means new `triad-cli` commands work without a new
 //!   `cargo-triad` release.
 
+pub mod add;
+pub mod dev;
 pub mod project;
 pub mod scaffold;
 
@@ -25,13 +29,19 @@ const HELP: &str = "\
 cargo triad: scaffold a triad-rs project and run its model gate
 
 USAGE
-  cargo triad new <name> [source options]   create ./<name> (a standalone project)
+  cargo triad new <name> [--with http[,postgres]] [source options]
+                                         create ./<name> (a standalone project)
+  cargo triad add aggregate <Name> [--state-stored]
+                                         write src/<name>.rs and register it in src/lib.rs
   cargo triad doctor [--build]              check the toolchain and the project wiring
+  cargo triad dev [--no-server] [--strict]  rerun the gate on every change; restart src/bin/server.rs
   cargo triad [-p PKG] [--workspace] <command> [args]
                                          run one model binary, or every one with --workspace:
       cargo triad describe [--json] [--aggregate NAME] [--no-schemas]
       cargo triad check [--json] [--strict] [--against FILE]
+      cargo triad describe --openapi | --mermaid
       cargo triad query uncovered_commands | scenarios_for AGG.COMMAND | list_aggregates
+      cargo triad mcp                     an MCP server on stdio (describe, check, query as tools)
   cargo triad --version
 
 `new` source options (where the generated project gets triad-rs-core / triad-rs-cli, imported as triad-core / triad-cli):
@@ -100,6 +110,8 @@ fn dispatch(mut args: Vec<String>) -> Result<u8, String> {
             Ok(0)
         }
         "new" => scaffold::run(rest),
+        "add" => add::run(rest, package.as_deref(), manifest_path.as_deref()),
+        "dev" => dev::run(rest, package.as_deref(), manifest_path.as_deref()),
         "doctor" => project::doctor(rest, package.as_deref(), manifest_path.as_deref()),
         _ => {
             let workspace = args.iter().any(|arg| arg == "--workspace");

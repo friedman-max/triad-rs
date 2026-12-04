@@ -2,7 +2,7 @@
 
 The goal: install the tooling once, create a project, ask the model questions, add a command, and watch the gate catch what you forgot. You need only Rust: no database, no Docker, no AWS, and no clone of this repository.
 
-Everything on this page **works today**. `cargo install cargo-triad` installs 0.1.0 from crates.io. Every command and every block of output below was produced by running it; the blocks marked "checked" are re-run by `scripts/check-docs.sh` in CI.
+Everything on this page **works today**. `cargo install cargo-triad` from crates.io installs 0.1.0. This repository is 0.2.0 and is not published ([upgrading.md](upgrading.md)). Every command and every block of output below was produced by running the binary from this checkout; the blocks marked "checked" are re-run by `scripts/check-docs.sh` in CI.
 
 ## 0. Prerequisites
 
@@ -20,22 +20,19 @@ The build takes a few seconds (one small crate and `serde_json`). Make sure `~/.
 
 ```console
 $ cargo triad --version
-cargo-triad 0.1.0
+cargo-triad 0.2.0
 ```
 
-`cargo triad new my-app` pins `triad-rs-core` and `triad-rs-cli` at the installed version (`version = "=0.1.0"`). You do not need access to the git repository. Contributors who want unreleased code use `cargo triad new my-app --git https://github.com/justhamade/triad-rs --rev <sha>` instead.
+That `0.2.0` is this repository's binary. The crates.io install still prints `0.1.0` until 0.2.0 is published. `cargo triad new` pins the `triad-rs-*` crates at the binary's version, so a binary built here writes `version = "=0.2.0"`, which crates.io cannot resolve yet. Until the release, install 0.1.0 from crates.io or pass `--version 0.1.0`. Contributors who want this tree use `cargo triad new my-app --git https://github.com/justhamade/triad-rs --rev <sha>` or `--path-to-triad`.
 
 `cargo install` builds into a temporary directory and does not touch your projects. To try it without installing into `~/.cargo`, add `--root /tmp/triad-try` and put `/tmp/triad-try/bin` on your `PATH`.
 
 ## 2. Create a project
 
-```sh
-cargo triad new my-app
-cd my-app
-```
-
-```text
-Created `my-app` in ./my-app (16 files; triad-core and triad-cli from git https://github.com/justhamade/triad-rs).
+<!-- check-cwd: @tmp -->
+```console
+$ cargo triad new my-app
+Created `my-app` in ./my-app (16 files; triad-core and triad-cli from crates.io =0.2.0).
 
 Next:
   cd my-app
@@ -45,12 +42,12 @@ Next:
 
 `my-app` is an ordinary standalone Cargo package (no workspace). It contains a small `Task` aggregate with six scenarios, a two-line `triad` binary that `cargo triad` runs, `tests/spec.rs` so `cargo test` runs the scenarios too, `AGENTS.md` and `CLAUDE.md` for coding agents, and the triad skills in `.claude/skills/`. `cargo triad doctor` checks the toolchain and the wiring.
 
-`cargo triad new` takes the source of the framework crates as options: `--git URL` and one of `--branch`/`--tag`/`--rev`. (`--version` is refused until the crates are published; the published names are `triad-rs-core` and `triad-rs-cli`, see [publishing.md](publishing.md#crate-names).) The generated `Cargo.toml` depends on the framework like any other Rust project (shown for the default source, which tracks the repository's default branch):
+By default `cargo triad new` pins the framework crates to its own version on crates.io. `--version X.Y.Z` pins another release (`--version 0.1.0` until 0.2.0 is published), and `--git URL` with one of `--branch`/`--tag`/`--rev` uses a checkout. `--with http` also writes an HTTP server (step 6). The generated `Cargo.toml` depends on the framework like any other Rust project:
 
 ```toml
 [dependencies]
-triad-core = { package = "triad-rs-core", git = "https://github.com/justhamade/triad-rs" }
-triad-cli = { package = "triad-rs-cli", git = "https://github.com/justhamade/triad-rs" }
+triad-core = { package = "triad-rs-core", version = "=0.2.0" }
+triad-cli = { package = "triad-rs-cli", version = "=0.2.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"
@@ -199,9 +196,28 @@ These two blocks, and the failing one above, come from a real session on 2026-12
 
 The project ships `AGENTS.md`, `CLAUDE.md` and `.claude/skills/`. Open it in Claude Code or any agent that reads `AGENTS.md` and ask for the next command. The agent runs `cargo triad describe` and `cargo triad query uncovered_commands` instead of grepping, and `cargo triad check --json --strict` tells it what is missing. See [ai-agent-guide.md](ai-agent-guide.md).
 
-## 6. Run an example as a service (needs the clone)
+## 6. Serve it over HTTP
 
-This step uses the bank example, so it needs a clone of the repository (the scaffolded project has no server yet; an HTTP server template is **planned**):
+`cargo triad new my-api --with http` writes the same project plus `src/bin/server.rs` (`--with postgres` adds Postgres when `DATABASE_URL` is set). This needs a 0.2.0 `cargo-triad`, so until that release use one built from a clone with `--path-to-triad` or `--git`. The server is about ten lines on [`triad_http::Api`](../crates/triad-http/src/api.rs):
+
+```rust
+let runtime = Arc::new(Runtime::new(&my_api::app(), MemoryStore::new()));
+let app = Api::new(runtime).aggregate::<Task>().dev_dashboard().build();
+axum::serve(tokio::net::TcpListener::bind("127.0.0.1:3000").await?, app).await
+```
+
+```sh
+cargo run --bin server
+curl -s -X POST localhost:3000/tasks/t1/commands -H 'content-type: application/json' \
+  -d '{"Create":{"title":"Buy milk"}}'
+curl -s localhost:3000/openapi.json   # OpenAPI 3.1 for the routes above
+```
+
+Open <http://127.0.0.1:3000/_triad> for the **dev dashboard**. It lets you browse the model, send commands from forms filled in from the schema, read a stream's events and tail the global log. The dashboard is unauthenticated, so remove `.dev_dashboard()` before you deploy. `cargo triad dev` reruns the gate on every save and restarts the server, and `cargo triad add aggregate Invoice` adds a second aggregate that already passes the gate ([cli.md](cli.md#cargo-triad-add-aggregate)).
+
+### The bank example (needs the clone)
+
+The bank example adds Postgres, an outbox relay to SQS and an S3 export:
 
 ```sh
 git clone https://github.com/justhamade/triad-rs && cd triad-rs

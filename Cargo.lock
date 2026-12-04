@@ -543,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "bank"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "schemars",
  "serde",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "bank-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -575,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "bank-triad"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bank",
  "serde_json",
@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "cargo-triad"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]
@@ -891,6 +891,25 @@ name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
+
+[[package]]
+name = "dunning"
+version = "0.2.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "triad-rs-core",
+]
+
+[[package]]
+name = "dunning-triad"
+version = "0.2.0"
+dependencies = [
+ "dunning",
+ "triad-rs-cli",
+]
 
 [[package]]
 name = "dyn-clone"
@@ -1590,7 +1609,7 @@ dependencies = [
 
 [[package]]
 name = "ledger"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "schemars",
  "serde",
@@ -1601,7 +1620,7 @@ dependencies = [
 
 [[package]]
 name = "ledger-triad"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ledger",
  "serde_json",
@@ -2825,7 +2844,7 @@ dependencies = [
 
 [[package]]
 name = "tasks"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "schemars",
  "serde",
@@ -2836,7 +2855,7 @@ dependencies = [
 
 [[package]]
 name = "tasks-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "tasks",
@@ -2848,7 +2867,7 @@ dependencies = [
 
 [[package]]
 name = "tasks-triad"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tasks",
  "triad-rs-cli",
@@ -3105,7 +3124,7 @@ dependencies = [
 
 [[package]]
 name = "triad-rs-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bank",
  "schemars",
@@ -3116,16 +3135,17 @@ dependencies = [
 
 [[package]]
 name = "triad-rs-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "triad-rs-macros",
 ]
 
 [[package]]
 name = "triad-rs-http"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "bank",
@@ -3141,22 +3161,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "triad-rs-macros"
+version = "0.2.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "triad-rs-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bank",
+ "dunning",
  "ledger",
  "schemars",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
  "triad-rs-core",
+ "uuid",
 ]
 
 [[package]]
 name = "triad-rs-store-postgres"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bank",
  "ledger",
@@ -3165,6 +3198,7 @@ dependencies = [
  "tokio",
  "triad-rs-core",
  "triad-rs-runtime",
+ "uuid",
 ]
 
 [[package]]
@@ -3251,6 +3285,7 @@ version = "1.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ef6dac1e96601b4fb3acccccff2139741fcb757cb9a36089bf5be91cfb285ce"
 dependencies = [
+ "getrandom 0.4.3",
  "js-sys",
  "wasm-bindgen",
 ]
