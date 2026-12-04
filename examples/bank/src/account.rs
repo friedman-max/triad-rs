@@ -267,6 +267,7 @@ impl Aggregate for Account {
             )
             .error(ErrorDecl::new("account.balance_limit_exceeded").http(422).hint("Deposit a smaller amount."))
             .error(ErrorDecl::new("account.amount_too_large").http(422).hint("Split the amount into smaller operations."))
+            .query(crate::balance_query())
     }
 
     fn state_schema() -> Option<serde_json::Value> {

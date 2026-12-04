@@ -1,6 +1,6 @@
 # ADR 0003: The read side: declared projections, a projection runner, and queries
 
-- **Status:** Proposed. Not built yet.
+- **Status:** Accepted. Steps 1–3 (declared projections, the runner, changing a projection, declared queries) are in this repository and covered by tests. Live queries (#25) are not built. Not published.
 - **Date:** 2026-12-04
 - **Background:** [cqrs-comparison.md](../cqrs-comparison.md) compares triad-rs with Marten, Wolverine and Axon in detail.
 
@@ -38,7 +38,7 @@ events, the row looks like this"), and the gate checks it. You choose how it run
 
 | Mode | When the row is updated | Use it when |
 |---|---|---|
-| Inline | In the same transaction as the command | You need to read your own write immediately |
+| Inline | Not in this release. Registration fails with a clear error. A shared transaction needs a hook inside append, which this release does not change, because a fold after the commit can fail the caller for a command that already took effect | Read your own write by loading the aggregate, or accept a short lag with Background |
 | Background | Shortly after, by the projection runner | The usual case |
 | On request | Computed from the events each time, never stored | Rarely read, or cheap to compute |
 
@@ -74,22 +74,30 @@ have the new shape and some the old one. Good for development and for small chan
 3. switches reads to the new table once it has caught up;
 4. leaves the old table for you to drop when you're ready.
 
-Reads keep using the old version until the new one is complete, so nobody sees a half-built table.
+The stored rows of the old version stay in place until the new one is complete. A declared
+query does not decode that old JSON as the new row type: the GET returns
+`503 triad.projection_rebuilding` until cutover, then the new shape. There is no second reader
+to keep serving the old Rust type while only the new type is in the process.
 Use this in production, or whenever reads must stay correct during the change.
 
 **Safety nets.**
 
 - `cargo triad check` warns when a row type changed, and says which way will be used: a version
   bump means way 2, no bump means way 1.
-- In production you can turn way 1 off. `cargo triad check` then shows the SQL it would run, and
-  the projection doesn't start until the table matches or you bump the version.
+- Way 1 is off unless `TRIAD_PROJECTION_AUTO_MIGRATE=1`. That setting adds columns and applies
+  casts Postgres accepts. Dropping or recreating a column also needs
+  `ProjectionRunner::allow_drop_columns(true)`. A table triad did not create, and any name
+  starting with `triad_`, is never altered. With way 1 off, `cargo triad check` shows the SQL
+  it would run, and the projection doesn't start until the table matches or you bump the version.
 
 This is close to Marten, which also migrates its SQL projection tables in place and uses projection
 versions for side-by-side rebuilds.
 
 **2. A projection runner.** One background task that keeps every projection up to date:
 
-- exactly one server runs each projection (a Postgres advisory lock per projection);
+- exactly one server runs each projection (a Postgres session advisory lock per projection,
+  taken before any table change or replay; the first checkpoint insert does not overwrite an
+  existing one);
 - progress is saved in the same transaction as the projection's rows, so a crash can't apply an
   event twice;
 - an event that fails is set aside for that one stream, and everything else carries on;
@@ -97,10 +105,12 @@ versions for side-by-side rebuilds.
 - a rebuild with a new version (see above) writes into new tables beside the old ones, then
   switches over, so reads never see a half-built projection.
 
-**3. Declared queries.** A query names the projection it reads and its parameters. From that,
-triad-rs mounts the HTTP route, adds it to the OpenAPI document and the dashboard, and the gate
-asks for a scenario. A query can also be **live**: the page gets an update whenever the answer
-changes, which is what `triad-rs-web`'s live pages need.
+**3. Declared queries.** A query names the projection it reads and its parameters. It is in the
+catalog, the model OpenAPI document and the dashboard, and the gate asks for a scenario, whether
+or not HTTP serves it. Mounting the GET is explicit (`Api::query` / `Api::query_route`), with
+its own authorize and parameter-scope hooks, and `.by_key` reads one row. A query can also be
+**live**: the page gets an update whenever the answer changes, which is what `triad-rs-web`'s
+live pages need. That part is not built.
 
 **Later, when an app needs them:**
 

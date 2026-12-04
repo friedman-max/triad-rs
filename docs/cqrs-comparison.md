@@ -25,11 +25,11 @@ Status legend: **has it** (works today, tested), **partial** (exists in a smalle
 
 | Concept | Where it comes from | triad-rs | Where in the code |
 |---|---|---|---|
-| Async projections run by a daemon, with checkpoints | Marten async daemon, Axon tracking processors | **partial**. `project(store, name, batch, apply)` reads the log after a stored checkpoint, applies a batch and moves the checkpoint (at-least-once). You run the loop. No leader election, no parallel segments, no lag metric beyond `FollowReport` | `crates/triad-runtime/src/follow.rs` |
-| Rebuild / replay a projection | Marten rebuild, Axon `resetTokens` | **has it**, by hand. `reset_projection` sets the checkpoint to 0; you clear your read table yourself. No blue/green rebuild | `reset_projection` |
-| Inline projections (same transaction as the events) | Marten | **missing**. Every projection is eventually consistent | — |
-| Live projections (fold on demand, nothing stored) | Marten | **partial**. `fold_log` folds the log into a value on demand; per-stream folds are `Runtime::load` | `crates/triad-runtime/src/policy.rs` |
-| Declared read models and queries (`@QueryHandler`, Marten documents) | Axon, Marten | **missing**. A projection is a closure. It is not in the catalog, has no scenarios and no HTTP route | — |
+| Async projections run by a daemon, with checkpoints | Marten async daemon, Axon tracking processors | **has it**. `ProjectionRunner` holds one advisory lock per projection across processes, commits rows with the checkpoint, sets a failing event aside, and wakes on `Store::changes`. `project()` remains for a fold that is not a declared row | `crates/triad-runtime/src/projection.rs` |
+| Rebuild / replay a projection | Marten rebuild, Axon `resetTokens` | **has it**. Way 2 (bump `VERSION`) rebuilds beside the old rows and switches when caught up. Way 1 replays in place after a table change and is off unless opted in | `ProjectionRunner` |
+| Inline projections (same transaction as the events) | Marten | **missing**. `Lifecycle::Inline` is refused at registration. Sharing the command transaction would mean changing the append this release leaves alone, and a fold after that commit can report an error for a command that already took effect | `App::projection` |
+| Live projections (fold on demand, nothing stored) | Marten | **has it**. `Lifecycle::OnRequest` folds the log when a query runs and returns a fold error instead of dropping the row. A page that keeps streaming updates (#25) is not built. The fold stops after 10000 events | `Projection` |
+| Declared read models and queries (`@QueryHandler`, Marten documents) | Axon, Marten | **has it**. A projection and a `QueryDecl` are in the catalog and have scenarios. HTTP exposure is a separate `Api::query` / `query_route` (authorize and parameter scope). `describe --openapi` lists declared queries; the server document lists mounted ones. No query bus, and no live subscription query | `QueryDecl`, `triad-http` |
 | Time travel (state as of a version or time) | Axon, Marten (`AggregateStreamAsync(version:)`) | **missing** as an API; the data is there (`load_enriched` returns every event with its version) | — |
 
 ### Messaging
@@ -46,6 +46,8 @@ Status legend: **has it** (works today, tested), **partial** (exists in a smalle
 | Central event store / router server | Axon Server | **skipped on purpose**. Postgres is the event store and the log | — |
 
 ## 2. What exists after the last branch, exactly
+
+Declared projections, the runner and queries are in [status.md](status.md) and [patterns.md](patterns.md). `Lifecycle::Inline` is not one of them. The bullets below are the older `project` / policy / timer behavior, which is still in the runtime.
 
 - **Projection runner.** `project` is a single-step function: read up to `batch` records after the checkpoint, call `apply` for each, write the checkpoint. `apply` is synchronous and infallible (`FnMut(&LogRecord)`), so a projection that writes to a database must buffer and write before the next step, or use `fold_log` and write the result itself. Restart-safe and at-least-once: a crash between `apply` and the checkpoint re-applies the batch. Since the commit-order fix, the runner can trust positions: it never skips a record.
 - **Policies.** A `Policy` names its source aggregate (`type Source`) and implements `react(&event, &PolicyContext) -> Vec<Intent>` with the decoded event and its metadata, stream id, event id and position. `drive_policy` reads the log after the policy's checkpoint, calls `react` for the source aggregate's events, hands each intent to your `dispatch` callback, and writes the checkpoint after every record that produced an intent (and once at the end of the page). Events are upcast before `react` sees them; a `project` callback gets the same with `decode_record::<A>`. A failing dispatch stops the drive at that record (`DriveError::Dispatch`), so the record is retried next time. Dedupe is your job: pass the source `event_id` as the idempotency key when a duplicate command would do harm (`crates/triad-runtime/tests/dunning.rs` does).

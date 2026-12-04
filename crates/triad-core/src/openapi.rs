@@ -187,6 +187,36 @@ pub fn document(catalog: &Catalog, options: &Options) -> Value {
             }
         }),
     );
+    for query in &catalog.queries {
+        let mut parameters = Vec::new();
+        let path_names: Vec<&str> = crate::query::path_params(&query.route);
+        for param in &query.params {
+            let in_path = path_names.iter().any(|name| *name == param.name);
+            parameters.push(json!({
+                "name": param.name,
+                "in": if in_path { "path" } else { "query" },
+                "required": param.required || in_path,
+                "description": param.doc,
+                "schema": { "type": "string" }
+            }));
+        }
+        paths.insert(query.route.clone(), json!({
+            "get": {
+                "operationId": query.name,
+                "summary": if query.doc.is_empty() { format!("Query {}", query.name) } else { query.doc.clone() },
+                "description": format!("Reads projection `{}`.", query.projection),
+                "tags": ["queries"],
+                "parameters": parameters,
+                "responses": {
+                    "200": {
+                        "description": "The query result.",
+                        "content": { "application/json": { "schema": query.result_schema } }
+                    },
+                    "404": problem_response("No row matched, or the query is unknown.")
+                }
+            }
+        }));
+    }
     let mut doc = json!({
         "openapi": "3.1.0",
         "info": {

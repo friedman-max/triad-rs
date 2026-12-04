@@ -19,6 +19,7 @@ name = "triad_store_postgres"
 role = "adapter"
 
 [dependencies]
+triad-core.workspace = true
 triad-runtime.workspace = true
 serde_json.workspace = true
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "migrate", "json", "macros"] }
@@ -28,7 +29,9 @@ tracing = "0.1"
 [dev-dependencies]
 bank = { path = "../../examples/bank" }
 ledger = { path = "../../examples/ledger" }
+serde.workspace = true
 triad-core.workspace = true
+schemars.workspace = true
 uuid = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "migrate"] }

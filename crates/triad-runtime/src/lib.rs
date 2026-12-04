@@ -47,6 +47,7 @@ mod cache;
 mod follow;
 mod memory;
 mod policy;
+mod projection;
 mod runtime;
 mod store;
 
@@ -56,6 +57,11 @@ pub use follow::{
 };
 pub use memory::MemoryStore;
 pub use policy::{Intent, Policy, PolicyContext, fold_log};
+pub use projection::{
+    AsideEvent, AsideStatus, PrepareOutcome, ProjectionCommit, ProjectionError, ProjectionMeta,
+    ProjectionRunner, ProjectionView, QueryExecError, StepReport, TableMigrate, execute_query,
+    migration_sql,
+};
 pub use runtime::{ExecError, ExecuteOptions, Executed, Loaded, RetryPolicy, Runtime};
 pub use store::{
     ApplyOutcome, CachedCommand, DueTimer, EnrichedEvent, EventMeta, EventWrite, IdempotencyWrite,

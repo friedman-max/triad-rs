@@ -123,6 +123,16 @@ fn tools() -> Value {
             "inputSchema": no_args
         },
         {
+            "name": "list_projections",
+            "description": "Declared projections: lifecycle, storage, version, and the events they read.",
+            "inputSchema": no_args
+        },
+        {
+            "name": "list_queries",
+            "description": "Declared queries: the projection they read, the route, and the parameters.",
+            "inputSchema": no_args
+        },
+        {
             "name": "scenarios_for",
             "description": "Scenarios that exercise one command.",
             "inputSchema": {
@@ -185,6 +195,8 @@ fn call_tool(app: &App, params: &Value) -> Result<Value, (i64, String)> {
         }
         "list_aggregates" => vec!["query".to_owned(), "list_aggregates".to_owned()],
         "uncovered_commands" => vec!["query".to_owned(), "uncovered_commands".to_owned()],
+        "list_projections" => vec!["query".to_owned(), "list_projections".to_owned()],
+        "list_queries" => vec!["query".to_owned(), "list_queries".to_owned()],
         "scenarios_for" => {
             let target =
                 text_arg("target").ok_or((-32602, "scenarios_for needs `target`".to_owned()))?;

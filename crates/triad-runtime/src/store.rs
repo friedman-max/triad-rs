@@ -521,6 +521,161 @@ pub trait Store: Send + Sync {
             ))
         }
     }
+
+    /// `true` when this store can persist declared projections.
+    ///
+    /// [`MemoryStore`](crate::MemoryStore) and `PostgresStore` do. The default does not, so a
+    /// wrapper that has not forwarded the projection methods stays explicit.
+    fn projections_enabled(&self) -> bool {
+        false
+    }
+
+    /// Tries to become the only runner of this projection version.
+    ///
+    /// Postgres takes a session advisory lock on a dedicated connection. Memory uses a flag.
+    /// `Ok(false)` means another runner holds it. The default reports that projections are absent.
+    fn projection_try_lock(
+        &self,
+        name: &str,
+        version: u32,
+        holder: &str,
+    ) -> impl Future<Output = Result<bool, StoreError>> + Send {
+        async move {
+            let _ = (name, version, holder);
+            Err(not_projection())
+        }
+    }
+
+    /// Releases a lock taken by [`projection_try_lock`](Self::projection_try_lock).
+    fn projection_unlock(
+        &self,
+        name: &str,
+        version: u32,
+        holder: &str,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let _ = (name, version, holder);
+            Err(not_projection())
+        }
+    }
+
+    /// Progress rows for one projection, every version.
+    fn projection_metas(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<Vec<crate::projection::ProjectionMeta>, StoreError>> + Send
+    {
+        async move {
+            let _ = name;
+            Err(not_projection())
+        }
+    }
+
+    /// Every projection's progress rows, for the dev dashboard.
+    fn projection_statuses(
+        &self,
+    ) -> impl Future<Output = Result<Vec<crate::projection::ProjectionMeta>, StoreError>> + Send
+    {
+        async move { Err(not_projection()) }
+    }
+
+    /// Inserts or replaces the progress row. Does not touch projection rows.
+    fn projection_upsert_meta(
+        &self,
+        meta: &crate::projection::ProjectionMeta,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let _ = meta;
+            Err(not_projection())
+        }
+    }
+
+    /// Writes rows, set-aside events and the checkpoint in one transaction.
+    ///
+    /// `Ok(false)` means the checkpoint moved since `expected_position` (someone else committed);
+    /// nothing was written. `Ok(true)` means the checkpoint is now `new_position`.
+    fn projection_commit(
+        &self,
+        commit: &crate::projection::ProjectionCommit,
+    ) -> impl Future<Output = Result<bool, StoreError>> + Send {
+        async move {
+            let _ = commit;
+            Err(not_projection())
+        }
+    }
+
+    /// One stored row, or `None` when it is absent. `table` is `Some` for a dedicated SQL table.
+    fn projection_row(
+        &self,
+        name: &str,
+        version: u32,
+        key: &str,
+        table: Option<&str>,
+    ) -> impl Future<Output = Result<Option<serde_json::Value>, StoreError>> + Send {
+        async move {
+            let _ = (name, version, key, table);
+            Err(not_projection())
+        }
+    }
+
+    /// Every row of one projection version.
+    fn projection_rows(
+        &self,
+        name: &str,
+        version: u32,
+        table: Option<&str>,
+    ) -> impl Future<Output = Result<Vec<(String, serde_json::Value)>, StoreError>> + Send {
+        async move {
+            let _ = (name, version, table);
+            Err(not_projection())
+        }
+    }
+
+    /// Set-aside events that are not dropped, oldest first.
+    fn projection_aside(
+        &self,
+        name: &str,
+        version: u32,
+    ) -> impl Future<Output = Result<Vec<crate::projection::AsideEvent>, StoreError>> + Send {
+        async move {
+            let _ = (name, version);
+            Err(not_projection())
+        }
+    }
+
+    /// Creates the table, or changes it to match `columns` when `mode` allows.
+    ///
+    /// A name starting with `triad_` is refused. An existing table the store did not create
+    /// is not altered.
+    fn projection_prepare_table(
+        &self,
+        table: &str,
+        columns: &[triad_core::ColumnDef],
+        mode: crate::projection::TableMigrate,
+    ) -> impl Future<Output = Result<crate::projection::PrepareOutcome, StoreError>> + Send {
+        async move {
+            let _ = (table, columns, mode);
+            Err(not_projection())
+        }
+    }
+
+    /// Deletes every row and set-aside event for this version and sets the checkpoint to 0.
+    fn projection_reset(
+        &self,
+        name: &str,
+        version: u32,
+        table: Option<&str>,
+        schema_hash: &str,
+    ) -> impl Future<Output = Result<(), StoreError>> + Send {
+        async move {
+            let _ = (name, version, table, schema_hash);
+            Err(not_projection())
+        }
+    }
+}
+
+fn not_projection() -> StoreError {
+    StoreError::Backend("projections are not implemented by this store".to_owned())
 }
 
 impl EventWrite {
@@ -533,6 +688,10 @@ impl EventWrite {
 }
 
 impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
+    fn changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        self.as_ref().changes()
+    }
+
     async fn load_events(&self, aggregate: &str, id: &str) -> Result<Vec<StoredEvent>, StoreError> {
         self.as_ref().load_events(aggregate, id).await
     }
@@ -706,5 +865,108 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
 
     async fn complete_timer(&self, id: &str) -> Result<(), StoreError> {
         self.as_ref().complete_timer(id).await
+    }
+
+    fn projections_enabled(&self) -> bool {
+        self.as_ref().projections_enabled()
+    }
+
+    async fn projection_try_lock(
+        &self,
+        name: &str,
+        version: u32,
+        holder: &str,
+    ) -> Result<bool, StoreError> {
+        self.as_ref()
+            .projection_try_lock(name, version, holder)
+            .await
+    }
+
+    async fn projection_unlock(
+        &self,
+        name: &str,
+        version: u32,
+        holder: &str,
+    ) -> Result<(), StoreError> {
+        self.as_ref().projection_unlock(name, version, holder).await
+    }
+
+    async fn projection_metas(
+        &self,
+        name: &str,
+    ) -> Result<Vec<crate::projection::ProjectionMeta>, StoreError> {
+        self.as_ref().projection_metas(name).await
+    }
+
+    async fn projection_statuses(
+        &self,
+    ) -> Result<Vec<crate::projection::ProjectionMeta>, StoreError> {
+        self.as_ref().projection_statuses().await
+    }
+
+    async fn projection_upsert_meta(
+        &self,
+        meta: &crate::projection::ProjectionMeta,
+    ) -> Result<(), StoreError> {
+        self.as_ref().projection_upsert_meta(meta).await
+    }
+
+    async fn projection_commit(
+        &self,
+        commit: &crate::projection::ProjectionCommit,
+    ) -> Result<bool, StoreError> {
+        self.as_ref().projection_commit(commit).await
+    }
+
+    async fn projection_row(
+        &self,
+        name: &str,
+        version: u32,
+        key: &str,
+        table: Option<&str>,
+    ) -> Result<Option<serde_json::Value>, StoreError> {
+        self.as_ref()
+            .projection_row(name, version, key, table)
+            .await
+    }
+
+    async fn projection_rows(
+        &self,
+        name: &str,
+        version: u32,
+        table: Option<&str>,
+    ) -> Result<Vec<(String, serde_json::Value)>, StoreError> {
+        self.as_ref().projection_rows(name, version, table).await
+    }
+
+    async fn projection_aside(
+        &self,
+        name: &str,
+        version: u32,
+    ) -> Result<Vec<crate::projection::AsideEvent>, StoreError> {
+        self.as_ref().projection_aside(name, version).await
+    }
+
+    async fn projection_prepare_table(
+        &self,
+        table: &str,
+        columns: &[triad_core::ColumnDef],
+        mode: crate::projection::TableMigrate,
+    ) -> Result<crate::projection::PrepareOutcome, StoreError> {
+        self.as_ref()
+            .projection_prepare_table(table, columns, mode)
+            .await
+    }
+
+    async fn projection_reset(
+        &self,
+        name: &str,
+        version: u32,
+        table: Option<&str>,
+        schema_hash: &str,
+    ) -> Result<(), StoreError> {
+        self.as_ref()
+            .projection_reset(name, version, table, schema_hash)
+            .await
     }
 }

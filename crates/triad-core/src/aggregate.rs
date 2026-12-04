@@ -348,6 +348,8 @@ pub struct Declaration {
     pub events: Vec<EventDecl>,
     /// Errors.
     pub errors: Vec<ErrorDecl>,
+    /// Queries this aggregate declares. A query reads a projection; it is not a command.
+    pub queries: Vec<crate::query::QueryDecl>,
 }
 
 impl Declaration {
@@ -373,6 +375,13 @@ impl Declaration {
     /// Adds an error.
     pub fn error(mut self, error: ErrorDecl) -> Self {
         self.errors.push(error);
+        self
+    }
+
+    /// Adds a query that reads a projection. The gate asks for a scenario.
+    #[must_use]
+    pub fn query(mut self, query: crate::query::QueryDecl) -> Self {
+        self.queries.push(query);
         self
     }
 

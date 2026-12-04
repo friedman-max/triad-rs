@@ -16,6 +16,11 @@
 //! # Ok(()) }
 //! ```
 
+mod projections;
+
+#[doc(hidden)]
+pub use projections::projection_commit_rolls_back;
+
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -78,12 +83,21 @@ impl Default for PoolConfig {
 /// Embedded migrations (`crates/triad-store-postgres/migrations`).
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
+type ProjectionLocks = std::sync::Arc<
+    std::sync::Mutex<
+        std::collections::HashMap<(String, u32), (String, sqlx::pool::PoolConnection<Postgres>)>,
+    >,
+>;
+
 /// A [`Store`] backed by a PostgreSQL connection pool.
 #[derive(Clone)]
 pub struct PostgresStore {
     pool: PgPool,
     /// Started on the first call to [`Store::changes`]: one `LISTEN` connection per store.
     changes: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<tokio::sync::watch::Sender<u64>>>>,
+    /// Session advisory locks held for projection runners. The connection stays out of the pool
+    /// until the runner releases it, so the lock dies with the process.
+    pub(crate) projection_locks: ProjectionLocks,
 }
 
 fn backend(error: impl std::fmt::Display) -> StoreError {
@@ -170,6 +184,7 @@ impl PostgresStore {
         Self {
             pool,
             changes: std::sync::Arc::default(),
+            projection_locks: std::sync::Arc::default(),
         }
     }
 
@@ -1022,6 +1037,100 @@ impl Store for PostgresStore {
             .await
             .map(|_| ())
             .map_err(backend)
+    }
+
+    fn projections_enabled(&self) -> bool {
+        true
+    }
+
+    async fn projection_try_lock(
+        &self,
+        name: &str,
+        version: u32,
+        holder: &str,
+    ) -> Result<bool, StoreError> {
+        self.projection_try_lock(name, version, holder).await
+    }
+
+    async fn projection_unlock(
+        &self,
+        name: &str,
+        version: u32,
+        holder: &str,
+    ) -> Result<(), StoreError> {
+        self.projection_unlock(name, version, holder).await
+    }
+
+    async fn projection_metas(
+        &self,
+        name: &str,
+    ) -> Result<Vec<triad_runtime::ProjectionMeta>, StoreError> {
+        self.projection_metas(name).await
+    }
+
+    async fn projection_statuses(&self) -> Result<Vec<triad_runtime::ProjectionMeta>, StoreError> {
+        self.projection_statuses().await
+    }
+
+    async fn projection_upsert_meta(
+        &self,
+        meta: &triad_runtime::ProjectionMeta,
+    ) -> Result<(), StoreError> {
+        self.projection_upsert_meta(meta).await
+    }
+
+    async fn projection_commit(
+        &self,
+        commit: &triad_runtime::ProjectionCommit,
+    ) -> Result<bool, StoreError> {
+        self.projection_commit(commit).await
+    }
+
+    async fn projection_row(
+        &self,
+        name: &str,
+        version: u32,
+        key: &str,
+        table: Option<&str>,
+    ) -> Result<Option<serde_json::Value>, StoreError> {
+        self.projection_row(name, version, key, table).await
+    }
+
+    async fn projection_rows(
+        &self,
+        name: &str,
+        version: u32,
+        table: Option<&str>,
+    ) -> Result<Vec<(String, serde_json::Value)>, StoreError> {
+        self.projection_rows(name, version, table).await
+    }
+
+    async fn projection_aside(
+        &self,
+        name: &str,
+        version: u32,
+    ) -> Result<Vec<triad_runtime::AsideEvent>, StoreError> {
+        self.projection_aside(name, version).await
+    }
+
+    async fn projection_prepare_table(
+        &self,
+        table: &str,
+        columns: &[triad_core::ColumnDef],
+        mode: triad_runtime::TableMigrate,
+    ) -> Result<triad_runtime::PrepareOutcome, StoreError> {
+        self.projection_prepare_table(table, columns, mode).await
+    }
+
+    async fn projection_reset(
+        &self,
+        name: &str,
+        version: u32,
+        table: Option<&str>,
+        schema_hash: &str,
+    ) -> Result<(), StoreError> {
+        self.projection_reset(name, version, table, schema_hash)
+            .await
     }
 }
 

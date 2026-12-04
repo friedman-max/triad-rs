@@ -27,12 +27,16 @@ triad <command>
                                    --no-locations gives the committable form)
   describe --openapi               OpenAPI 3.1 document of the triad-http routes (JSON)
   describe --mermaid               Mermaid flowchart: commands, events, errors
-  check [--json] [--strict] [--all-results] [--against FILE]
+  check [--json] [--strict] [--all-results] [--against FILE] [--no-auto-migrate]
                                    run scenarios + coverage gate (exit 1 on failure);
                                    --against compares stored events to a committed catalog
                                    (triad.model.json) and fails on a breaking change;
+                                   a changed projection row warns, and says way 1 or way 2;
+                                   --no-auto-migrate includes the SQL way 1 would run;
                                    --json lists only failing scenarios unless --all-results
   query list_aggregates            compact aggregate list (JSON)
+  query list_projections           declared projections (JSON)
+  query list_queries               declared queries (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
   query uncovered_commands         commands with no scenario (JSON)
   mcp                              serve describe/check/query to an AI agent over MCP (stdio)
@@ -246,6 +250,29 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
         "scenario coverage: {}\n",
         catalog.coverage.commands_with_scenarios
     ));
+    if !catalog.projections.is_empty() {
+        out.push_str("projections:\n");
+        for projection in &catalog.projections {
+            out.push_str(&format!(
+                "- {} [{}, {}, v{}]: {}\n    reads: {}\n",
+                projection.name,
+                snake(&projection.lifecycle),
+                projection.storage,
+                projection.version,
+                projection.doc,
+                projection.reads.join(", ")
+            ));
+        }
+    }
+    if !catalog.queries.is_empty() {
+        out.push_str("queries:\n");
+        for query in &catalog.queries {
+            out.push_str(&format!(
+                "- {} {} reads {}\n",
+                query.name, query.route, query.projection
+            ));
+        }
+    }
     Ok(Output {
         stdout: out,
         exit: 0,
@@ -255,7 +282,7 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
 fn run_check(app: &App, args: &[String]) -> Result<Output, String> {
     let parsed = parse(
         args,
-        &["--json", "--strict", "--all-results"],
+        &["--json", "--strict", "--all-results", "--no-auto-migrate"],
         &["--against"],
         0,
     )?;
@@ -276,10 +303,17 @@ fn run_check(app: &App, args: &[String]) -> Result<Output, String> {
         let previous: triad_core::Catalog = serde_json::from_str(&text)
             .map_err(|err| format!("--against {path} is not a triad catalog: {err}"))?;
         let breaking = triad_core::breaking_event_changes(&previous, &app.catalog());
-        let failed = breaking
-            .iter()
-            .any(|violation| violation.severity == triad_core::Severity::Error);
         report.violations.extend(breaking);
+        report.violations.extend(triad_core::projection_changes(
+            &previous,
+            &app.catalog(),
+            !parsed.flag("--no-auto-migrate"),
+        ));
+        let strict = parsed.flag("--strict");
+        let failed = report.violations.iter().any(|violation| {
+            violation.severity == triad_core::Severity::Error
+                || (strict && violation.severity == triad_core::Severity::Warning)
+        });
         if failed {
             report.passed = false;
         }
@@ -339,6 +373,14 @@ fn query(app: &App, args: &[String]) -> Result<Output, String> {
         "uncovered_commands" => {
             parse(rest, &[], &[], 0)?;
             json_output(&catalog.uncovered_commands(), 0)
+        }
+        "list_projections" => {
+            parse(rest, &[], &[], 0)?;
+            json_output(&catalog.projections, 0)
+        }
+        "list_queries" => {
+            parse(rest, &[], &[], 0)?;
+            json_output(&catalog.queries, 0)
         }
         "scenarios_for" => {
             let parsed = parse(rest, &[], &[], 1)?;

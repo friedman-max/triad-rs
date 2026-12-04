@@ -3,7 +3,7 @@
   "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "bank",
-  "model_hash": "fnv1a64:884fa0dd74f57143",
+  "model_hash": "fnv1a64:66cbdb429f5df47c",
   "aggregates": [
     {
       "name": "Account",
@@ -808,5 +808,168 @@
     "uncovered_commands": [],
     "errors_without_scenario": [],
     "undeclared_variants": []
-  }
+  },
+  "projections": [
+    {
+      "name": "AccountBalance",
+      "doc": "One row per account: owner, balance and overdraft limit.",
+      "version": 1,
+      "lifecycle": "background",
+      "storage": "document",
+      "reads": [
+        "Account.Opened",
+        "Account.Deposited",
+        "Account.Withdrawn"
+      ],
+      "row_schema": {
+        "description": "One account's balance, projected from `Account` events.",
+        "properties": {
+          "balance_cents": {
+            "description": "Balance in cents.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "overdraft_limit_cents": {
+            "description": "Overdraft limit in cents.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "owner": {
+            "description": "Owner recorded by `Opened`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "balance_cents",
+          "overdraft_limit_cents"
+        ],
+        "title": "AccountBalance",
+        "type": "object"
+      },
+      "schema_hash": "fnv1a64:95b3608016edede1",
+      "registered_at": "",
+      "scenarios": [
+        {
+          "name": "a deposit sets the balance",
+          "source": "",
+          "given": [
+            {
+              "Opened": {
+                "overdraft_limit_cents": 100,
+                "owner": "ada"
+              }
+            },
+            {
+              "Deposited": {
+                "amount_cents": 500
+              }
+            }
+          ],
+          "rows": [
+            {
+              "key": "acc-1",
+              "row": {
+                "balance_cents": 500,
+                "overdraft_limit_cents": 100,
+                "owner": "ada"
+              }
+            }
+          ]
+        },
+        {
+          "name": "a withdrawal lowers the balance",
+          "source": "",
+          "given": [
+            {
+              "Opened": {
+                "overdraft_limit_cents": 100,
+                "owner": "ada"
+              }
+            },
+            {
+              "Withdrawn": {
+                "amount_cents": 200
+              }
+            }
+          ],
+          "rows": [
+            {
+              "key": "acc-1",
+              "row": {
+                "balance_cents": -200,
+                "overdraft_limit_cents": 100,
+                "owner": "ada"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "name": "Balance",
+      "doc": "The projected balance of one account.",
+      "projection": "AccountBalance",
+      "route": "/accounts/{id}/balance",
+      "params": [
+        {
+          "name": "id",
+          "doc": "",
+          "required": true
+        }
+      ],
+      "result_schema": {
+        "description": "One account's balance, projected from `Account` events.",
+        "properties": {
+          "balance_cents": {
+            "description": "Balance in cents.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "overdraft_limit_cents": {
+            "description": "Overdraft limit in cents.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "owner": {
+            "description": "Owner recorded by `Opened`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "balance_cents",
+          "overdraft_limit_cents"
+        ],
+        "title": "AccountBalance",
+        "type": "object"
+      },
+      "scenarios": [
+        {
+          "name": "balance after a deposit",
+          "source": "",
+          "given": [
+            {
+              "Opened": {
+                "overdraft_limit_cents": 0,
+                "owner": "ada"
+              }
+            },
+            {
+              "Deposited": {
+                "amount_cents": 500
+              }
+            }
+          ],
+          "params": {
+            "id": "acc-1"
+          }
+        }
+      ]
+    }
+  ]
 }

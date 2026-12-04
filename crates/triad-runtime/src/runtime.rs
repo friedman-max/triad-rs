@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use triad_core::catalog::{AggregateModel, Catalog};
 use triad_core::naming::variant_name;
-use triad_core::{Aggregate, App, Ctx, Declaration, DomainError, Persistence};
+use triad_core::{
+    Aggregate, App, Ctx, Declaration, DomainError, ErasedProjection, Persistence, QueryDecl,
+};
 
 use tracing::Instrument;
 
@@ -174,6 +176,8 @@ pub struct Runtime<S> {
     catalog: Arc<Catalog>,
     /// Each aggregate's declaration, built once (versions and upcasters for every stored event).
     declarations: HashMap<&'static str, Declaration>,
+    projections: Vec<ErasedProjection>,
+    queries: Vec<QueryDecl>,
     cache: Option<StateCache>,
 }
 
@@ -185,6 +189,8 @@ impl<S: Store> Runtime<S> {
             store,
             catalog: Arc::new(app.catalog()),
             declarations: app.declarations().into_iter().collect(),
+            projections: app.projections().to_vec(),
+            queries: app.queries(),
             cache: None,
         }
     }
@@ -212,6 +218,32 @@ impl<S: Store> Runtime<S> {
     /// The underlying store (for outbox relays and health checks).
     pub fn store(&self) -> &S {
         &self.store
+    }
+
+    /// Runs a declared query. On-request projections are folded from the log; the others are
+    /// read at the version currently serving reads.
+    ///
+    /// # Errors
+    /// Unknown query, not found, or a store failure.
+    pub async fn query(
+        &self,
+        name: &str,
+        params: &serde_json::Value,
+    ) -> Result<serde_json::Value, crate::QueryExecError> {
+        let declarations = self
+            .declarations
+            .iter()
+            .map(|(aggregate, declaration)| ((*aggregate).to_owned(), declaration.clone()))
+            .collect();
+        crate::projection::execute_query(
+            &self.store,
+            &self.projections,
+            &self.queries,
+            &declarations,
+            name,
+            params,
+        )
+        .await
     }
 
     fn model<A: Aggregate>(&self) -> Result<&AggregateModel, ExecError<A::Error>> {
@@ -593,14 +625,11 @@ impl<S: Store> Runtime<S> {
                 version
             }
             (Persistence::EventSourced, false, Some(write)) => {
-                return applied_or_replayed(
-                    self.store
-                        .append_idempotent(A::NAME, &stream_id, loaded.version, &writes, &write)
-                        .await?,
-                    &fingerprint,
-                    events,
-                    state,
-                );
+                let outcome = self
+                    .store
+                    .append_idempotent(A::NAME, &stream_id, loaded.version, &writes, &write)
+                    .await?;
+                return applied_or_replayed(outcome, &fingerprint, events, state);
             }
             (Persistence::StateStored, true, None) => loaded.version,
             (Persistence::StateStored, false, None) => {
@@ -611,21 +640,18 @@ impl<S: Store> Runtime<S> {
             }
             (Persistence::StateStored, false, Some(write)) => {
                 let value = state_json.unwrap_or_default();
-                return applied_or_replayed(
-                    self.store
-                        .save_state_idempotent(
-                            A::NAME,
-                            &stream_id,
-                            loaded.version,
-                            &value,
-                            &writes,
-                            &write,
-                        )
-                        .await?,
-                    &fingerprint,
-                    events,
-                    state,
-                );
+                let outcome = self
+                    .store
+                    .save_state_idempotent(
+                        A::NAME,
+                        &stream_id,
+                        loaded.version,
+                        &value,
+                        &writes,
+                        &write,
+                    )
+                    .await?;
+                return applied_or_replayed(outcome, &fingerprint, events, state);
             }
         };
         Ok(Executed {

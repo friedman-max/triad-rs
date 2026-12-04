@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use serde_json::Value;
+use triad_core::ColumnDef;
 
+use crate::projection::{AsideEvent, PrepareOutcome, ProjectionCommit, ProjectionMeta};
 use crate::store::{
     ApplyOutcome, CachedCommand, DueTimer, EnrichedEvent, EventWrite, IdempotencyWrite, LogRecord,
     NewEvent, NewTimer, OutboxMessage, Store, StoreError, StoredEvent, new_event_id,
@@ -23,6 +25,11 @@ struct Inner {
     timers: Vec<TimerRow>,
     /// Woken with the newest log position after every write that adds log records.
     changes: tokio::sync::watch::Sender<u64>,
+    projection_meta: HashMap<(String, u32), ProjectionMeta>,
+    projection_rows: HashMap<(String, u32, String), Value>,
+    projection_aside: HashMap<(String, u32), Vec<AsideEvent>>,
+    projection_locks: HashMap<(String, u32), String>,
+    projection_tables: HashMap<String, Vec<ColumnDef>>,
 }
 
 struct TimerRow {
@@ -411,6 +418,226 @@ impl Store for MemoryStore {
             }
         }
         Ok(claimed)
+    }
+
+    fn projections_enabled(&self) -> bool {
+        true
+    }
+
+    async fn projection_try_lock(
+        &self,
+        name: &str,
+        version: u32,
+        holder: &str,
+    ) -> Result<bool, StoreError> {
+        let mut inner = self.lock()?;
+        let key = (name.to_owned(), version);
+        match inner.projection_locks.get(&key) {
+            Some(current) if current == holder => Ok(true),
+            Some(_) => Ok(false),
+            None => {
+                inner.projection_locks.insert(key, holder.to_owned());
+                Ok(true)
+            }
+        }
+    }
+
+    async fn projection_unlock(
+        &self,
+        name: &str,
+        version: u32,
+        holder: &str,
+    ) -> Result<(), StoreError> {
+        let mut inner = self.lock()?;
+        let key = (name.to_owned(), version);
+        if inner
+            .projection_locks
+            .get(&key)
+            .is_some_and(|current| current == holder)
+        {
+            inner.projection_locks.remove(&key);
+        }
+        Ok(())
+    }
+
+    async fn projection_metas(&self, name: &str) -> Result<Vec<ProjectionMeta>, StoreError> {
+        let inner = self.lock()?;
+        Ok(inner
+            .projection_meta
+            .values()
+            .filter(|meta| meta.name == name)
+            .cloned()
+            .collect())
+    }
+
+    async fn projection_statuses(&self) -> Result<Vec<ProjectionMeta>, StoreError> {
+        Ok(self.lock()?.projection_meta.values().cloned().collect())
+    }
+
+    async fn projection_upsert_meta(&self, meta: &ProjectionMeta) -> Result<(), StoreError> {
+        // First writer inserts. A later caller must not rewind `position`.
+        self.lock()?
+            .projection_meta
+            .entry((meta.name.clone(), meta.version))
+            .or_insert_with(|| meta.clone());
+        Ok(())
+    }
+
+    async fn projection_commit(&self, commit: &ProjectionCommit) -> Result<bool, StoreError> {
+        let mut inner = self.lock()?;
+        let key = (commit.name.clone(), commit.version);
+        let current = inner
+            .projection_meta
+            .get(&key)
+            .map(|meta| meta.position)
+            .unwrap_or(0);
+        if current != commit.expected_position {
+            return Ok(false);
+        }
+        for (row_key, value) in &commit.rows {
+            let slot = (commit.name.clone(), commit.version, row_key.clone());
+            match value {
+                Some(doc) => {
+                    inner.projection_rows.insert(slot, doc.clone());
+                }
+                None => {
+                    inner.projection_rows.remove(&slot);
+                }
+            }
+        }
+        let aside = inner.projection_aside.entry(key.clone()).or_default();
+        aside.retain(|event| !commit.clear_aside.contains(&event.position));
+        for event in &commit.aside {
+            if let Some(existing) = aside.iter_mut().find(|row| row.position == event.position) {
+                *existing = event.clone();
+            } else {
+                aside.push(event.clone());
+            }
+        }
+        if commit.make_active {
+            for meta in inner.projection_meta.values_mut() {
+                if meta.name == commit.name {
+                    meta.active = meta.version == commit.version;
+                }
+            }
+        }
+        let meta = inner.projection_meta.entry(key).or_insert(ProjectionMeta {
+            name: commit.name.clone(),
+            version: commit.version,
+            active: commit.make_active,
+            schema_hash: commit.schema_hash.clone(),
+            storage: commit.storage.clone(),
+            holder: Some(commit.holder.clone()),
+            position: commit.new_position,
+        });
+        meta.position = commit.new_position;
+        meta.schema_hash = commit.schema_hash.clone();
+        meta.holder = Some(commit.holder.clone());
+        meta.storage = commit.storage.clone();
+        if commit.make_active {
+            meta.active = true;
+        }
+        Ok(true)
+    }
+
+    async fn projection_row(
+        &self,
+        name: &str,
+        version: u32,
+        key: &str,
+        _table: Option<&str>,
+    ) -> Result<Option<Value>, StoreError> {
+        Ok(self
+            .lock()?
+            .projection_rows
+            .get(&(name.to_owned(), version, key.to_owned()))
+            .cloned())
+    }
+
+    async fn projection_rows(
+        &self,
+        name: &str,
+        version: u32,
+        _table: Option<&str>,
+    ) -> Result<Vec<(String, Value)>, StoreError> {
+        let inner = self.lock()?;
+        Ok(inner
+            .projection_rows
+            .iter()
+            .filter(|((row_name, row_version, _), _)| row_name == name && *row_version == version)
+            .map(|((_, _, key), value)| (key.clone(), value.clone()))
+            .collect())
+    }
+
+    async fn projection_aside(
+        &self,
+        name: &str,
+        version: u32,
+    ) -> Result<Vec<AsideEvent>, StoreError> {
+        Ok(self
+            .lock()?
+            .projection_aside
+            .get(&(name.to_owned(), version))
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    async fn projection_prepare_table(
+        &self,
+        table: &str,
+        columns: &[ColumnDef],
+        mode: crate::projection::TableMigrate,
+    ) -> Result<PrepareOutcome, StoreError> {
+        if table.starts_with("triad_") {
+            return Err(StoreError::Backend(format!(
+                "refusing projection table `{table}`: names starting with triad_ belong to the event store"
+            )));
+        }
+        let mut inner = self.lock()?;
+        match inner.projection_tables.get(table) {
+            None => {
+                inner
+                    .projection_tables
+                    .insert(table.to_owned(), columns.to_vec());
+                Ok(PrepareOutcome::Created)
+            }
+            Some(have) if have == columns => Ok(PrepareOutcome::Unchanged),
+            Some(have) => {
+                let sql = crate::projection::migration_sql(table, have, columns);
+                let drops = sql.iter().any(|line| line.contains("DROP COLUMN"));
+                let allowed = match mode {
+                    crate::projection::TableMigrate::Off => false,
+                    crate::projection::TableMigrate::Extend => !drops,
+                    crate::projection::TableMigrate::Destructive => true,
+                };
+                if !allowed {
+                    return Ok(PrepareOutcome::Blocked { sql });
+                }
+                inner
+                    .projection_tables
+                    .insert(table.to_owned(), columns.to_vec());
+                Ok(PrepareOutcome::Migrated { sql })
+            }
+        }
+    }
+
+    async fn projection_reset(
+        &self,
+        name: &str,
+        version: u32,
+        _table: Option<&str>,
+        schema_hash: &str,
+    ) -> Result<(), StoreError> {
+        let mut inner = self.lock()?;
+        inner
+            .projection_rows
+            .retain(|(row_name, row_version, _), _| !(row_name == name && *row_version == version));
+        inner.projection_aside.remove(&(name.to_owned(), version));
+        if let Some(meta) = inner.projection_meta.get_mut(&(name.to_owned(), version)) {
+            meta.position = 0;
+            meta.schema_hash = schema_hash.to_owned();
+        }
+        Ok(())
     }
 
     async fn complete_timer(&self, id: &str) -> Result<(), StoreError> {

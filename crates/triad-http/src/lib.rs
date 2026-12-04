@@ -15,7 +15,7 @@
 
 mod api;
 
-pub use api::Api;
+pub use api::{Api, QueryRoute};
 
 use std::marker::PhantomData;
 use std::sync::Arc;

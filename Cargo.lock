@@ -3281,6 +3281,8 @@ version = "0.2.0"
 dependencies = [
  "bank",
  "ledger",
+ "schemars",
+ "serde",
  "serde_json",
  "sqlx",
  "tokio",

@@ -128,6 +128,8 @@ pub mod evolution;
 pub mod mermaid;
 pub mod naming;
 pub mod openapi;
+pub mod projection;
+pub mod query;
 pub mod scenario;
 pub mod schema;
 
@@ -144,6 +146,12 @@ pub use check::{
 pub use evolution::{
     apply_upcasters, assert_model_snapshot, breaking_event_changes, structural_diff,
 };
+pub use projection::{
+    ColumnChange, ColumnDef, ErasedProjection, GivenEvent, Lifecycle, Projection, ProjectionModel,
+    ProjectionScenario, ProjectionStorage, RecordedEvent, fold_projection, projection_changes,
+    record_given,
+};
+pub use query::{QueryDecl, QueryError, QueryModel, QueryScenario};
 pub use scenario::Scenario;
 pub use schema::schema_for;
 /// `#[derive(DomainError)]` and `#[derive(Variants)]`; see [`triad_macros`].
@@ -165,7 +173,8 @@ pub use triad_macros::{DomainError, Variants};
 pub mod prelude {
     pub use crate::{
         Aggregate, App, CommandDecl, Ctx, Declaration, DomainError, ErrorCodes, ErrorDecl,
-        EventDecl, Invariant, Persistence, Scenario, Spec, Variants,
+        EventDecl, Invariant, Lifecycle, Persistence, Projection, ProjectionScenario, QueryDecl,
+        QueryError, QueryScenario, RecordedEvent, Scenario, Spec, Variants,
     };
     pub use schemars::JsonSchema;
     pub use serde::{Deserialize, Serialize};

@@ -24,6 +24,8 @@ cargo triad --help
 | `describe [--json] [--aggregate NAME] [--no-schemas] [--no-locations]` | Summary, or the catalog JSON | 0, or 2 on an unknown aggregate |
 | `check [--json] [--strict] [--all-results]` | `N scenarios, M failed, PASS|FAIL`, or the JSON report | 0 pass, 1 fail |
 | `query list_aggregates` | `[{name, doc, persistence, commands, events}]` | 0 |
+| `query list_projections` | declared projections (lifecycle, storage, reads) | 0 |
+| `query list_queries` | declared queries (route, projection, parameters) | 0 |
 | `query uncovered_commands` | `["Agg.Cmd", …]`, or `[]` | 0 |
 | `query scenarios_for AGG.COMMAND` | The scenarios as JSON (`given`, `steps[].when/ctx/then`) | 0, or 2 on an unknown name (case-sensitive) |
 

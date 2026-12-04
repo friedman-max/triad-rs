@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::aggregate::Persistence;
+use crate::projection::ProjectionModel;
+use crate::query::QueryModel;
 
 /// Version of the catalog JSON format. Bump on breaking changes.
 pub const CATALOG_VERSION: u32 = 1;
@@ -38,6 +40,12 @@ pub struct Catalog {
     /// Problems found while building the registry (duplicate aggregate names, …). Empty is omitted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub registration_errors: Vec<String>,
+    /// Declared projections. Empty is omitted so a catalog with none keeps its model hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projections: Vec<ProjectionModel>,
+    /// Declared queries. Empty is omitted so a catalog with none keeps its model hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queries: Vec<QueryModel>,
 }
 
 /// One aggregate.
@@ -310,6 +318,12 @@ impl Catalog {
         for aggregate in &mut catalog.aggregates {
             aggregate.schemas = None;
         }
+        for projection in &mut catalog.projections {
+            projection.row_schema = Value::Null;
+        }
+        for query in &mut catalog.queries {
+            query.result_schema = Value::Null;
+        }
         catalog
     }
 
@@ -325,6 +339,17 @@ impl Catalog {
                 scenario.source = String::new();
             }
         }
+        for projection in &mut catalog.projections {
+            projection.registered_at = String::new();
+            for scenario in &mut projection.scenarios {
+                scenario.source = String::new();
+            }
+        }
+        for query in &mut catalog.queries {
+            for scenario in &mut query.scenarios {
+                scenario.source = String::new();
+            }
+        }
         catalog
     }
 
@@ -336,6 +361,23 @@ impl Catalog {
         let mut slice = self.clone();
         slice.aggregates = vec![aggregate];
         slice.coverage = compute_coverage(&slice.aggregates);
+        let prefix = format!("{name}.");
+        slice.projections.retain(|projection| {
+            projection
+                .reads
+                .iter()
+                .any(|read| read.starts_with(&prefix))
+        });
+        let names: Vec<String> = slice
+            .projections
+            .iter()
+            .map(|projection| projection.name.clone())
+            .collect();
+        slice.queries.retain(|query| {
+            names
+                .iter()
+                .any(|projection| projection == &query.projection)
+        });
         Some(slice)
     }
 }
@@ -384,11 +426,31 @@ pub(crate) fn compute_coverage(aggregates: &[AggregateModel]) -> DeclaredCoverag
     }
 }
 
+/// FNV-1a 64-bit of the canonical JSON of `value`.
+pub(crate) fn fnv1a_canonical(value: &Value) -> String {
+    let mut canonical = String::new();
+    write_canonical(value, &mut canonical);
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in canonical.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("fnv1a64:{hash:016x}")
+}
+
 /// FNV-1a 64-bit over the canonical JSON of the location-free model. Canonical because the
 /// model is serialized from structs (fixed field order) and every embedded `serde_json::Value`
 /// is a sorted map (the `preserve_order` feature is deliberately **not** enabled). Stable across
 /// Rust versions (unlike `DefaultHasher`). Not cryptographic: it is for change detection only.
-pub(crate) fn model_hash(aggregates: &[AggregateModel], resources: &[Value]) -> String {
+///
+/// Projections and queries are part of the hash only when the app has some, so an app with
+/// neither keeps the hash it had before the read side existed.
+pub(crate) fn model_hash(
+    aggregates: &[AggregateModel],
+    resources: &[Value],
+    projections: &[ProjectionModel],
+    queries: &[QueryModel],
+) -> String {
     let blanked: Vec<AggregateModel> = aggregates
         .iter()
         .map(|aggregate| {
@@ -401,17 +463,28 @@ pub(crate) fn model_hash(aggregates: &[AggregateModel], resources: &[Value]) -> 
             aggregate
         })
         .collect();
+    let mut projections = projections.to_vec();
+    for projection in &mut projections {
+        projection.registered_at = String::new();
+        for scenario in &mut projection.scenarios {
+            scenario.source = String::new();
+        }
+    }
+    let mut queries = queries.to_vec();
+    for query in &mut queries {
+        for scenario in &mut query.scenarios {
+            scenario.source = String::new();
+        }
+    }
     // Round-trip through `Value` and write it with recursively sorted keys, so the hash does not
     // depend on map ordering even if another crate enables serde_json's `preserve_order`.
-    let value = serde_json::to_value((blanked, resources)).unwrap_or_default();
-    let mut canonical = String::new();
-    write_canonical(&value, &mut canonical);
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in canonical.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("fnv1a64:{hash:016x}")
+    // An empty read side is left out so existing catalogs keep their hash.
+    let value = if projections.is_empty() && queries.is_empty() {
+        serde_json::to_value((blanked, resources)).unwrap_or_default()
+    } else {
+        serde_json::to_value((blanked, resources, projections, queries)).unwrap_or_default()
+    };
+    fnv1a_canonical(&value)
 }
 
 fn write_canonical(value: &Value, out: &mut String) {
@@ -473,15 +546,15 @@ mod tests {
 
     #[test]
     fn hash_ignores_source_locations_but_not_user_fields_named_source() {
-        let a = model_hash(&[aggregate("a.rs")], &[]);
-        let b = model_hash(&[aggregate("b.rs")], &[]);
+        let a = model_hash(&[aggregate("a.rs")], &[], &[], &[]);
+        let b = model_hash(&[aggregate("b.rs")], &[], &[], &[]);
         assert_eq!(a, b, "locations must not change the hash");
 
         let mut changed = aggregate("a.rs");
         changed.scenarios[0].given = vec![serde_json::json!({ "Evt": { "source": "other" } })];
         assert_ne!(
             a,
-            model_hash(&[changed], &[]),
+            model_hash(&[changed], &[], &[], &[]),
             "user `source` fields must be hashed"
         );
     }

@@ -17,7 +17,7 @@ What triad-rs adds to all of them: the declaration is checked. A command can onl
 | Event store with optimistic concurrency | `Store` (`MemoryStore`, `PostgresStore`) with expected versions | `409 triad.conflict` on a race. `ExecuteOptions::retrying` retries for you |
 | State-stored (non-event-sourced) aggregate | `Persistence::StateStored` in `App::aggregate` | Same `decide`/`evolve` code; one row instead of a stream. Events still go to the log and outbox |
 | Command bus / mediator / gateway | `Runtime::execute::<A>(&id, &cmd, &ctx)` | Typed per aggregate; no message routing by type name |
-| Projection / read model / query handler | `triad_runtime::project(store, name, batch, apply)` over the global log | Asynchronous, checkpointed, rebuildable (`reset_projection`). No inline projections and no query declarations yet ([cqrs-comparison.md](cqrs-comparison.md)) |
+| Projection / read model / query handler | `Projection` + `QueryDecl`, run by `ProjectionRunner` | Declared, scenario-checked, inline / background / on request. `project()` remains for a fold that is not a declared row ([patterns.md](patterns.md)) |
 | Process manager / saga | `Policy` + `drive_policy` (react to events, issue commands) | Checkpointed and at-least-once; see [patterns.md](patterns.md) |
 | Deadline / scheduled message | `schedule` / `fire_due` (durable timers on your clock) | |
 | Transactional outbox | Every write adds outbox rows in the same transaction; `pending_outbox` / `mark_published` | At-least-once. One consumer cursor. No inbox |
@@ -61,4 +61,4 @@ Encore and triad-rs share the idea that the framework parses your code into a mo
 
 ## From Axon, Marten or Wolverine
 
-See [cqrs-comparison.md](cqrs-comparison.md). In short: aggregates, given/when/then tests, checkpointed projections, process managers, timers, an outbox and upcasting all exist in a smaller form. Inline projections, query declarations, an inbox, sagas with correlation, persistent snapshots and a broker abstraction do not.
+See [cqrs-comparison.md](cqrs-comparison.md). In short: aggregates, given/when/then tests, declared projections (inline, background, on request), queries, process managers, timers, an outbox and upcasting exist. An inbox, sagas with correlation, persistent snapshots, live subscription queries and a broker abstraction do not.

@@ -113,11 +113,16 @@ The human summary:
 
 ```console
 $ cargo triad -p bank-triad describe
-bank (fnv1a64:884fa0dd74f57143)
+bank (fnv1a64:66cbdb429f5df47c)
 - Account [event_sourced]: A customer's bank account. The balance may go negative down to the overdraft limit.
     commands: Open, Deposit, Withdraw
     events:   Opened, Deposited, Withdrawn
 scenario coverage: 3/3
+projections:
+- AccountBalance [background, document, v1]: One row per account: owner, balance and overdraft limit.
+    reads: Account.Opened, Account.Deposited, Account.Withdrawn
+queries:
+- Balance /accounts/{id}/balance reads AccountBalance
 ```
 
 `--json` prints the full catalog. JSON Schemas make up most of its size: the bank catalog is about 23 KB with schemas and 14 KB with `--no-schemas`.
@@ -132,13 +137,13 @@ $ cargo triad -p bank-triad describe --json --no-schemas --aggregate Account | h
   "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "bank",
-  "model_hash": "fnv1a64:884fa0dd74f57143",
+  "model_hash": "fnv1a64:66cbdb429f5df47c",
   "aggregates": [
     {
       "name": "Account",
       "doc": "A customer's bank account. The balance may go negative down to the overdraft limit.",
       "persistence": "event_sourced",
-      "registered_at": "examples/bank/src/lib.rs:15",
+      "registered_at": "examples/bank/src/lib.rs:17",
       "rust_types": {
         "state": "bank::account::Account",
         "command": "bank::account::AccountCommand",
@@ -162,12 +167,16 @@ triad <command>
                                    --no-locations gives the committable form)
   describe --openapi               OpenAPI 3.1 document of the triad-http routes (JSON)
   describe --mermaid               Mermaid flowchart: commands, events, errors
-  check [--json] [--strict] [--all-results] [--against FILE]
+  check [--json] [--strict] [--all-results] [--against FILE] [--no-auto-migrate]
                                    run scenarios + coverage gate (exit 1 on failure);
                                    --against compares stored events to a committed catalog
                                    (triad.model.json) and fails on a breaking change;
+                                   a changed projection row warns, and says way 1 or way 2;
+                                   --no-auto-migrate includes the SQL way 1 would run;
                                    --json lists only failing scenarios unless --all-results
   query list_aggregates            compact aggregate list (JSON)
+  query list_projections           declared projections (JSON)
+  query list_queries               declared queries (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
   query uncovered_commands         commands with no scenario (JSON)
   mcp                              serve describe/check/query to an AI agent over MCP (stdio)
@@ -183,7 +192,7 @@ check [--json] [--strict] [--all-results]
 
 ```console
 $ cargo triad -p bank-triad check --strict
-12 scenarios, 0 failed, PASS
+15 scenarios, 0 failed, PASS
 ```
 
 Modes:
@@ -197,9 +206,9 @@ Modes:
 ```console
 $ cargo triad -p bank-triad check --json | head -12
 {
-  "model_hash": "fnv1a64:884fa0dd74f57143",
+  "model_hash": "fnv1a64:66cbdb429f5df47c",
   "passed": true,
-  "scenarios_run": 12,
+  "scenarios_run": 15,
   "scenarios_failed": 0,
   "violations": [],
   "measured": {
@@ -251,6 +260,12 @@ The violation `kind`s are a closed, published set, all snake_case:
 | `command_emit_never_observed` | Warning: a command's declared event is never emitted by **its** scenarios |
 | `spec_panicked` | `declaration`/`scenarios`/`invariants`/a schema panicked |
 | `event_breaking_change` | A stored event or opted-in state schema would not load. Reported by `check --against` |
+| `projection_without_scenario` | A projection has no scenario |
+| `projection_event_never_seen` | Warning: a projection reads an event that no scenario gives |
+| `projection_row_changed` | Warning from `check --against`: the row type changed. The message says way 1 or way 2. `--no-auto-migrate` includes the SQL |
+| `query_without_scenario` | A query has no scenario |
+| `query_not_executable` | A query does not read a registered projection, or its route placeholder has no parameter |
+| `duplicate_query` | Two queries share a name |
 
 ## `query`: small answers for agents
 
@@ -287,7 +302,7 @@ $ cargo triad -p bank-triad query scenarios_for Account.Open | head -30
 [
   {
     "name": "Open a new account",
-    "source": "examples/bank/src/account.rs:314",
+    "source": "examples/bank/src/account.rs:315",
     "kind": "command",
     "given": [],
     "steps": [
@@ -327,12 +342,16 @@ triad <command>
                                    --no-locations gives the committable form)
   describe --openapi               OpenAPI 3.1 document of the triad-http routes (JSON)
   describe --mermaid               Mermaid flowchart: commands, events, errors
-  check [--json] [--strict] [--all-results] [--against FILE]
+  check [--json] [--strict] [--all-results] [--against FILE] [--no-auto-migrate]
                                    run scenarios + coverage gate (exit 1 on failure);
                                    --against compares stored events to a committed catalog
                                    (triad.model.json) and fails on a breaking change;
+                                   a changed projection row warns, and says way 1 or way 2;
+                                   --no-auto-migrate includes the SQL way 1 would run;
                                    --json lists only failing scenarios unless --all-results
   query list_aggregates            compact aggregate list (JSON)
+  query list_projections           declared projections (JSON)
+  query list_queries               declared queries (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
   query uncovered_commands         commands with no scenario (JSON)
   mcp                              serve describe/check/query to an AI agent over MCP (stdio)
@@ -359,6 +378,7 @@ flowchart LR
   classDef command fill:#e8f0fe,stroke:#3367d6
   classDef event fill:#e6f4ea,stroke:#188038
   classDef error fill:#fce8e6,stroke:#c5221f
+  classDef projection fill:#fff8e1,stroke:#f9ab00
 ```
 
 Both flags print to stdout and cannot be combined with `--json`. `--openapi` always includes the schemas.

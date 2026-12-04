@@ -54,6 +54,8 @@
   <h1 id="title">triad</h1>
   <nav>
     <button data-tab="model" class="on">Model</button>
+    <button data-tab="queries">Queries</button>
+    <button data-tab="projections">Projections</button>
     <button data-tab="streams">Streams</button>
     <button data-tab="log">Log</button>
   </nav>
@@ -63,6 +65,16 @@
   <aside id="aggregates"></aside>
   <section>
     <div id="tab-model"></div>
+    <div id="tab-queries" class="hidden">
+      <h2>Queries</h2>
+      <p class="doc">Each declared query is a GET. Fill its parameters and run it.</p>
+      <div id="query-list"></div>
+    </div>
+    <div id="tab-projections" class="hidden">
+      <h2>Projections</h2>
+      <p class="doc">Position, lag, the runner that holds the projection, and events set aside.</p>
+      <div id="projection-list"></div>
+    </div>
     <div id="tab-streams" class="hidden">
       <h2>Stream</h2>
       <p class="doc">Events (event-sourced) or the state row (state-stored) of one instance, as stored.</p>
@@ -249,9 +261,63 @@ async function loadLog() {
 for (const button of document.querySelectorAll("nav button")) {
   button.addEventListener("click", () => {
     for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b === button);
-    for (const tab of ["model", "streams", "log"]) $("tab-" + tab).classList.toggle("hidden", tab !== button.dataset.tab);
+    for (const tab of ["model", "queries", "projections", "streams", "log"]) $("tab-" + tab).classList.toggle("hidden", tab !== button.dataset.tab);
     if (button.dataset.tab === "log") loadLog();
+    if (button.dataset.tab === "queries") renderQueries();
+    if (button.dataset.tab === "projections") loadProjections();
   });
+}
+
+function renderQueries() {
+  const list = $("query-list");
+  const queries = model.queries || [];
+  if (!queries.length) {
+    list.replaceChildren(el("p", { class: "doc" }, "This model has no queries."));
+    return;
+  }
+  list.replaceChildren(...queries.map((query) => {
+    const inputs = (query.params || []).map((param) => el("input", { placeholder: param.name, "data-param": param.name, size: 16 }));
+    const out = el("div");
+    const run = async () => {
+      let path = query.route;
+      const extra = [];
+      for (const input of inputs) {
+        const token = "{" + input.dataset.param + "}";
+        if (path.includes(token)) path = path.replace(token, encodeURIComponent(input.value));
+        else if (input.value) extra.push(encodeURIComponent(input.dataset.param) + "=" + encodeURIComponent(input.value));
+      }
+      const url = extra.length ? path + "?" + extra.join("&") : path;
+      const result = await getJson(url);
+      out.replaceChildren(el("div", { class: "out" + (result.ok ? "" : " bad") },
+        el("div", {}, `GET ${url} → ${result.status}`), el("pre", {}, pretty(result.body))));
+    };
+    return el("div", {}, el("h3", {}, query.name, " ", el("code", {}, query.route)),
+      el("p", { class: "doc" }, query.doc || ("reads " + query.projection)),
+      el("div", { class: "row" }, ...inputs, el("button", { class: "go", onclick: run }, "Run")), out);
+  }));
+}
+
+async function loadProjections() {
+  const result = await getJson("/_triad/projections");
+  const list = $("projection-list");
+  if (!result.ok) {
+    list.replaceChildren(el("pre", { class: "out bad" }, pretty(result.body)));
+    return;
+  }
+  if (!result.body.length) {
+    list.replaceChildren(el("p", { class: "doc" }, "No projection has stored a checkpoint yet."));
+    return;
+  }
+  list.replaceChildren(el("table", {},
+    el("thead", {}, el("tr", {}, ["name", "version", "active", "position", "lag", "holder", "set aside"].map((h) => el("th", {}, h)))),
+    el("tbody", {}, result.body.map((row) => el("tr", {},
+      el("td", {}, el("code", {}, row.name)),
+      el("td", {}, String(row.version)),
+      el("td", {}, row.active ? "yes" : ""),
+      el("td", {}, String(row.position)),
+      el("td", {}, String(row.lag)),
+      el("td", {}, row.holder || ""),
+      el("td", {}, el("pre", {}, pretty(row.set_aside))))))));
 }
 $("stream-load").addEventListener("click", loadStream);
 $("log-load").addEventListener("click", loadLog);

@@ -9,6 +9,8 @@ use crate::catalog::{
     AggregateModel, CATALOG_VERSION, Catalog, CommandModel, ErrorModel, EventModel, InvariantModel,
     RustTypes, Schemas, compute_coverage, model_hash,
 };
+use crate::projection::{ErasedProjection, Lifecycle, Projection};
+use crate::query::QueryDecl;
 use crate::scenario::ScenarioResult;
 use crate::schema::schema_for;
 
@@ -184,6 +186,8 @@ impl<A: Spec> Entry<A> {
 pub struct App {
     name: String,
     aggregates: Vec<Box<dyn Registered>>,
+    projections: Vec<ErasedProjection>,
+    queries: Vec<QueryDecl>,
     registration_errors: Vec<String>,
     runner: Option<String>,
 }
@@ -194,6 +198,8 @@ impl App {
         Self {
             name: name.into(),
             aggregates: Vec::new(),
+            projections: Vec::new(),
+            queries: Vec::new(),
             registration_errors: Vec::new(),
             runner: None,
         }
@@ -233,6 +239,74 @@ impl App {
         self
     }
 
+    /// Registers a projection and how it is kept up to date.
+    ///
+    /// A duplicate name is a registration error, reported by `check`, so `describe` still works.
+    /// The row type's table name, when it has one, must be a lowercase SQL identifier.
+    #[must_use]
+    #[track_caller]
+    pub fn projection<P: Projection>(mut self, lifecycle: Lifecycle) -> Self {
+        if self
+            .projections
+            .iter()
+            .any(|projection| projection.name == P::NAME)
+        {
+            let at = Location::caller();
+            self.registration_errors.push(format!(
+                "projection `{}` is registered twice (second registration at {}:{})",
+                P::NAME,
+                at.file(),
+                at.line()
+            ));
+            return self;
+        }
+        if lifecycle == Lifecycle::Inline {
+            self.registration_errors.push(format!(
+                "projection `{}` uses Lifecycle::Inline, which is not supported yet. \
+                 Projection rows cannot share the command's database transaction without changing append, \
+                 so a failed fold would report an error for a command that already committed. \
+                 Use Lifecycle::Background.",
+                P::NAME
+            ));
+            return self;
+        }
+        if let Some(table) = P::storage().table_name() {
+            if !crate::projection::is_safe_ident(table) || table.starts_with("triad_") {
+                self.registration_errors.push(format!(
+                    "projection `{}` table `{table}` is refused. Use a lowercase identifier that does not start with triad_; triad's own tables are never altered.",
+                    P::NAME
+                ));
+                return self;
+            }
+        }
+        self.projections
+            .push(ErasedProjection::new::<P>(lifecycle, Location::caller()));
+        self
+    }
+
+    /// Registers a query that is not attached to one aggregate's declaration.
+    ///
+    /// Queries declared with [`Declaration::query`](crate::Declaration::query) are collected
+    /// too. A duplicate name is a registration error.
+    #[must_use]
+    pub fn query(mut self, query: QueryDecl) -> Self {
+        if self
+            .queries
+            .iter()
+            .any(|existing| existing.name() == query.name())
+            || self
+                .queries_in_declarations()
+                .iter()
+                .any(|existing| existing.name() == query.name())
+        {
+            self.registration_errors
+                .push(format!("query `{}` is registered twice", query.name()));
+            return self;
+        }
+        self.queries.push(query);
+        self
+    }
+
     /// Application name.
     pub fn name(&self) -> &str {
         &self.name
@@ -255,20 +329,48 @@ impl App {
             .collect()
     }
 
+    /// Declared projections, in registration order.
+    pub fn projections(&self) -> &[ErasedProjection] {
+        &self.projections
+    }
+
+    /// Queries from [`query`](Self::query) and from every aggregate declaration.
+    pub fn queries(&self) -> Vec<QueryDecl> {
+        let mut queries = self.queries_in_declarations();
+        queries.extend(self.queries.clone());
+        queries
+    }
+
+    fn queries_in_declarations(&self) -> Vec<QueryDecl> {
+        self.aggregates
+            .iter()
+            .filter_map(|aggregate| aggregate.declaration())
+            .flat_map(|declaration| declaration.queries)
+            .collect()
+    }
+
     /// Builds the catalog. Pure: connects to nothing and runs no scenarios.
     pub fn catalog(&self) -> Catalog {
         let aggregates: Vec<AggregateModel> = self.aggregates.iter().map(|a| a.model()).collect();
         let resources: Vec<Value> = Vec::new();
+        let projections: Vec<_> = self
+            .projections
+            .iter()
+            .map(|projection| projection.model())
+            .collect();
+        let queries: Vec<_> = self.queries().iter().map(QueryDecl::model).collect();
         Catalog {
             catalog_version: CATALOG_VERSION,
             generator: format!("triad-rs {}", env!("CARGO_PKG_VERSION")),
             language: "rust".to_owned(),
             app: self.name.clone(),
-            model_hash: model_hash(&aggregates, &resources),
+            model_hash: model_hash(&aggregates, &resources, &projections, &queries),
             coverage: compute_coverage(&aggregates),
             aggregates,
             resources,
             registration_errors: self.registration_errors.clone(),
+            projections,
+            queries,
         }
     }
 
@@ -277,10 +379,18 @@ impl App {
             .runner
             .clone()
             .unwrap_or_else(|| format!("cargo run -q -p {}-triad --", self.name));
-        self.aggregates
+        let mut results: Vec<_> = self
+            .aggregates
             .iter()
             .flat_map(|a| a.run_scenarios(&runner))
-            .collect()
+            .collect();
+        for projection in &self.projections {
+            results.extend(projection.run_scenarios(&runner));
+        }
+        for query in self.queries() {
+            results.extend(query.run_scenarios(&runner));
+        }
+        results
     }
 }
 

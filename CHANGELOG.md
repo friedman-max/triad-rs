@@ -28,6 +28,8 @@ Breaking relative to crates.io 0.1.0. Approved for release; Justin publishes it 
 
 ### Added
 
+- Declared projections (`Projection`, `ProjectionScenario`, `Lifecycle::Background` / `OnRequest`). `Lifecycle::Inline` is refused at registration: the fold does not share the command transaction. A projection runner (one advisory lock per projection across processes, taken before table changes and replay; checkpoint in the same transaction as the rows; set-aside events; wake on `Store::changes`) and two ways to change a row. Way 2 bumps `VERSION` and switches when the new rows have caught up; a typed query returns `503 triad.projection_rebuilding` until then. Way 1 (alter and replay) is off unless `TRIAD_PROJECTION_AUTO_MIGRATE=1`, column drops are a further opt-in, and a table triad did not create is never altered.
+- Declared queries (`QueryDecl`): a catalog entry, a scenario, and a form on the dev dashboard. HTTP mounting is explicit (`Api::query` / `Api::query_route`, with authorize and parameter scope). `.by_key` loads one row. `examples/bank` reads `AccountBalance` through `GET /accounts/{id}/balance`.
 - Event upcasting, and `cargo triad check --against` for stored-event changes.
 - Global `triad_log` (position, event id, actor, tenant, correlation, causation) and `read_all`.
 - `project` / `reset_projection` (checkpoint, lag, rebuild) and `drive_policy`.

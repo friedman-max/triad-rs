@@ -44,9 +44,29 @@ pub fn flowchart(catalog: &Catalog) -> String {
         }
         let _ = writeln!(out, "  end");
     }
+    for projection in &catalog.projections {
+        let node = format!("p_{}", node_id(&projection.name));
+        let mode = match projection.lifecycle {
+            crate::Lifecycle::Inline => "inline",
+            crate::Lifecycle::Background => "background",
+            crate::Lifecycle::OnRequest => "on request",
+        };
+        let _ = writeln!(
+            out,
+            "  {node}[\"{} ({mode})\"]:::projection",
+            escape(&projection.name)
+        );
+        for read in &projection.reads {
+            if let Some((aggregate, event)) = read.split_once('.') {
+                let source = format!("{}_e_{}", node_id(aggregate), node_id(event));
+                let _ = writeln!(out, "  {source} -.-> {node}");
+            }
+        }
+    }
     out.push_str("  classDef command fill:#e8f0fe,stroke:#3367d6\n");
     out.push_str("  classDef event fill:#e6f4ea,stroke:#188038\n");
     out.push_str("  classDef error fill:#fce8e6,stroke:#c5221f\n");
+    out.push_str("  classDef projection fill:#fff8e1,stroke:#f9ab00\n");
     out
 }
 

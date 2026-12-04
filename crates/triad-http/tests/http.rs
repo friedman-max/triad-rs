@@ -12,11 +12,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use triad_core::{
-    Aggregate, App, CommandDecl, Ctx, Declaration, DomainError, ErrorDecl, EventDecl, Persistence,
-    Scenario, Spec,
+    Aggregate, App, CommandDecl, Ctx, Declaration, DomainError, ErrorDecl, EventDecl, Lifecycle,
+    Persistence, Projection, ProjectionScenario, QueryDecl, QueryError, RecordedEvent, Scenario,
+    Spec,
 };
-use triad_http::{AggregateRoute, Problem, aggregate_routes, exec_problem_for, model_routes};
-use triad_runtime::{ExecError, ExecuteOptions, MemoryStore, Runtime};
+use triad_http::{
+    AggregateRoute, Api, Problem, QueryRoute, aggregate_routes, exec_problem_for, model_routes,
+};
+use triad_runtime::{
+    ExecError, ExecuteOptions, MemoryStore, NewEvent, ProjectionRunner, Runtime, Store,
+};
 
 fn app() -> Router {
     let rt = Arc::new(Runtime::new(&bank::app(), MemoryStore::new()));
@@ -466,4 +471,188 @@ async fn dev_dashboard_shows_streams_and_the_log() {
     let (status, ct, _) = send(&app, "GET", "/_triad/streams/Nope/a1", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(ct, "application/problem+json");
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+struct LabelRow {
+    label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+struct TitleRow {
+    title: String,
+}
+
+fn noted() -> NewEvent {
+    NewEvent {
+        event_type: "Noted".into(),
+        payload: json!({ "Noted": {} }),
+    }
+}
+
+impl Projection for LabelRow {
+    const NAME: &'static str = "HttpShape";
+    fn reads() -> &'static [&'static str] {
+        &["Item.Noted"]
+    }
+    fn key(record: &RecordedEvent) -> Option<String> {
+        Some(record.stream_id.clone())
+    }
+    fn apply(_row: Option<Self>, _record: &RecordedEvent) -> Result<Option<Self>, String> {
+        Ok(Some(Self {
+            label: "old".into(),
+        }))
+    }
+    fn scenarios() -> Vec<ProjectionScenario<Self>> {
+        Vec::new()
+    }
+}
+
+impl Projection for TitleRow {
+    const NAME: &'static str = "HttpShape";
+    const VERSION: u32 = 2;
+    fn reads() -> &'static [&'static str] {
+        &["Item.Noted"]
+    }
+    fn key(record: &RecordedEvent) -> Option<String> {
+        Some(record.stream_id.clone())
+    }
+    fn apply(_row: Option<Self>, _record: &RecordedEvent) -> Result<Option<Self>, String> {
+        Ok(Some(Self {
+            title: "new".into(),
+        }))
+    }
+    fn scenarios() -> Vec<ProjectionScenario<Self>> {
+        Vec::new()
+    }
+}
+
+fn shape_query_v1() -> QueryDecl {
+    QueryDecl::new("Shape")
+        .param("id")
+        .by_key("id")
+        .route("/shapes/{id}")
+        .select::<LabelRow, Value, _>(|rows, params| {
+            let id = params["id"].as_str().unwrap_or("");
+            rows.get(id)
+                .map(|row| json!({ "label": row.label }))
+                .ok_or(QueryError::NotFound)
+        })
+}
+
+fn shape_query_v2() -> QueryDecl {
+    QueryDecl::new("Shape")
+        .param("id")
+        .by_key("id")
+        .route("/shapes/{id}")
+        .select::<TitleRow, Value, _>(|rows, params| {
+            let id = params["id"].as_str().unwrap_or("");
+            rows.get(id)
+                .map(|row| json!({ "title": row.title }))
+                .ok_or(QueryError::NotFound)
+        })
+}
+
+fn shape_app(version: u32) -> App {
+    if version == 1 {
+        App::new("http-shape")
+            .projection::<LabelRow>(Lifecycle::Background)
+            .query(shape_query_v1())
+    } else {
+        App::new("http-shape")
+            .projection::<TitleRow>(Lifecycle::Background)
+            .query(shape_query_v2())
+    }
+}
+
+#[tokio::test]
+async fn a_get_query_fails_closed_while_a_new_version_is_rebuilding() {
+    let store = Arc::new(MemoryStore::new());
+    store
+        .append_events("Item", "a", 0, &[noted(), noted()])
+        .await
+        .unwrap();
+    let v1 = Arc::new(Runtime::new(&shape_app(1), Arc::clone(&store)));
+    ProjectionRunner::new(&shape_app(1), Arc::clone(&store))
+        .catch_up()
+        .await
+        .unwrap();
+    let before = Api::new(Arc::clone(&v1)).query("Shape").build();
+    let (status, _, body) = send(&before, "GET", "/shapes/a", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["label"], "old");
+
+    let unmounted = Api::new(Arc::clone(&v1)).build();
+    let (status, _, _) = send(&unmounted, "GET", "/shapes/a", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let v2 = Arc::new(Runtime::new(&shape_app(2), Arc::clone(&store)));
+    let runner = ProjectionRunner::new(&shape_app(2), Arc::clone(&store)).batch_size(1);
+    let step = runner.step("HttpShape").await.unwrap();
+    assert!(
+        !step.active,
+        "version 2 must not be serving after one batch"
+    );
+    let during = Api::new(Arc::clone(&v2)).query("Shape").build();
+    let (status, _, body) = send(&during, "GET", "/shapes/a", None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["code"], "triad.projection_rebuilding");
+
+    runner.catch_up().await.unwrap();
+    let after = Api::new(v2).query("Shape").build();
+    let (status, _, body) = send(&after, "GET", "/shapes/a", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["title"], "new");
+}
+
+#[tokio::test]
+async fn a_mounted_query_uses_its_authorize_and_scope_hooks() {
+    let store = Arc::new(MemoryStore::new());
+    store
+        .append_events("Item", "acme/a", 0, &[noted()])
+        .await
+        .unwrap();
+    ProjectionRunner::new(&shape_app(1), Arc::clone(&store))
+        .catch_up()
+        .await
+        .unwrap();
+    let runtime = Arc::new(Runtime::new(&shape_app(1), store));
+    let denied = Api::new(Arc::clone(&runtime))
+        .query_route(QueryRoute::new("Shape").authorize(|_| {
+            Err(Problem::new(
+                StatusCode::UNAUTHORIZED,
+                "auth.required",
+                "sign in",
+            ))
+        }))
+        .build();
+    let (status, _, body) = send(&denied, "GET", "/shapes/a", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["code"], "auth.required");
+
+    let scoped = Api::new(runtime)
+        .query_route(QueryRoute::new("Shape").scope(|headers, params| {
+            let tenant = headers
+                .get("x-tenant")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("");
+            let id = params
+                .get("id")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            params.insert("id".into(), json!(format!("{tenant}/{id}")));
+            Ok(())
+        }))
+        .build();
+    let request = Request::builder()
+        .method("GET")
+        .uri("/shapes/a")
+        .header("x-tenant", "acme")
+        .body(Body::empty())
+        .unwrap();
+    let response = scoped.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["label"], "old");
 }

@@ -106,6 +106,20 @@ async fn serve() -> Result<(), String> {
         (Some(config), Some(bucket)) => Some((s3_client(config), bucket)),
         _ => None,
     };
+    let projections = store.clone();
+    tokio::spawn(async move {
+        let runner =
+            triad_runtime::ProjectionRunner::new(&bank::app(), projections).auto_migrate_from_env();
+        loop {
+            match runner.run(Box::pin(std::future::pending::<()>())).await {
+                Ok(()) => break,
+                Err(error) => {
+                    tracing::error!(%error, "projection runner stopped; retrying in 5s");
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+            }
+        }
+    });
     let state = AppState {
         runtime: Arc::new(Runtime::new(&bank::app(), store)),
         exports,

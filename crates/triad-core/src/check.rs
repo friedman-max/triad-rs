@@ -99,6 +99,18 @@ pub enum ViolationKind {
     /// A stored event (or an opted-in state schema) changed in a way that existing rows will
     /// not deserialize, and no upcaster or `#[serde(default)]` covers the change.
     EventBreakingChange,
+    /// A projection has no scenario.
+    ProjectionWithoutScenario,
+    /// A projection lists an event that none of its scenarios give.
+    ProjectionEventNeverSeen,
+    /// A projection's row schema changed relative to a previous catalog (`check --against`).
+    ProjectionRowChanged,
+    /// A query has no scenario.
+    QueryWithoutScenario,
+    /// A query does not name a registered projection, or has no `select` function.
+    QueryNotExecutable,
+    /// Two queries share a name.
+    DuplicateQuery,
 }
 
 /// A problem found by [`check`].
@@ -274,6 +286,8 @@ pub fn check(app: &App, options: CheckOptions) -> CheckReport {
         check_uncovered(aggregate, &mut violations);
     }
     check_duplicate_error_codes(&catalog, &mut violations);
+    check_projections(&catalog, &mut violations);
+    check_queries(&catalog, &mut violations);
 
     let measured = measure(&results);
     check_unexercised(&catalog, &measured, &mut violations);
@@ -567,6 +581,138 @@ fn check_naming(aggregate: &AggregateModel, violations: &mut Vec<Violation>) {
 fn is_todo_stub_name(name: &str) -> bool {
     let rest = name.trim_start();
     rest == "TODO" || rest.starts_with("TODO ") || rest.starts_with("TODO:")
+}
+
+fn check_projections(catalog: &Catalog, violations: &mut Vec<Violation>) {
+    let mut seen = BTreeSet::new();
+    for projection in &catalog.projections {
+        if !seen.insert(projection.name.as_str()) {
+            violations.push(
+                Violation::error(
+                    ViolationKind::RegistrationError,
+                    format!("projection `{}` is registered twice", projection.name),
+                )
+                .aggregate(&projection.name),
+            );
+        }
+        if projection.scenarios.is_empty() {
+            violations.push(
+                Violation::error(
+                    ViolationKind::ProjectionWithoutScenario,
+                    format!(
+                        "projection `{}` has no scenario; add one to `Projection::scenarios()`",
+                        projection.name
+                    ),
+                )
+                .aggregate(&projection.name),
+            );
+        }
+        for scenario in &projection.scenarios {
+            if is_todo_stub_name(&scenario.name) {
+                violations.push(
+                    Violation::error(
+                        ViolationKind::TodoScenarioName,
+                        format!(
+                            "scenario `{}` still has a TODO name; rename it once it is filled in",
+                            scenario.name
+                        ),
+                    )
+                    .aggregate(&projection.name)
+                    .scenario(&scenario.name, &scenario.source),
+                );
+            }
+        }
+        let seen_events: BTreeSet<&str> = projection
+            .scenarios
+            .iter()
+            .flat_map(|scenario| scenario.given.iter())
+            .filter_map(|event| event.as_object())
+            .filter_map(|object| object.keys().next().map(String::as_str))
+            .collect();
+        for read in &projection.reads {
+            let event = read
+                .rsplit_once('.')
+                .map(|(_, event)| event)
+                .unwrap_or(read);
+            if !seen_events.contains(event) {
+                violations.push(
+                    Violation::warning(
+                        ViolationKind::ProjectionEventNeverSeen,
+                        format!(
+                            "projection `{}` reads `{read}`, but no scenario gives that event",
+                            projection.name
+                        ),
+                    )
+                    .aggregate(&projection.name),
+                );
+            }
+        }
+    }
+}
+
+fn check_queries(catalog: &Catalog, violations: &mut Vec<Violation>) {
+    let mut seen = BTreeSet::new();
+    for query in &catalog.queries {
+        if !seen.insert(query.name.as_str()) {
+            violations.push(Violation::error(
+                ViolationKind::DuplicateQuery,
+                format!("query `{}` is declared twice", query.name),
+            ));
+        }
+        if query.projection.is_empty()
+            || !catalog
+                .projections
+                .iter()
+                .any(|projection| projection.name == query.projection)
+        {
+            violations.push(Violation::error(
+                ViolationKind::QueryNotExecutable,
+                format!(
+                    "query `{}` reads `{}`, which is not a registered projection",
+                    query.name,
+                    if query.projection.is_empty() {
+                        "(none)"
+                    } else {
+                        query.projection.as_str()
+                    }
+                ),
+            ));
+        }
+        if query.scenarios.is_empty() {
+            violations.push(Violation::error(
+                ViolationKind::QueryWithoutScenario,
+                format!(
+                    "query `{}` has no scenario; add one with `QueryDecl::scenario`",
+                    query.name
+                ),
+            ));
+        }
+        for scenario in &query.scenarios {
+            if is_todo_stub_name(&scenario.name) {
+                violations.push(
+                    Violation::error(
+                        ViolationKind::TodoScenarioName,
+                        format!(
+                            "scenario `{}` still has a TODO name; rename it once it is filled in",
+                            scenario.name
+                        ),
+                    )
+                    .scenario(&scenario.name, &scenario.source),
+                );
+            }
+        }
+        for placeholder in crate::query::path_params(&query.route) {
+            if !query.params.iter().any(|param| param.name == placeholder) {
+                violations.push(Violation::error(
+                    ViolationKind::QueryNotExecutable,
+                    format!(
+                        "query `{}` route `{}` has `{{{placeholder}}}` but no parameter of that name",
+                        query.name, query.route
+                    ),
+                ));
+            }
+        }
+    }
 }
 
 fn check_uncovered(aggregate: &AggregateModel, violations: &mut Vec<Violation>) {
