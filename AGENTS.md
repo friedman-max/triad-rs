@@ -57,6 +57,7 @@ Rules (the gate enforces most of them):
     plugin frontmatter, compose/hadolint/terraform when installed).
 14. A web UI uses `triad-rs-web` (docs/web.md): forms send commands, never JSON; templates format
     values through domain types, never arithmetic; keep `WebApp::assert_forms()` in a test.
+15. A new triad-rs migration follows [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-triad-rs-migration): a new file, forward only, safe while the previous release is still running, and never an event payload change.
 
 Map of the repo:
 

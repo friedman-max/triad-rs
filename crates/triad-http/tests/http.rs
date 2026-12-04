@@ -445,7 +445,13 @@ async fn dev_dashboard_shows_streams_and_the_log() {
     let response = app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let html = response.into_body().collect().await.unwrap().to_bytes();
-    assert!(String::from_utf8_lossy(&html).contains("triad dev dashboard"));
+    let html = String::from_utf8_lossy(&html);
+    assert!(html.contains("triad dev dashboard"));
+    assert!(
+        html.contains("waiting at position"),
+        "the log tab should be able to show a reader stopped on a gap"
+    );
+    assert!(html.contains("projection lag"));
 
     let (_, _, routes) = send(&app, "GET", "/_triad/routes", None).await;
     assert_eq!(
@@ -467,6 +473,11 @@ async fn dev_dashboard_shows_streams_and_the_log() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0]["position"], 2);
     assert_eq!(records[0]["stream_id"], "a1");
+    assert_eq!(log["head"], 2);
+    assert_eq!(log["position"], 2);
+    assert_eq!(log["lag"], 0);
+    assert!(log["waiting_at"].is_null());
+    assert!(log["waiting_ms"].is_null());
 
     let (status, ct, _) = send(&app, "GET", "/_triad/streams/Nope/a1", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);

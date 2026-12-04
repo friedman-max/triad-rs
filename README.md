@@ -217,10 +217,9 @@ Requests per second at 64 concurrent connections:
 - **Reads** are close to Fastify and about 40% below Go.
 - **Writes are the cost of the guarantees.** A triad-rs create:
   - checks the result against the declaration;
-  - writes three rows (state, global log, outbox) instead of one;
-  - commits under a global lock that keeps the log in order.
+  - writes three rows (state, global log, outbox) instead of one.
 
-  That lock caps writes at about 2,400 per second on this machine. Without it, creates roughly double, but the log can skip events, so the lock stays. The detailed report lists the options for raising the ceiling.
+  These create numbers were measured while a global lock (`LOG_LOCK`) kept commits one at a time, about 2,400 per second on this machine. That lock has been removed: a reader waits at a gap and skips it only when Postgres can prove the position is empty ([ADR 0002](docs/adr/0002-ordered-log-without-a-global-lock.md)). This table has not been re-measured since, so the 2.2k figure is the old run, not a new result.
 
 These numbers come from one run on a shared 4-vCPU cloud VM with untuned Postgres. Compare the rows with each other, not with other machines. The detailed report has the method, all three concurrency levels, latency, CPU and the caveats: [bench/README.md](bench/README.md). The benchmark code and raw results are in [justhamade/triad-rs-bench](https://github.com/justhamade/triad-rs-bench).
 

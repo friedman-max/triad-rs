@@ -33,6 +33,28 @@ Install your working copy of the tool with `cargo install --path crates/cargo-tr
 - If you change the project template in `crates/cargo-triad/templates/`, run `cargo test -p cargo-triad`; the end-to-end tests scaffold, build and gate a real project.
 - Small commits, one topic each. Do not publish to crates.io from a laptop; see [docs/publishing.md](docs/publishing.md).
 
+## Adding a triad-rs migration
+
+triad-rs's own schema changes are SQL files in `crates/triad-store-postgres/migrations/`. [ADR 0004](docs/adr/0004-migrations.md) says who migrates what. A new triad-rs migration follows these rules:
+
+- Add a **new file**. Never edit a migration that has been released.
+- Forward only, and safe to re-run (`IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`). There is no down migration.
+- It must **work while servers on the previous release are still running**. Add tables, columns and indexes. Removing or renaming something takes two releases: the first stops using it, the second removes it.
+- It **never changes an event's payload**. It may change what is stored around an event (as 0.2.0 did with event ids).
+- Each migration gets a line in `CHANGELOG.md`. If it does more than add, also add a note in [docs/upgrading.md](docs/upgrading.md).
+
+`scripts/check.sh` fails if a new migration contains `DROP`, `RENAME`, `ALTER ... TYPE` (`COLUMN` is optional), `SET NOT NULL`, `ADD COLUMN ... NOT NULL` without a `DEFAULT`, `DELETE`, `TRUNCATE`, `UPDATE ... payload`, `CREATE UNIQUE INDEX` or `ADD CONSTRAINT`. The second release of a two-release removal is the exception. Put this comment in that file so a reviewer can see the break was deliberate:
+
+```sql
+-- triad-migration: reviewed
+```
+
+A test keeps the checksum of every migration file. After you add a file, append it to the list (this refuses to change a checksum that is already there, and it refuses when `CI` is set):
+
+```sh
+TRIAD_UPDATE=1 cargo test -p triad-rs-store-postgres --test migrations
+```
+
 ## Commit messages
 
 This repository uses [Conventional Commits](https://www.conventionalcommits.org/).

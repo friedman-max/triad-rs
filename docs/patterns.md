@@ -137,7 +137,9 @@ In-place table changes are off unless you opt in. `TRIAD_PROJECTION_AUTO_MIGRATE
 `allow_drop_columns(true)` is also required before a column is dropped or recreated. Unset, the
 variable leaves the table alone and the runner refuses to start that projection.
 `bank-server` starts one runner per process and reads the variable. The runner reads the log
-through `read_all` and does not depend on how positions are assigned.
+through `read_all`. An empty page is not the head while that read is stopped on an open gap:
+the pass waits, then continues when the gap is filled or skipped. An on-request query does the
+same before it folds the log.
 
 ## Changing a projection
 

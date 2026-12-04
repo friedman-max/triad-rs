@@ -13,6 +13,14 @@ resource "aws_db_parameter_group" "this" {
     name  = "rds.force_ssl"
     value = "1"
   }
+
+  # A session left idle in a transaction holds log readers at a gap (ADR 0002).
+  # 60000 ms = 1 minute. Dynamic parameter; no reboot.
+  parameter {
+    name         = "idle_in_transaction_session_timeout"
+    value        = "60000"
+    apply_method = "immediate"
+  }
 }
 
 resource "aws_db_instance" "this" {

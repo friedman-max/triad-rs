@@ -23,8 +23,9 @@ Breaking relative to crates.io 0.1.0. Approved for release; Justin publishes it 
 
 ### Fixed
 
-- `read_all` could skip events: a transaction holding a lower `triad_log` position could commit after a reader had already moved past a higher one, so projections and policies lost those events for good (reproduced: 4 to 6 lost per 640 concurrent writes). Log positions are now assigned in commit order under a transaction-scoped advisory lock. A regression test with 16 concurrent writers fails without the lock.
+- `read_all` could skip events: a transaction holding a lower `triad_log` position could commit after a reader had already moved past a higher one, so projections and policies lost those events for good (reproduced: 4 to 6 lost per 640 concurrent writes). Readers now stop at the first missing position and skip it only once Postgres can prove no open transaction could fill it (`pg_snapshot_xmin(now) >= pg_snapshot_xmax(noted)`). Writers do not take a global lock. `pg_current_xact_id()` runs before the log insert so the writer's id exists before `nextval`. The public `LOG_LOCK` constant is removed. A regression test with 16 concurrent writers never misses an event, and it fails on the next empty page once the writers have finished rather than after a long timeout. A rolled-back write leaves a hole that readers skip, and that rollback wakes them; an open transaction makes them wait, then continue after commit.
 - `drive_policy` decoded log payloads without running upcasters, so a policy failed on events stored before a schema bump. It now upcasts, and `decode_record::<A>` does the same for `project` callbacks. It also writes one checkpoint per page for records that cause no effect, instead of one per record.
+- Two commands with the same idempotency key could both pass the first lookup. The slower one then saw the committed state and returned a domain error instead of the stored result. It looks the key up again before returning that error.
 
 ### Added
 
@@ -46,6 +47,11 @@ Breaking relative to crates.io 0.1.0. Approved for release; Justin publishes it 
 - `PostgresStore::prune_published_outbox`.
 - `triad-rs-web` (new crate): a server-rendered UI adapter built on Maud and Datastar. Form posts are decoded as commands with the catalog's command schema, a form contract check catches forms that drift from the model, and live views stream over SSE. Includes CSP and same-site checks and the vendored Datastar 1.0.4 bundle. `examples/bank-web` uses it, and `cargo triad new --with web` adds a web binary.
 - `Store::changes`: a wake-up signal when the global log changes. `MemoryStore` signals after each write; `PostgresStore` forwards `NOTIFY` from a trigger on `triad_log`. It is only a hint: readers still catch up through `read_all`.
+
+### Changed
+
+- The dev dashboard log tab shows the projection lag, and `waiting at position N` when a reader is stopped on a gap. Set `idle_in_transaction_session_timeout` so a session left idle in a transaction cannot hold readers there forever.
+- Released triad-rs migrations are checksummed (`migrations.sha256`, refreshed with `TRIAD_UPDATE=1`). `scripts/check.sh` rejects `DROP`, `RENAME`, `ALTER ... TYPE` (the `COLUMN` keyword is optional), `SET NOT NULL`, `ADD COLUMN ... NOT NULL` without `DEFAULT`, `DELETE`, `TRUNCATE`, `UPDATE ... payload`, `CREATE UNIQUE INDEX` and `ADD CONSTRAINT` in a migration added after the baseline, unless the file contains `-- triad-migration: reviewed`. See [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-triad-rs-migration) and [ADR 0004](docs/adr/0004-migrations.md).
 
 ### Performance
 

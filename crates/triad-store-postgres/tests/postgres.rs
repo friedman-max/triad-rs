@@ -522,12 +522,18 @@ async fn read_all_returns_events_in_position_order() {
         return;
     };
     let id = unique("log");
+    let _log = LOG_HEAD.lock().await;
     let start = store.log_head().await.unwrap();
     store
         .append_events("Account", &id, 0, &[event(1)])
         .await
         .unwrap();
-    let page = store.read_all(start, 10_000).await.unwrap();
+    // Another test can hold a lower position open. read_all waits there, so poll until
+    // this stream's row is visible rather than treating one short page as the whole log.
+    let page = read_until(&store, start, |page| {
+        page.iter().any(|row| row.stream_id == id)
+    })
+    .await;
     let mine: Vec<_> = page.iter().filter(|row| row.stream_id == id).collect();
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0].schema_version, 1);
@@ -680,10 +686,22 @@ async fn timers_follow_the_caller_clock_and_projections_checkpoint() {
         .write_checkpoint(&name, head.saturating_sub(5))
         .await
         .unwrap();
-    let report = triad_runtime::project(rt.store(), &name, 10_000, |_| {})
-        .await
-        .unwrap();
-    assert_eq!(report.lag, 0);
+    // A hole from another test's open transaction keeps lag above zero until it ends.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let report = loop {
+        let report = triad_runtime::project(rt.store(), &name, 10_000, |_| {})
+            .await
+            .unwrap();
+        if report.lag == 0 {
+            break report;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "projection stayed behind the head: {report:?}, waiting at {:?}",
+            rt.store().waiting_position()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
     assert!(report.position > 0);
     let idle = triad_runtime::project(rt.store(), &name, 10_000, |_| {})
         .await
@@ -734,9 +752,19 @@ async fn read_all_never_skips_events_committed_out_of_order() {
     let expected = u64::from(writers) * per_writer;
     let mut cursor = start;
     let mut seen = std::collections::HashSet::new();
-    // Read while the writers run; after they finish, one more pass drains what is left.
-    let mut drained = false;
+    // An empty page can mean "waiting at a gap". Once the writers have finished and nothing
+    // is waiting, a second empty page means the cursor has moved on: assert immediately
+    // instead of burning the deadline when events were skipped.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let mut idle_passes = 0u32;
     loop {
+        if std::time::Instant::now() > deadline {
+            panic!(
+                "timed out with {} of {expected} events; cursor {cursor}; waiting at {:?}",
+                seen.len(),
+                store.waiting_position()
+            );
+        }
         let page = store.read_all(cursor, 7).await.expect("read_all");
         for record in &page {
             assert!(record.position > cursor, "positions only move forward");
@@ -745,14 +773,22 @@ async fn read_all_never_skips_events_committed_out_of_order() {
                 assert!(seen.insert(record.event_id.clone()), "event seen twice");
             }
         }
+        let writers_done = handles.iter().all(tokio::task::JoinHandle::is_finished);
+        if seen.len() as u64 == expected && writers_done {
+            break;
+        }
+        if writers_done && page.is_empty() && store.waiting_position().is_none() {
+            idle_passes += 1;
+            assert!(
+                idle_passes < 2,
+                "cursor {cursor} moved past events that committed later: saw {} of {expected}",
+                seen.len()
+            );
+        } else {
+            idle_passes = 0;
+        }
         if page.is_empty() {
-            if drained {
-                break;
-            }
-            if handles.iter().all(tokio::task::JoinHandle::is_finished) {
-                drained = true;
-            }
-            tokio::task::yield_now().await;
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
         }
     }
     for handle in handles {
@@ -774,6 +810,7 @@ async fn read_all_never_skips_events_committed_out_of_order() {
 #[tokio::test]
 async fn changes_wake_after_a_commit_and_readers_catch_up_with_read_all() {
     let Some(store) = store().await else { return };
+    let _log = LOG_HEAD.lock().await;
     let mut changes = store.changes().expect("PostgresStore signals changes");
     // The first wake-up says the listener is connected.
     tokio::time::timeout(std::time::Duration::from_secs(5), changes.changed())
@@ -797,9 +834,293 @@ async fn changes_wake_after_a_commit_and_readers_catch_up_with_read_all() {
         .await
         .expect("a NOTIFY arrives after the commit")
         .unwrap();
-    let records = store.read_all(cursor, 1000).await.unwrap();
+    // read_all stops at a hole another test is still filling, so wait until this event shows.
+    let records = read_until(&store, cursor, |page| {
+        page.iter().any(|r| r.stream_id == id)
+    })
+    .await;
     assert!(
         records.iter().any(|r| r.stream_id == id),
         "read_all sees the new event"
     );
+}
+
+/// Polls `read_all` until `ready` or five seconds pass. A missing position is not the end of the log.
+async fn read_until(
+    store: &PostgresStore,
+    after: u64,
+    mut ready: impl FnMut(&[triad_runtime::LogRecord]) -> bool,
+) -> Vec<triad_runtime::LogRecord> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let page = store.read_all(after, 10_000).await.expect("read_all");
+        if ready(&page) {
+            return page;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "read_all did not reach the expected row; waiting at {:?}",
+            store.waiting_position()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+/// Inserts one log row inside `tx` and returns its position. The row stays invisible until
+/// `tx` commits, which is how a reader observes a gap.
+async fn insert_held_log_row(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, stream: &str) -> i64 {
+    let event_id = unique("evt");
+    sqlx::query_scalar(
+        "INSERT INTO triad_log \
+         (event_id, aggregate, stream_id, stream_version, schema_version, event_type, payload) \
+         VALUES ($1, 'Account', $2, 1, 1, 'Deposited', '{\"Deposited\":{\"amount_cents\":1}}') \
+         RETURNING position",
+    )
+    .bind(&event_id)
+    .bind(stream)
+    .fetch_one(&mut **tx)
+    .await
+    .expect("insert held log row")
+}
+
+async fn mark_stream_published(store: &PostgresStore, stream_id: &str) {
+    sqlx::query("UPDATE triad_outbox SET published_at = now() WHERE stream_id = $1")
+        .bind(stream_id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+}
+
+/// A rolled-back insert consumes a log position and never fills it. Readers must skip that
+/// hole once no transaction that could still write it is open, including a store that has
+/// just started and only knows the caller's checkpoint.
+#[tokio::test]
+async fn read_all_skips_a_gap_left_by_a_rolled_back_write() {
+    let Some(store) = store().await else { return };
+    let _log = LOG_HEAD.lock().await;
+    let held = unique("rolled-gap");
+    let mut tx = store.pool().begin().await.unwrap();
+    let position = insert_held_log_row(&mut tx, &held).await;
+    let gap = u64::try_from(position).unwrap();
+    assert!(gap >= 1);
+    // A projection's checkpoint is the last position it consumed. After a restart the store
+    // has forgotten every hole and finds this one again by reading from here.
+    let checkpoint = gap - 1;
+    tx.rollback().await.unwrap();
+
+    let later = unique("rolled-later");
+    store
+        .append_events("Account", &later, 0, &[event(1)])
+        .await
+        .unwrap();
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let page = store.read_all(checkpoint, 500).await.unwrap();
+        assert!(
+            page.iter().all(|record| record.position != gap),
+            "rolled-back position {gap} was returned"
+        );
+        if page.iter().any(|record| record.stream_id == later) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "reader never skipped the rolled-back gap {gap}; waiting at {:?}",
+            store.waiting_position()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
+    // A new store has an empty gap list. It must notice the hole again from the checkpoint
+    // and skip it, without ever returning the rolled-back position. Another test's open
+    // transaction can make the first read wait, so poll.
+    let restarted = PostgresStore::from_pool(store.pool().clone());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let page = restarted.read_all(checkpoint, 500).await.unwrap();
+        assert!(
+            page.iter().all(|record| record.position != gap),
+            "restarted store returned rolled-back position {gap}"
+        );
+        if page.iter().any(|record| record.stream_id == later) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a restarted store did not find the hole from the checkpoint and skip it; waiting at {:?}",
+            restarted.waiting_position()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    mark_stream_published(&store, &later).await;
+}
+
+/// An open transaction that has taken a position makes readers wait at that hole. They must
+/// not skip it, and they must continue once the transaction commits.
+#[tokio::test]
+async fn read_all_waits_on_a_gap_held_by_an_open_transaction() {
+    let Some(store) = store().await else { return };
+    let _log = LOG_HEAD.lock().await;
+    let held = unique("open-gap");
+    let mut tx = store.pool().begin().await.unwrap();
+    let position = insert_held_log_row(&mut tx, &held).await;
+    let gap = u64::try_from(position).unwrap();
+    assert!(gap >= 1);
+    let checkpoint = gap - 1;
+
+    let later = unique("open-later");
+    store
+        .append_events("Account", &later, 0, &[event(1)])
+        .await
+        .unwrap();
+
+    for _ in 0..5 {
+        let page = store.read_all(checkpoint, 50).await.unwrap();
+        assert!(
+            page.iter().all(|record| record.position < gap),
+            "reader moved past open gap {gap}: {page:?}"
+        );
+        assert_eq!(store.waiting_position(), Some(gap));
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
+    let restarted = PostgresStore::from_pool(store.pool().clone());
+    let page = restarted.read_all(checkpoint, 50).await.unwrap();
+    assert!(
+        page.iter().all(|record| record.position < gap),
+        "a restarted store skipped the open gap"
+    );
+    assert_eq!(
+        restarted.waiting_position(),
+        Some(gap),
+        "a restarted store did not rediscover the hole from the checkpoint"
+    );
+
+    tx.commit().await.unwrap();
+
+    let page = store.read_all(checkpoint, 50).await.unwrap();
+    assert!(
+        page.iter().any(|record| record.position == gap),
+        "the committed row at {gap} was not read"
+    );
+    assert!(
+        page.iter().any(|record| record.stream_id == later),
+        "reader did not continue after the gap was filled"
+    );
+    mark_stream_published(&store, &later).await;
+}
+
+/// A rollback does not `NOTIFY`. Readers stopped on that hole must still be woken, and an
+/// empty page while the hole is open is not the end of the log (the read #30's runner and
+/// inline fold do when they stop on an empty `read_all`).
+#[tokio::test]
+async fn a_rollback_wakes_readers_and_an_empty_page_is_not_caught_up() {
+    let Ok(url) = std::env::var("TRIAD_TEST_DATABASE_URL") else {
+        eprintln!("skipped: set TRIAD_TEST_DATABASE_URL to run Postgres integration tests");
+        return;
+    };
+    let name = unique("wake").replace('-', "_");
+    let (base, _) = url.rsplit_once('/').expect("database url");
+    let admin = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&format!("{base}/postgres"))
+        .await
+        .expect("admin connection");
+    sqlx::query(&format!("CREATE DATABASE {name}"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let store = PostgresStore::connect(&format!("{base}/{name}"))
+        .await
+        .unwrap();
+    store.migrate().await.unwrap();
+
+    let mut changes = store.changes().expect("signals changes");
+    tokio::time::timeout(std::time::Duration::from_secs(5), changes.changed())
+        .await
+        .expect("listener connects")
+        .unwrap();
+    changes.borrow_and_update();
+
+    let held = unique("wake-gap");
+    let mut tx = store.pool().begin().await.unwrap();
+    let gap = u64::try_from(insert_held_log_row(&mut tx, &held).await).unwrap();
+    let checkpoint = gap - 1;
+    let later = unique("wake-later");
+    store
+        .append_events("Account", &later, 0, &[event(1)])
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), changes.changed())
+        .await
+        .expect("the committed event notifies")
+        .unwrap();
+    changes.borrow_and_update();
+
+    // The runner in #30 stops when `read_all` returns an empty page. That page is not the
+    // end of the log while the hole is open: the later event is already committed.
+    let first = store.read_all(checkpoint, 50).await.unwrap();
+    assert!(
+        first.iter().all(|record| record.position < gap),
+        "first read moved past the open hole: {first:?}"
+    );
+    assert!(
+        store.waiting_position().is_some(),
+        "an empty page with a hole open must say it is waiting"
+    );
+
+    tx.rollback().await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(1), changes.changed())
+        .await
+        .expect("a rollback wakes readers within a second; it does not wait out the listen timeout")
+        .unwrap();
+    let page = store.read_all(checkpoint, 50).await.unwrap();
+    assert!(page.iter().all(|record| record.position != gap));
+    assert!(
+        page.iter().any(|record| record.stream_id == later),
+        "after the wake, the read continues past the rolled-back hole"
+    );
+    assert!(store.waiting_position().is_none());
+
+    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
+        .execute(&admin)
+        .await
+        .unwrap();
+}
+
+/// One reader moving past a hole must not throw away the snapshot another reader noted.
+#[tokio::test]
+async fn an_ahead_reader_does_not_forget_a_gap_another_reader_is_waiting_on() {
+    let Some(store) = store().await else { return };
+    let _log = LOG_HEAD.lock().await;
+    let held = unique("shared-gap");
+    let mut tx = store.pool().begin().await.unwrap();
+    let gap = u64::try_from(insert_held_log_row(&mut tx, &held).await).unwrap();
+    let checkpoint = gap - 1;
+    let later = unique("shared-later");
+    store
+        .append_events("Account", &later, 0, &[event(1)])
+        .await
+        .unwrap();
+
+    let behind = store.read_all(checkpoint, 20).await.unwrap();
+    assert!(behind.iter().all(|record| record.position < gap));
+    assert_eq!(store.waiting_position(), Some(gap));
+
+    // This cursor is already past the hole. It must not clear the note.
+    let _ahead = store.read_all(gap, 20).await.unwrap();
+    assert_eq!(
+        store.waiting_position(),
+        Some(gap),
+        "the reader that started past the hole dropped the other reader's note"
+    );
+    let again = store.read_all(checkpoint, 20).await.unwrap();
+    assert!(
+        again.iter().all(|record| record.position < gap),
+        "forgetting the note let the behind reader skip an open hole"
+    );
+
+    tx.rollback().await.unwrap();
+    mark_stream_published(&store, &later).await;
 }

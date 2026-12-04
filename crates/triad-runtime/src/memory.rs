@@ -275,6 +275,9 @@ impl Store for MemoryStore {
         Ok(stream.iter().skip(skip).cloned().collect())
     }
 
+    // Positions are assigned under this store's mutex, in the order the write commits, so the
+    // log cannot have a hole. `PostgresStore` can: a sequence number is taken before the
+    // transaction commits, and its `read_all` waits at that hole instead. Nothing to change here.
     async fn read_all(
         &self,
         after_position: u64,

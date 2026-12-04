@@ -30,6 +30,8 @@ At runtime, `load` runs the same upcasters before `evolve`. A payload that canno
 
 ## Postgres
 
+[ADR 0004](adr/0004-migrations.md) says who migrates what. From the next release on, a triad-rs migration works while servers on the previous release are still running, so upgrading one server at a time is supported.
+
 0.1.0 recorded its two migrations in sqlx's `_sqlx_migrations`. 0.2.0 records migrations in `triad_schema_migrations` and does not read or write `_sqlx_migrations`. The SQL is idempotent (`IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`).
 
 On a database that 0.1.0 already migrated:
@@ -46,7 +48,7 @@ Migration `20261204000005` (event ids and outbox) does three things on an existi
 - `triad_outbox` gains `log_position`, and `payload` becomes nullable. New rows store the position and read the payload through `triad_log`; old rows keep their payload. `pending_outbox` returns the payload either way. **A consumer that reads `triad_outbox.payload` with its own SQL must join `triad_log` on `log_position`** (or use `pending_outbox`).
 - An index on `triad_outbox (published_at)` makes `prune_published_outbox` cheap.
 
-Global log positions are now assigned in commit order (a transaction-scoped advisory lock, `LOG_LOCK`, around the log insert). Nothing changes for readers, except that `read_all` no longer skips an event whose transaction committed after a later one (0.1.0 could; see the CHANGELOG).
+`read_all` no longer skips an event whose transaction committed after a later one (0.1.0 could; see the CHANGELOG). Writers do not take a global lock. A reader stops at the first missing position and skips it only once Postgres can prove no open transaction could fill it. A session left idle in a transaction holds readers there; set `idle_in_transaction_session_timeout` (see [infra.md](infra.md)).
 
 The pool's 2-second acquire timeout is the other operational change. A readiness check that used to wait half a minute for a connection now fails in about 2 seconds.
 

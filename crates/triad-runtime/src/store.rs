@@ -373,6 +373,14 @@ pub trait Store: Send + Sync {
     ///
     /// The default fails: a store that cannot see a global order must say so, rather than look
     /// empty. [`MemoryStore`](crate::MemoryStore) and `PostgresStore` implement it.
+    ///
+    /// `PostgresStore` stops before the first missing position. It skips that hole only once no
+    /// transaction that could still fill it is running, and until then the page ends early (it
+    /// may be empty). An empty or short page is not "caught up" while
+    /// [`waiting_position`](Self::waiting_position) is `Some`: rows that have already committed
+    /// can sit past the hole. A reader that stops on an empty page (a projection runner, an
+    /// inline fold, a query that reads the whole log) must retry until that returns `None`.
+    /// [`MemoryStore`](crate::MemoryStore) has no holes.
     fn read_all(
         &self,
         after_position: u64,
@@ -384,6 +392,26 @@ pub trait Store: Send + Sync {
                 "read_all is not implemented by this store".to_owned(),
             ))
         }
+    }
+
+    /// Lowest log position a reader of this store is waiting on, if a missing position might
+    /// still be filled by an open transaction.
+    ///
+    /// `None` when nothing is waiting. [`MemoryStore`](crate::MemoryStore) always returns `None`:
+    /// it assigns positions under one mutex, so its log cannot have a hole. `PostgresStore`
+    /// returns the position it is stopped at. The list is kept in memory and found again from
+    /// the caller's checkpoint after a restart.
+    fn waiting_position(&self) -> Option<u64> {
+        None
+    }
+
+    /// The position from [`waiting_position`](Self::waiting_position) and how long this process
+    /// has been stopped on it.
+    ///
+    /// `None` when nothing is waiting. The duration is how long ago the hole was first noticed,
+    /// not how long the blocking transaction has been open.
+    fn gap_wait(&self) -> Option<(u64, std::time::Duration)> {
+        None
     }
 
     /// Position a projection or policy named `name` has consumed. `0` when it has never run.
@@ -787,6 +815,14 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
         limit: u32,
     ) -> Result<Vec<LogRecord>, StoreError> {
         self.as_ref().read_all(after_position, limit).await
+    }
+
+    fn waiting_position(&self) -> Option<u64> {
+        self.as_ref().waiting_position()
+    }
+
+    fn gap_wait(&self) -> Option<(u64, std::time::Duration)> {
+        self.as_ref().gap_wait()
     }
 
     async fn read_checkpoint(&self, name: &str) -> Result<u64, StoreError> {

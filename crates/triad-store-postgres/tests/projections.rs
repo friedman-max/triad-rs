@@ -5,6 +5,7 @@
 //! ```
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 /// These tests share projection names, so they take one lock.
 static GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -658,4 +659,98 @@ async fn a_reserved_word_is_a_valid_column_name() {
         .unwrap()
         .unwrap();
     assert_eq!(row["order"], "first");
+}
+
+async fn private_store() -> Option<(PostgresStore, sqlx::PgPool, String)> {
+    let Ok(url) = std::env::var("TRIAD_TEST_DATABASE_URL") else {
+        eprintln!("skipped: set TRIAD_TEST_DATABASE_URL to run Postgres projection tests");
+        return None;
+    };
+    let name = unique("gapdb");
+    let (base, _) = url.rsplit_once('/').expect("database url");
+    let admin = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&format!("{base}/postgres"))
+        .await
+        .expect("admin connection");
+    sqlx::query(&format!("CREATE DATABASE {name}"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let store = PostgresStore::connect(&format!("{base}/{name}"))
+        .await
+        .unwrap();
+    store.migrate().await.unwrap();
+    Some((store, admin, name))
+}
+
+async fn hold_log_row(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> i64 {
+    let event_id = unique("evt");
+    sqlx::query_scalar(
+        "INSERT INTO triad_log \
+         (event_id, aggregate, stream_id, stream_version, schema_version, event_type, payload) \
+         VALUES ($1, 'Item', 'held', 1, 1, 'Held', '{\"Held\":{}}') \
+         RETURNING position",
+    )
+    .bind(event_id)
+    .fetch_one(&mut **tx)
+    .await
+    .unwrap()
+}
+
+/// A background projection must not treat an empty page as the head while a transaction
+/// holds a lower log position. `commit` fills the hole; otherwise the test rolls it back
+/// and the projection skips it.
+async fn background_projection_passes_a_gap(commit: bool) {
+    let Some((store, admin, name)) = private_store().await else {
+        return;
+    };
+    let mut tx = store.pool().begin().await.unwrap();
+    let _gap = hold_log_row(&mut tx).await;
+    let stream = unique("item");
+    store
+        .append_events("Item", &stream, 0, &[added()])
+        .await
+        .unwrap();
+
+    let runner = ProjectionRunner::new(&count_app(), store.clone());
+    let task = tokio::spawn(async move { runner.catch_up().await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let look = ProjectionRunner::new(&count_app(), store.clone());
+    let early = look.rows("PgCount").await.unwrap();
+    assert!(
+        early.iter().all(|(key, _)| key != &stream),
+        "the projection applied an event past an open gap: {early:?}"
+    );
+    if commit {
+        tx.commit().await.unwrap();
+    } else {
+        tx.rollback().await.unwrap();
+    }
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .expect("catch_up finished after the gap closed")
+        .unwrap()
+        .unwrap();
+    let rows = look.rows("PgCount").await.unwrap();
+    let row = rows
+        .iter()
+        .find(|(key, _)| key == &stream)
+        .expect("the projection caught up");
+    assert_eq!(row.1["n"], 1);
+
+    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
+        .execute(&admin)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_background_projection_waits_on_an_open_gap_then_reads_it_after_commit() {
+    background_projection_passes_a_gap(true).await;
+}
+
+#[tokio::test]
+async fn a_background_projection_skips_a_gap_left_by_rollback() {
+    background_projection_passes_a_gap(false).await;
 }

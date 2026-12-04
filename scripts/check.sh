@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 unset TRIAD_UPDATE # a leaked variable would make the snapshot tests rewrite instead of compare
+python3 scripts/check_migrations.py
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace

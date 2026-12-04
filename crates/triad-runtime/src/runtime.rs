@@ -520,6 +520,18 @@ impl<S: Store> Runtime<S> {
             {
                 Ok(Ok(events)) => events,
                 Ok(Err(error)) => {
+                    // The other writer can commit this same key between the lookup above
+                    // and this load. Without a second look, `decide` sees the new state
+                    // and returns a domain error instead of the stored result.
+                    if let Some(key) = idempotency_key {
+                        if let Some(cached) = self
+                            .store
+                            .lookup_idempotency(A::NAME, &stream_id, key)
+                            .await?
+                        {
+                            return replay_cached::<A>(cached, &fingerprint);
+                        }
+                    }
                     if declared.errors.iter().any(|c| c == error.code()) {
                         return Err(ExecError::Domain(error));
                     }

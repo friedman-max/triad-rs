@@ -1,6 +1,6 @@
 # ADR 0002: Keep the event log in order without a global lock
 
-- **Status:** Accepted. Not built yet.
+- **Status:** Accepted. Built in 0.2.x. The benchmark has not been re-run.
 - **Date:** 2026-12-04
 
 ## Why
@@ -70,6 +70,9 @@ now is newer than all of the ones it noted (`pg_snapshot_xmin(now) >= pg_snapsho
 
 **Why that is safe.** The transaction holding the missing number took it before the later event
 committed. So it was already running when the reader looked, and it is on the reader's list.
+That is true only if the writer already had a transaction id before `nextval` drew the position.
+`deliver_and_commit` calls `pg_current_xact_id()` first, which assigns one. Any other insert
+into `triad_log` must do the same, or a reader can skip that row.
 
 **Where the code goes.** All of it lives inside `PostgresStore`. The store keeps a small in-memory
 list of the gaps it is waiting on. After a restart it simply finds them again. `MemoryStore` needs
@@ -79,17 +82,20 @@ no change, because it can't have gaps.
 so gaps close faster. triad-rs takes the position in the very last statement before the commit, so
 gaps should be rare, and we leave tombstones out until they're needed.
 
-**Running it.** A database session left "idle in transaction" keeps readers waiting, so:
+**Running it.** Any transaction that still has an id keeps readers waiting: one left idle, a long
+write, a prepared transaction, or a transaction in another database on the same server. So:
 
 - recommend Postgres's `idle_in_transaction_session_timeout` in the deployment docs;
-- show "waiting at position N" with the projection lag on the dev dashboard (`/_triad`).
+- show "waiting at position N" with the projection lag on the dev dashboard (`/_triad`);
+- wake readers when the hole can move, because a rollback does not send `NOTIFY`.
 
 **Done when:**
 
 - the existing test with 16 concurrent writers still never misses an event;
 - a rolled-back write leaves a gap that readers skip;
 - an open transaction makes readers wait instead of skipping;
-- the benchmark is re-run and the results are updated.
+- the benchmark is re-run and the results are updated. **Not done.** The 2026-12-04 numbers
+  are still in the README and `bench/README.md`; they were not measured again.
 
 ## Consequences
 

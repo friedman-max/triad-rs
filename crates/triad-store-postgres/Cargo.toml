@@ -34,6 +34,7 @@ triad-core.workspace = true
 schemars.workspace = true
 uuid = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "migrate"] }
 
 [lints]

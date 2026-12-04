@@ -805,7 +805,9 @@ impl<S: Store + Clone + Send + Sync + 'static> ProjectionRunner<S> {
                 .find(|meta| meta.version == plan.version)
                 .map(|meta| meta.position)
                 .unwrap_or(0);
-            let records = self.store.read_all(position, self.batch).await?;
+            // An empty page while a log hole is open is not the head. Wait and read again
+            // so a committed event past the hole is not skipped.
+            let records = read_page(&self.store, position, self.batch).await?;
             let head = self.store.log_head().await?;
             if records.is_empty() {
                 if plan.building
@@ -1212,25 +1214,49 @@ async fn rows_of<S: Store>(
         .map_err(ProjectionError::from)?)
 }
 
+/// One page of the log. An empty page while [`Store::waiting_position`] is set is not the end:
+/// a committed row may sit past an open hole, so this waits until that hole moves.
+async fn read_page<S: Store>(
+    store: &S,
+    after: u64,
+    limit: u32,
+) -> Result<Vec<LogRecord>, StoreError> {
+    loop {
+        let page = store.read_all(after, limit).await?;
+        if page.is_empty() && store.waiting_position().is_some() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            continue;
+        }
+        return Ok(page);
+    }
+}
+
 async fn read_log<S: Store>(store: &S) -> Result<Vec<LogRecord>, StoreError> {
     let mut after = 0u64;
     let mut all = Vec::new();
-    // A hard cap so an on-request query cannot load an unbounded log.
-    for _ in 0..20 {
-        let page = store.read_all(after, 500).await?;
+    // A hard cap so an on-request query cannot load an unbounded log. Waiting on a hole
+    // does not count toward it.
+    loop {
+        let page = read_page(store, after, 500).await?;
         if page.is_empty() {
             return Ok(all);
         }
         let full = page.len() == 500;
         after = page.last().map(|record| record.position).unwrap_or(after);
         all.extend(page);
+        if all.len() > 10_000 {
+            return Err(StoreError::Backend(
+                "on-request query stopped after 10000 events; store the projection instead".into(),
+            ));
+        }
         if !full {
+            // The page stopped early because of a hole. The next read waits, then continues.
+            if store.waiting_position().is_some() {
+                continue;
+            }
             return Ok(all);
         }
     }
-    Err(StoreError::Backend(
-        "on-request query stopped after 10000 events; store the projection instead".into(),
-    ))
 }
 
 fn record_log(

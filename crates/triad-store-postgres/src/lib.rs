@@ -21,6 +21,9 @@ mod projections;
 #[doc(hidden)]
 pub use projections::projection_commit_rolls_back;
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -37,18 +40,9 @@ use triad_runtime::{
 /// version. It is not sqlx's `_sqlx_migrations` lock.
 const MIGRATE_LOCK: i64 = 7_482_190_001;
 
-/// Transaction-level advisory lock that every writer of `triad_log` holds from its log insert
-/// until it commits.
-///
-/// `triad_log.position` comes from a sequence, and Postgres hands out sequence values when a
-/// row is inserted, not when its transaction commits. Without this lock, a transaction that
-/// took position 5 could commit after one that took position 6; a reader that had already
-/// moved its cursor to 6 would never see 5 (issue 6). Holding the lock across the insert and
-/// the commit makes positions follow commit order, so `read_all(after)` can never skip a row.
-/// The lock is taken as the last step before commit, so only the log insert, the outbox
-/// insert and the commit itself are serialized; loading, `decide` and the stream insert still
-/// run in parallel. Code outside this crate that inserts into `triad_log` must take it too.
-pub const LOG_LOCK: i64 = 7_482_190_002;
+/// Columns of one `triad_log` row, in the order [`log_record_from_row`] reads them.
+const LOG_SELECT: &str = "position, event_id, aggregate, stream_id, stream_version, schema_version, \
+     event_type, payload, actor, tenant, correlation_id, causation_id";
 
 /// Name of the table triad's own migrations are recorded in.
 ///
@@ -95,9 +89,29 @@ pub struct PostgresStore {
     pool: PgPool,
     /// Started on the first call to [`Store::changes`]: one `LISTEN` connection per store.
     changes: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<tokio::sync::watch::Sender<u64>>>>,
+    /// Missing log positions this process has noticed, and the snapshot taken the first time
+    /// each one was seen.
+    ///
+    /// Not stored in the database. After a restart the map is empty; the next [`Store::read_all`]
+    /// from the caller's checkpoint (the last position it consumed) finds the same holes again.
+    /// A note is removed only when that position is read, skipped, or filled. One reader's
+    /// cursor does not delete a note another reader is still using.
+    gaps: std::sync::Arc<Mutex<HashMap<u64, OpenGap>>>,
+    /// `true` once the background task that wakes readers of a closing hole is running.
+    gap_watch: std::sync::Arc<AtomicBool>,
+    /// Wakes [`Self::gap_watch`] after it has parked because the map was empty.
+    gap_notify: std::sync::Arc<tokio::sync::Notify>,
     /// Session advisory locks held for projection runners. The connection stays out of the pool
     /// until the runner releases it, so the lock dies with the process.
     pub(crate) projection_locks: ProjectionLocks,
+}
+
+/// One missing log position and the snapshot taken when it was first seen.
+struct OpenGap {
+    snapshot: String,
+    noted_at: Instant,
+    /// A warning was already logged for a long wait on this hole.
+    warned: bool,
 }
 
 fn backend(error: impl std::fmt::Display) -> StoreError {
@@ -184,6 +198,9 @@ impl PostgresStore {
         Self {
             pool,
             changes: std::sync::Arc::default(),
+            gaps: std::sync::Arc::default(),
+            gap_watch: std::sync::Arc::default(),
+            gap_notify: std::sync::Arc::default(),
             projection_locks: std::sync::Arc::default(),
         }
     }
@@ -328,6 +345,167 @@ async fn apply_migrations(conn: &mut sqlx::PgConnection) -> Result<(), StoreErro
 }
 
 impl PostgresStore {
+    /// A poisoned lock still holds the notes. Dropping them would hide a hole.
+    fn gap_lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, OpenGap>> {
+        self.gaps.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn waiting_position_inner(&self) -> Option<u64> {
+        self.gap_lock().keys().copied().min()
+    }
+
+    fn gap_wait_inner(&self) -> Option<(u64, Duration)> {
+        let guard = self.gap_lock();
+        let position = guard.keys().copied().min()?;
+        let waited = guard.get(&position)?.noted_at.elapsed();
+        Some((position, waited))
+    }
+
+    async fn current_snapshot(&self) -> Result<String, StoreError> {
+        let snap: String = sqlx::query_scalar("SELECT pg_current_snapshot()::text")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(backend)?;
+        Ok(snap)
+    }
+
+    /// Every transaction that was running in `noted` has finished.
+    ///
+    /// `noted` is `pg_current_snapshot()::text` from the moment the hole was first seen.
+    /// Postgres treats every transaction id below `xmin` as finished, so once the oldest
+    /// transaction still running is at least the noted snapshot's `xmax`, none of the
+    /// transactions in that snapshot are still open.
+    async fn snapshot_is_closed(&self, noted: &str) -> Result<bool, StoreError> {
+        let closed: bool = sqlx::query_scalar(
+            "SELECT pg_snapshot_xmin(pg_current_snapshot()) >= pg_snapshot_xmax($1::pg_snapshot)",
+        )
+        .bind(noted)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(backend)?;
+        Ok(closed)
+    }
+
+    async fn fetch_position(&self, position: u64) -> Result<Option<LogRecord>, StoreError> {
+        let row = sqlx::query(&format!(
+            "SELECT {LOG_SELECT} FROM triad_log WHERE position = $1"
+        ))
+        .bind(to_i64(position)?)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(backend)?;
+        row.as_ref().map(log_record_from_row).transpose()
+    }
+
+    /// Notes `position` the first time it is missing, and skips it only once the noted
+    /// snapshot is closed and a re-read still does not find the row.
+    ///
+    /// The re-read matters: the row can commit after the page was read and before the
+    /// snapshot was taken. Skipping on the page alone would lose that event.
+    async fn consider_gap(&self, position: u64) -> Result<GapDecision, StoreError> {
+        let noted = {
+            let guard = self.gap_lock();
+            guard.get(&position).map(|gap| gap.snapshot.clone())
+        };
+        let noted = if let Some(noted) = noted {
+            noted
+        } else {
+            let snap = self.current_snapshot().await?;
+            let mut guard = self.gap_lock();
+            guard.entry(position).or_insert(OpenGap {
+                snapshot: snap,
+                noted_at: Instant::now(),
+                warned: false,
+            });
+            let noted = guard
+                .get(&position)
+                .map(|gap| gap.snapshot.clone())
+                .ok_or_else(|| {
+                    StoreError::Backend("gap list lost a position just inserted".into())
+                })?;
+            drop(guard);
+            // A rollback does not NOTIFY. This task wakes `Store::changes` once the hole
+            // can be skipped or the row has appeared, so a reader is not stuck until the
+            // next 30 second poll.
+            self.ensure_gap_watcher();
+            noted
+        };
+        self.warn_if_waiting_long(position);
+        if !self.snapshot_is_closed(&noted).await? {
+            return Ok(GapDecision::Wait);
+        }
+        if let Some(record) = self.fetch_position(position).await? {
+            self.gap_lock().remove(&position);
+            return Ok(GapDecision::Filled(Box::new(record)));
+        }
+        self.gap_lock().remove(&position);
+        Ok(GapDecision::Skip)
+    }
+
+    fn warn_if_waiting_long(&self, position: u64) {
+        let mut guard = self.gap_lock();
+        let Some(gap) = guard.get_mut(&position) else {
+            return;
+        };
+        let waited = gap.noted_at.elapsed();
+        if gap.warned || waited < Duration::from_secs(10) {
+            return;
+        }
+        gap.warned = true;
+        tracing::warn!(
+            position,
+            waited_ms = waited.as_millis() as u64,
+            "log reader is still waiting at a gap; an open transaction can fill it"
+        );
+    }
+
+    fn ensure_gap_watcher(&self) {
+        if self.gap_watch.swap(true, Ordering::AcqRel) {
+            self.gap_notify.notify_one();
+            return;
+        }
+        let store = self.clone();
+        tokio::spawn(async move {
+            loop {
+                if store.gap_lock().is_empty() {
+                    store.gap_notify.notified().await;
+                    continue;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                if store.a_gap_can_move().await {
+                    store.wake_changes();
+                }
+            }
+        });
+    }
+
+    /// A noted hole is closed, or its row is now visible. Either way a waiting reader should look again.
+    async fn a_gap_can_move(&self) -> bool {
+        let notes: Vec<(u64, String)> = self
+            .gap_lock()
+            .iter()
+            .map(|(position, gap)| (*position, gap.snapshot.clone()))
+            .collect();
+        for (position, snapshot) in notes {
+            self.warn_if_waiting_long(position);
+            if self.snapshot_is_closed(&snapshot).await.unwrap_or(false) {
+                return true;
+            }
+            if self.fetch_position(position).await.ok().flatten().is_some() {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn wake_changes(&self) {
+        let Some(sender) = self.changes.get() else {
+            return;
+        };
+        let next = sender.borrow().wrapping_add(1);
+        sender.send_replace(next);
+    }
+
     /// Deletes outbox rows that were published more than `older_than` ago, and returns how many.
     ///
     /// Published rows are never needed again by [`Store::pending_outbox`]; without pruning the
@@ -559,9 +737,16 @@ async fn listen_loop(pool: PgPool, sender: std::sync::Weak<tokio::sync::watch::S
 
 /// Writes the global-log rows and the outbox rows, then commits.
 ///
-/// This is the last step of every write. It takes [`LOG_LOCK`] first, so log positions follow
-/// commit order. Outbox rows point at their log row (`log_position`) instead of storing the
-/// payload a third time.
+/// This is the last step of every write. Positions come from a sequence, so a lower number can
+/// commit after a higher one. Readers handle that in [`Store::read_all`]; writers do
+/// not take a global lock. Outbox rows point at their log row (`log_position`) instead of
+/// storing the payload a third time.
+///
+/// The skip check is safe only if this transaction already has an id before `nextval` draws
+/// `triad_log.position`. [`pg_current_xact_id`](https://www.postgresql.org/docs/current/functions-info.html)
+/// assigns that id. A later transaction can then commit a higher position and still be newer
+/// than this one, so a reader who looks after that commit still sees this transaction in the
+/// noted snapshot. Any other insert into `triad_log` must do the same before it takes a position.
 async fn deliver_and_commit(
     mut tx: Transaction<'_, Postgres>,
     aggregate: &str,
@@ -570,19 +755,19 @@ async fn deliver_and_commit(
     expected_version: u64,
 ) -> Result<(), StoreError> {
     if !columns.is_empty() {
-        // One round trip: take the lock, insert the log rows, and insert outbox rows that
-        // point at them. The lock CTE is joined into the log insert, so it is acquired before
-        // any position is drawn from the sequence.
+        sqlx::query("SELECT pg_current_xact_id()")
+            .execute(&mut *tx)
+            .await
+            .map_err(backend)?;
+        // One round trip for the log rows and the outbox rows that point at them.
         sqlx::query(
-            "WITH lock AS (SELECT pg_advisory_xact_lock($12)), \
-             logged AS ( \
+            "WITH logged AS ( \
                INSERT INTO triad_log \
                (event_id, aggregate, stream_id, stream_version, schema_version, event_type, \
                 payload, actor, tenant, correlation_id, causation_id) \
                SELECT u.event_id, $1, $2, u.version, u.schema_version, u.event_type, u.payload, \
                       u.actor, u.tenant, u.correlation_id, u.causation_id \
-               FROM lock, \
-                    UNNEST($3::bigint[], $4::text[], $5::jsonb[], $6::int[], $7::text[], \
+               FROM UNNEST($3::bigint[], $4::text[], $5::jsonb[], $6::int[], $7::text[], \
                            $8::text[], $9::text[], $10::text[], $11::text[]) \
                     WITH ORDINALITY \
                     AS u(version, event_type, payload, schema_version, event_id, \
@@ -603,7 +788,6 @@ async fn deliver_and_commit(
         .bind(&columns.tenants)
         .bind(&columns.correlations)
         .bind(&columns.causations)
-        .bind(LOG_LOCK)
         .execute(&mut *tx)
         .await
         .map_err(backend)?;
@@ -617,6 +801,31 @@ async fn deliver_and_commit(
             backend(error)
         }
     })
+}
+
+fn log_record_from_row(row: &sqlx::postgres::PgRow) -> Result<LogRecord, StoreError> {
+    let schema_version: i32 = row.try_get("schema_version").map_err(backend)?;
+    Ok(LogRecord {
+        position: to_u64(row.try_get("position").map_err(backend)?)?,
+        event_id: row.try_get("event_id").map_err(backend)?,
+        aggregate: row.try_get("aggregate").map_err(backend)?,
+        stream_id: row.try_get("stream_id").map_err(backend)?,
+        stream_version: to_u64(row.try_get("stream_version").map_err(backend)?)?,
+        schema_version: u32::try_from(schema_version).map_err(backend)?,
+        event_type: row.try_get("event_type").map_err(backend)?,
+        payload: row.try_get("payload").map_err(backend)?,
+        meta: row_meta(row)?,
+    })
+}
+
+/// What to do with one missing log position.
+enum GapDecision {
+    /// A transaction that was running when the hole was first seen might still fill it.
+    Wait,
+    /// Every such transaction has finished and the position is still empty.
+    Skip,
+    /// The page missed it, but a re-read found the committed row.
+    Filled(Box<LogRecord>),
 }
 
 fn row_meta(row: &sqlx::postgres::PgRow) -> Result<EventMeta, StoreError> {
@@ -789,32 +998,67 @@ impl Store for PostgresStore {
         after_position: u64,
         limit: u32,
     ) -> Result<Vec<LogRecord>, StoreError> {
-        let rows = sqlx::query(
-            "SELECT position, event_id, aggregate, stream_id, stream_version, schema_version, \
-             event_type, payload, actor, tenant, correlation_id, causation_id \
-             FROM triad_log WHERE position > $1 ORDER BY position LIMIT $2",
-        )
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        // An empty or short page is not "caught up" while [`Store::waiting_position`] is
+        // `Some`: committed rows may sit past the hole. Callers that stop on an empty page
+        // (a projection runner, an inline fold, an on-request read of the whole log) must
+        // retry until the hole closes. A rollback does not notify; the gap watcher does.
+        let rows = sqlx::query(&format!(
+            "SELECT {LOG_SELECT} FROM triad_log WHERE position > $1 ORDER BY position LIMIT $2"
+        ))
         .bind(to_i64(after_position)?)
         .bind(i64::from(limit))
         .fetch_all(&self.pool)
         .await
         .map_err(backend)?;
-        rows.into_iter()
-            .map(|row| {
-                let schema_version: i32 = row.try_get("schema_version").map_err(backend)?;
-                Ok(LogRecord {
-                    position: to_u64(row.try_get("position").map_err(backend)?)?,
-                    event_id: row.try_get("event_id").map_err(backend)?,
-                    aggregate: row.try_get("aggregate").map_err(backend)?,
-                    stream_id: row.try_get("stream_id").map_err(backend)?,
-                    stream_version: to_u64(row.try_get("stream_version").map_err(backend)?)?,
-                    schema_version: u32::try_from(schema_version).map_err(backend)?,
-                    event_type: row.try_get("event_type").map_err(backend)?,
-                    payload: row.try_get("payload").map_err(backend)?,
-                    meta: row_meta(&row)?,
-                })
-            })
-            .collect()
+        let rows = rows
+            .iter()
+            .map(log_record_from_row)
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        let mut expected = after_position.saturating_add(1);
+        let mut index = 0;
+        while out.len() < limit as usize {
+            if index >= rows.len() {
+                break;
+            }
+            let position = rows[index].position;
+            if position < expected {
+                index += 1;
+                continue;
+            }
+            if position == expected {
+                // The hole closed, or it was never one. Drop a note so the dashboard
+                // does not keep saying we are waiting.
+                self.gap_lock().remove(&position);
+                out.push(rows[index].clone());
+                expected = expected.saturating_add(1);
+                index += 1;
+                continue;
+            }
+            // `position > expected`: `expected` was never committed, or its transaction is
+            // still open. A later row exists, so this is a hole rather than the end of the log.
+            match self.consider_gap(expected).await? {
+                GapDecision::Wait => break,
+                GapDecision::Skip => expected = expected.saturating_add(1),
+                GapDecision::Filled(record) => {
+                    out.push(*record);
+                    expected = expected.saturating_add(1);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn waiting_position(&self) -> Option<u64> {
+        self.waiting_position_inner()
+    }
+
+    fn gap_wait(&self) -> Option<(u64, std::time::Duration)> {
+        self.gap_wait_inner()
     }
 
     async fn read_checkpoint(&self, name: &str) -> Result<u64, StoreError> {

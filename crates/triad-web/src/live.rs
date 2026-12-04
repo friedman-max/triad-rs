@@ -135,14 +135,27 @@ async fn follow<S: Store + 'static>(
 ) {
     let mut warned = false;
     loop {
+        // A hole that closes by rollback sends no NOTIFY. While one is open, look again
+        // quickly instead of sleeping out the 30 second listen timeout. The store also wakes
+        // `changes` when the hole can move; this bound covers a missed wake.
+        let waiting = hub
+            .upgrade()
+            .is_some_and(|hub| hub.runtime.store().waiting_position().is_some());
+        let budget = if waiting {
+            Duration::from_millis(200)
+        } else {
+            Duration::from_secs(30)
+        };
         match changes.as_mut() {
             Some(rx) => {
-                let woke = tokio::time::timeout(Duration::from_secs(30), rx.changed()).await;
+                let woke = tokio::time::timeout(budget, rx.changed()).await;
                 if matches!(woke, Ok(Err(_))) {
                     changes = None;
                 }
             }
-            None => tokio::time::sleep(POLL_EVERY).await,
+            None => {
+                tokio::time::sleep(if waiting { budget } else { POLL_EVERY }).await;
+            }
         }
         let Some(hub) = hub.upgrade() else { return };
         let mut changed: Vec<Key> = Vec::new();
