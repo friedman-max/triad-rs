@@ -1,0 +1,43 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<fieldset class="segmented">
+  <legend class="field-label">
+    Bag size
+  </legend>
+  <div class="choices">
+    <label class="choice">
+      <input type="radio" name="size" value="3kg">
+      <span class="choice-body">
+        <span class="choice-label">
+          3 kg
+        </span>
+      </span>
+    </label>
+    <label class="choice">
+      <input type="radio" name="size" value="6kg">
+      <span class="choice-body">
+        <span class="choice-label">
+          6 kg
+        </span>
+      </span>
+    </label>
+    <label class="choice">
+      <input type="radio" name="size" value="12kg" checked>
+      <span class="choice-body">
+        <span class="choice-label">
+          12 kg
+        </span>
+      </span>
+    </label>
+    <label class="choice">
+      <input type="radio" name="size" value="20kg" disabled>
+      <span class="choice-body">
+        <span class="choice-label">
+          20 kg
+        </span>
+      </span>
+    </label>
+  </div>
+</fieldset>

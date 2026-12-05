@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pawtrace — Checkout</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#F5F6F8;font-family:Inter,system-ui,sans-serif;color:#14161A}
+a{color:#C2410C;text-underline-offset:3px}a:hover{color:#9A3412}
+:root{--out:cubic-bezier(.16,1,.3,1);--io:cubic-bezier(.645,.045,.355,1)}
+::selection{background:#FDBA74;color:#14161A}
+input{caret-color:#C2410C}
+:focus-visible{outline:2px solid #C2410C;outline-offset:3px}
+*{scrollbar-color:#C9CDD4 transparent}
+form input[type=text],form input[type=email]{transition:border-color .15s ease,box-shadow .25s var(--out)}
+form input[type=text]:hover,form input[type=email]:hover{border-color:#AEB4BE !important}
+form input[type=text]:focus,form input[type=email]:focus{outline:none;border-color:#C2410C !important;box-shadow:0 0 0 4px rgba(194,65,12,.14)}
+.btn{transition:background-color .15s ease,border-color .15s ease,box-shadow .25s var(--out),transform .12s ease-out,color .15s ease}
+.btn:active{transform:scale(.97)}
+.btn-primary:hover{background-color:#9A3412 !important;box-shadow:0 12px 28px -12px rgba(194,65,12,.65)}
+.btn-primary:hover .arrow{transform:translateX(4px)}
+.arrow{transition:transform .3s var(--out)}
+.btn-line:hover{background-color:#1C2128 !important;border-color:#3A424E !important}
+.ship{transition:border-color .2s ease,background-color .2s ease,box-shadow .3s var(--out)}
+.ship:hover{border-color:#C2410C !important}
+.card{animation:rise .7s var(--out) both}
+.card:nth-of-type(2){animation-delay:.06s}.card:nth-of-type(3){animation-delay:.12s}.card:nth-of-type(4){animation-delay:.18s}
+.sg{transition:transform .5s var(--out),opacity .4s ease,background-color .4s ease,border-color .4s ease,box-shadow .5s var(--out)}
+.track-fill{transform-origin:left center;transition:transform .7s var(--out),background-color .3s ease}
+.chip{transition:color .3s ease,background-color .3s ease,border-color .3s ease,opacity .3s ease,transform .4s var(--out)}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes tickA{0%{opacity:0;transform:translateY(-35%)}100%{opacity:1;transform:none}}
+@keyframes tickB{0%{opacity:0;transform:translateY(-35%)}100%{opacity:1;transform:none}}
+.tick-a{display:inline-block;animation:tickA .5s var(--out) both}.tick-b{display:inline-block;animation:tickB .5s var(--out) both}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{animation:spin .9s linear infinite}
+.insp{position:sticky;bottom:0;z-index:20;background:#0E1013;color:#E6E8EB;box-shadow:0 -16px 40px -20px rgba(0,0,0,.5)}
+.insp-toggle{transition:background-color .15s ease}
+.insp-toggle:hover{background-color:#161A20 !important}
+.insp-chev{transition:transform .4s var(--out)}
+.insp-open .insp-chev{transform:rotate(180deg)}
+.insp-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .5s var(--out)}
+.insp-open .insp-body{grid-template-rows:1fr}
+.insp-body>div{min-height:0;overflow:hidden}
+.insp-scroll{max-height:70vh;overflow:auto;visibility:hidden;opacity:0;transform:translateY(16px);transition:opacity .25s ease,transform .5s var(--out),visibility 0s linear .5s;scrollbar-color:#3A424E #0E1013}
+.insp-open .insp-scroll{visibility:visible;opacity:1;transform:none;transition-delay:0s}
+@media (prefers-reduced-motion:reduce){.insp-body,.insp-scroll,.insp-chev{transition:none}}
+@media (prefers-reduced-motion:reduce){
+@keyframes rise{from{opacity:0}to{opacity:1}}
+@keyframes tickA{from{opacity:.3}to{opacity:1}}@keyframes tickB{from{opacity:.3}to{opacity:1}}
+.spin{animation:none}
+.sg,.chip{transform:none !important}
+.btn:active{transform:none}
+}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F5F6F8; font-family: Inter, system-ui, sans-serif; color: #14161A">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #E3E5EA">
+<div style="max-width: 1280px; margin: 0 auto; padding: 16px 24px; display: flex; flex-wrap: wrap; gap: 20px; align-items: center; justify-content: space-between">
+<a href="Main.dc.html" style="display: flex; gap: 10px; align-items: center; text-decoration: none; color: #14161A">
+<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#C2410C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="10" r="2"></circle><circle cx="9.5" cy="5.5" r="2"></circle><circle cx="14.5" cy="5.5" r="2"></circle><circle cx="18.5" cy="10" r="2"></circle><path d="M12 12c-3 0-6 3.5-6 6a2.5 2.5 0 0 0 3.5 2.3c.9-.4 1.6-.6 2.5-.6s1.6.2 2.5.6A2.5 2.5 0 0 0 18 18c0-2.5-3-6-6-6z"></path></svg>
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 24px; letter-spacing: -0.02em">Pawtrace</span>
+</a>
+<ol aria-label="Checkout steps" style="list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; font-size: 14px; font-weight: 500">
+<li style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; background: #E6F2EA; color: #23683F">1 Cart</li>
+<li aria-current="step" style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; background: #14161A; color: #FFFFFF">2 Details</li>
+<li style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; background: #EEF0F3; color: #4A505C">3 Confirmation</li>
+</ol>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5B6170">cart-7f3a · v6</span>
+</div>
+</header>
+
+<main style="max-width: 1280px; margin: 0 auto; padding: 32px 24px 48px; display: flex; flex-direction: column; gap: 32px">
+<div style="display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start">
+
+<form style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 40px; letter-spacing: -0.025em">Checkout</h1>
+
+<section class="card" aria-labelledby="c-h" style="background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 id="c-h" style="margin: 0; font-size: 18px; font-weight: 600">Contact</h2>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">Email
+<input type="email" value="sam@example.com" style="height: 48px; border: 1px solid #D5D8DE; border-radius: 10px; padding: 0 14px; font: inherit; font-size: 15px; font-weight: 400; color: #14161A; background: #FFFFFF">
+</label>
+</section>
+
+<section class="card" aria-labelledby="s-h" style="background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 id="s-h" style="margin: 0; font-size: 18px; font-weight: 600">Shipping address</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">First name<input type="text" value="Sam" style="height: 48px; border: 1px solid #D5D8DE; border-radius: 10px; padding: 0 14px; font: inherit; font-size: 15px; font-weight: 400; color: #14161A"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">Last name<input type="text" value="Rivera" style="height: 48px; border: 1px solid #D5D8DE; border-radius: 10px; padding: 0 14px; font: inherit; font-size: 15px; font-weight: 400; color: #14161A"></label>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">Street address<input type="text" value="1200 Example Street" style="height: 48px; border: 1px solid #D5D8DE; border-radius: 10px; padding: 0 14px; font: inherit; font-size: 15px; font-weight: 400; color: #14161A"></label>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">City<input type="text" value="Vancouver" style="height: 48px; border: 1px solid #D5D8DE; border-radius: 10px; padding: 0 14px; font: inherit; font-size: 15px; font-weight: 400; color: #14161A"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">Province<input type="text" value="BC" style="height: 48px; border: 1px solid #D5D8DE; border-radius: 10px; padding: 0 14px; font: inherit; font-size: 15px; font-weight: 400; color: #14161A"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">Postal code<input type="text" value="V6B 0A1" style="height: 48px; border: 1px solid #D5D8DE; border-radius: 10px; padding: 0 14px; font: inherit; font-size: 15px; font-weight: 400; color: #14161A"></label>
+</div>
+</section>
+
+<section class="card" aria-labelledby="d-h" style="background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<h2 id="d-h" style="margin: 0; font-size: 18px; font-weight: 600">Delivery</h2>
+<sc-for list="{{ ships }}" as="o" hint-placeholder-count="3">
+<label class="ship" style="{{ o.style }}">
+<input type="radio" name="ship" checked="{{ o.on }}" onChange="{{ o.pick }}" style="width: 20px; height: 20px; accent-color: #C2410C; margin: 0">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 15px">{{ o.name }}</span><span style="font-size: 13px; color: #5B6170">{{ o.eta }}</span></span>
+<span style="font-weight: 600">{{ o.priceLabel }}</span>
+</label>
+</sc-for>
+</section>
+
+<section class="card" aria-labelledby="p-h" style="background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<h2 id="p-h" style="margin: 0; font-size: 18px; font-weight: 600">Payment</h2>
+<span style="font-size: 13px; color: #9A3412; background: #FDE7DA; padding: 6px 10px; border-radius: 6px; font-weight: 500">Demo mode · test card only, nothing is charged</span>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">Card number<input type="text" value="4242 4242 4242 4242" style="height: 48px; border: 1px solid #D5D8DE; border-radius: 10px; padding: 0 14px; font-family: 'JetBrains Mono', monospace; font-size: 15px; font-weight: 400; color: #14161A"></label>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">Expiry<input type="text" value="12 / 30" style="height: 48px; border: 1px solid #D5D8DE; border-radius: 10px; padding: 0 14px; font: inherit; font-size: 15px; font-weight: 400; color: #14161A"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500">CVC<input type="text" value="123" style="height: 48px; border: 1px solid #D5D8DE; border-radius: 10px; padding: 0 14px; font: inherit; font-size: 15px; font-weight: 400; color: #14161A"></label>
+</div>
+</section>
+</form>
+
+<aside aria-labelledby="sum-h" style="flex: 1 1 360px; min-width: 0; background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 18px">
+<h2 id="sum-h" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">Order summary</h2>
+<div style="display: flex; gap: 14px; align-items: center">
+<span style="width: 64px; height: 64px; border-radius: 12px; background: #FDE7DA; flex: none"></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 15px">Trailhead Salmon Kibble</span><span style="font-size: 13px; color: #5B6170">12 kg · Qty 1</span></span>
+<span style="font-weight: 600">$64.00</span>
+</div>
+<div style="display: flex; gap: 14px; align-items: center">
+<span style="width: 64px; height: 64px; border-radius: 12px; background: #FBF0D9; flex: none"></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 15px">Rope Tug Toy, Heavy-Duty</span><span style="font-size: 13px; color: #5B6170">Qty 1</span></span>
+<span style="font-weight: 600">$14.50</span>
+</div>
+<div style="border-top: 1px solid #EEF0F3; padding-top: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 15px">
+<div style="display: flex; justify-content: space-between"><span style="color: #4A505C">Subtotal</span><span>$78.50</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #4A505C">Delivery</span><span>{{ shipLabel }}</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #4A505C">GST 5%</span><span>{{ tax }}</span></div>
+</div>
+<div style="border-top: 1px solid #EEF0F3; padding-top: 14px; display: flex; justify-content: space-between; align-items: baseline"><span style="font-weight: 600; font-size: 17px">Total</span><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 30px; font-variant-numeric: tabular-nums; overflow: hidden"><span class="{{ tickClass }}">{{ total }}</span></span></div>
+<a class="btn btn-primary" href="Order.dc.html" style="display: flex; align-items: center; justify-content: center; gap: 10px; height: 56px; border-radius: 12px; background: #C2410C; color: #FFFFFF; text-decoration: none; font-weight: 600; font-size: 17px">Place order
+<svg class="arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5B6170; line-height: 1.6">Sends PlaceOrder { cart: "cart-7f3a" } with an idempotency key, so a double click never creates two orders.</span>
+</aside>
+</div>
+</main>
+
+<div class="insp {{ inspCls }}">
+<div class="insp-body" id="insp-panel" role="region" aria-label="DDD Event Inspector"><div><div class="insp-scroll">
+<div style="max-width: 1280px; margin: 0 auto; padding: 28px 24px 20px; display: flex; flex-direction: column; gap: 24px">
+<section aria-labelledby="saga-h" style="display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-wrap: wrap; gap: 20px; justify-content: space-between; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 10px; max-width: 720px">
+<h2 id="saga-h" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600; letter-spacing: -0.02em">What happens when you press Place order</h2>
+<p style="margin: 0; font-size: 15px; line-height: 1.6; color: #9AA3AF">The CheckoutSaga coordinates four bounded contexts. None of them share a database transaction: the saga reacts to each event, sends the next command, and compensates if a step fails.</p>
+</div>
+<div style="display: flex; gap: 10px; flex-wrap: wrap">
+<button type="button" class="btn btn-line" onClick="{{ playOk }}" style="display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #262C35; background: #161A20; color: #E6E8EB; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer">
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"></path></svg>Play happy path</button>
+<button type="button" class="btn btn-line" onClick="{{ playFail }}" style="display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #262C35; background: #161A20; color: #E6E8EB; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>Simulate a declined card</button>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div aria-hidden="true" style="height: 4px; border-radius: 2px; background: #262C35; overflow: hidden"><div class="track-fill" style="height: 4px; background: {{ trackColor }}; transform: scaleX({{ trackScale }})"></div></div>
+<ol style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px">
+<sc-for list="{{ saga }}" as="s" hint-placeholder-count="5">
+<li class="sg" style="{{ s.style }}">
+<span style="display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: #9AA3AF"><span>Step {{ s.n }}</span><span>{{ s.ctx }}</span></span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #FB923C">{{ s.cmd }}</span>
+<span aria-hidden="true" style="color: #4A505C">↓</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: {{ s.evInk }}">{{ s.ev }}</span>
+<span style="margin-top: auto; display: flex; gap: 8px; align-items: center; font-size: 12px; color: {{ s.statusInk }}">
+<sc-if value="{{ s.running }}" hint-placeholder-val="{{ false }}"><svg class="spin" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-9-9"></path></svg></sc-if>
+{{ s.status }}</span>
+</li>
+</sc-for>
+</ol>
+</div>
+<div aria-live="polite" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #1C1410; border: 1px solid {{ compBorder }}; border-radius: 14px; padding: 14px 16px; font-size: 14px; transition: border-color .4s ease">
+<span style="font-family: 'JetBrains Mono', monospace; color: #FBBF24">If PaymentDeclined</span>
+<sc-for list="{{ comp }}" as="c" hint-placeholder-count="4">
+<span aria-hidden="true" style="color: #4A505C">→</span>
+<span class="chip" style="{{ c.style }}">{{ c.label }}</span>
+</sc-for>
+</div>
+</section>
+</div>
+</div></div></div>
+<button type="button" class="insp-toggle" onClick="{{ toggleInsp }}" aria-expanded="{{ inspExpanded }}" aria-controls="insp-panel" style="display: block; width: 100%; border: 0; border-top: 1px solid #262C35; background: #0E1013; color: #E6E8EB; font: inherit; cursor: pointer; padding: 0; text-align: left">
+<span style="max-width: 1280px; margin: 0 auto; padding: 12px 24px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; font-size: 13px">
+<span style="display: flex; gap: 10px; align-items: center; font-weight: 600; font-size: 14px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FB923C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path></svg>DDD Event Inspector</span>
+<span style="font-family: 'JetBrains Mono', monospace; color: #FB923C">COMMAND</span>
+<span style="font-family: 'JetBrains Mono', monospace">ordering::SelectDelivery</span>
+<span style="color: #9AA3AF">Open to watch the checkout saga</span>
+<span style="margin-left: auto; display: flex; gap: 14px; align-items: center"><span style="font-family: 'JetBrains Mono', monospace; color: #4ADE80">1.2 ms</span><span style="color: #FDBA74; font-weight: 600">{{ inspHint }}</span><svg class="insp-chev" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FDBA74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"></path></svg></span>
+</span>
+</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1700}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { ship: 0, flip: false, touched: false, step: -1, fail: false, comp: -1 }; }
+  componentWillUnmount() { clearTimeout(this.boot); clearInterval(this.iv); }
+  play(fail) {
+    var self = this;
+    clearInterval(this.iv);
+    this.setState({ step: 0, fail: fail, comp: -1 });
+    this.iv = setInterval(function () {
+      var s = self.state;
+      if (s.fail && s.step >= 2) {
+        if (s.comp >= 3) { clearInterval(self.iv); return; }
+        self.setState({ comp: s.comp + 1 });
+        return;
+      }
+      if (s.step >= 5) { clearInterval(self.iv); return; }
+      self.setState({ step: s.step + 1 });
+    }, 720);
+  }
+  renderVals() {
+    var self = this;
+    var opts = [
+      { name: 'Standard', eta: 'Tue, Dec 8 · free over $75', price: 0 },
+      { name: 'Express', eta: 'Mon, Dec 7', price: 9.5 },
+      { name: 'Pick up at YVR-1 warehouse', eta: 'Ready in 2 hours', price: 0 }
+    ];
+    var on = 'display: flex; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 12px; border: 2px solid #C2410C; background: #FFF7F2; cursor: pointer; min-height: 44px';
+    var off = 'display: flex; gap: 14px; align-items: center; padding: 15px 17px; border-radius: 12px; border: 1px solid #D5D8DE; background: #FFFFFF; cursor: pointer; min-height: 44px';
+    var ship = opts[this.state.ship].price;
+    var tax = (78.5 + ship) * 0.05;
+    var money = function (n) { return '$' + n.toFixed(2); };
+    return {
+      inspCls: this.state.insp ? 'insp-open' : '',
+      inspExpanded: this.state.insp ? 'true' : 'false',
+      inspHint: this.state.insp ? 'Hide' : 'Show',
+      toggleInsp: function () {
+        var opening = !self.state.insp;
+        self.setState({ insp: opening });
+        clearTimeout(self.boot);
+        if (opening && self.state.step === -1) self.boot = setTimeout(function () { self.play(false); }, 450);
+      },
+      ships: opts.map(function (o, i) { return { name: o.name, eta: o.eta, priceLabel: o.price ? money(o.price) : 'Free', on: i === self.state.ship, style: i === self.state.ship ? on : off, pick: function () { self.setState({ ship: i, flip: !self.state.flip, touched: true }); } }; }),
+      tickClass: this.state.touched ? (this.state.flip ? 'tick-a' : 'tick-b') : '',
+      playOk: function () { self.play(false); },
+      playFail: function () { self.play(true); },
+      trackScale: this.state.fail ? (this.state.step >= 2 ? '0.5' : String(Math.max(0, this.state.step) / 5)) : String(Math.max(0, Math.min(this.state.step, 5)) / 5),
+      trackColor: this.state.fail && this.state.step >= 2 ? '#F87171' : (this.state.step >= 5 ? '#4ADE80' : '#FB923C'),
+      compBorder: this.state.comp >= 0 ? '#FB923C' : '#4A2A16',
+      comp: ['ReleaseStock', 'StockReleased', 'OrderCancelled', 'CartRestored'].map(function (l, i) {
+        var lit = self.state.fail && self.state.comp >= i;
+        return { label: l, style: 'font-family: \'JetBrains Mono\', monospace; font-size: 13px; padding: 4px 8px; border-radius: 6px; border: 1px solid ' + (lit ? '#FB923C' : 'transparent') + '; background: ' + (lit ? '#2A1C10' : 'transparent') + '; color: ' + (lit ? (i === 0 ? '#FB923C' : '#4ADE80') : '#9AA3AF') + '; transform: ' + (lit ? 'translateY(-2px)' : 'none') };
+      }),
+      shipLabel: ship ? money(ship) : 'Free',
+      tax: money(tax),
+      total: money(78.5 + ship + tax),
+      saga: [
+        { n: 1, ctx: 'Ordering', cmd: 'PlaceOrder', ev: 'OrderPlaced', ms: '1.9 ms' },
+        { n: 2, ctx: 'Inventory', cmd: 'CommitStock', ev: 'StockCommitted', ms: '1.4 ms' },
+        { n: 3, ctx: 'Payments', cmd: 'AuthorizePayment', ev: 'PaymentAuthorized', ms: '[PSP latency]' },
+        { n: 4, ctx: 'Ordering', cmd: 'ConfirmOrder', ev: 'OrderConfirmed', ms: '1.1 ms' },
+        { n: 5, ctx: 'Shipping', cmd: 'CreateShipment', ev: 'ShipmentRequested', ms: '1.6 ms' }
+      ].map(function (s, i) {
+        var st = self.state, k;
+        if (st.fail && i === 2 && st.step >= 2) k = 'failed';
+        else if (st.fail && i > 2 && st.step >= 2) k = 'skipped';
+        else if (i < st.step) k = 'done';
+        else if (i === st.step) k = 'active';
+        else k = 'pending';
+        var base = 'border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 8px; ';
+        var look = {
+          pending: 'background: #161A20; border: 1px solid #262C35; opacity: 0.6; transform: none; box-shadow: none',
+          active: 'background: #22180F; border: 1px solid #FB923C; opacity: 1; transform: translateY(-6px); box-shadow: 0 18px 36px -18px rgba(251,146,60,.55)',
+          done: 'background: #12201A; border: 1px solid #2F6B47; opacity: 1; transform: none; box-shadow: none',
+          failed: 'background: #2A1414; border: 1px solid #F87171; opacity: 1; transform: translateY(-6px); box-shadow: 0 18px 36px -18px rgba(248,113,113,.5)',
+          skipped: 'background: #161A20; border: 1px dashed #262C35; opacity: 0.35; transform: none; box-shadow: none'
+        }[k];
+        var label = { pending: 'Waiting', active: 'Running', done: 'Done · ' + s.ms, failed: 'PaymentDeclined', skipped: 'Not sent' }[k];
+        return { n: s.n, ctx: s.ctx, cmd: s.cmd, ev: k === 'failed' ? 'PaymentDeclined' : s.ev, evInk: k === 'failed' ? '#F87171' : '#4ADE80', style: base + look, status: label, running: k === 'active', statusInk: k === 'done' ? '#4ADE80' : (k === 'failed' ? '#F87171' : (k === 'active' ? '#FDBA74' : '#9AA3AF')) };
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>

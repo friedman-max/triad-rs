@@ -1,0 +1,12 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="stat-tile">
+  <p class="stat-label">
+    Open follow-ups
+  </p>
+  <p class="stat-value">
+    23
+  </p>
+</div>

@@ -1,0 +1,30 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<dl class="totals">
+  <div>
+    <dt>
+      Subtotal
+    </dt>
+    <dd>
+      $76.99
+    </dd>
+  </div>
+  <div>
+    <dt>
+      Shipping · Standard
+    </dt>
+    <dd>
+      Free
+    </dd>
+  </div>
+  <div class="totals-total">
+    <dt>
+      Total
+    </dt>
+    <dd>
+      $76.99
+    </dd>
+  </div>
+</dl>

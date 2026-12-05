@@ -1,0 +1,9 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<a class="btn btn-secondary btn-md" href="/cart">
+  <span class="btn-label">
+    View cart
+  </span>
+</a>

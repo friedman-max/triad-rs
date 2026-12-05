@@ -1,0 +1,18 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <ol>
+    <li>
+      <a href="/admin">
+        Admin
+      </a>
+    </li>
+    <li>
+      <span aria-current="page">
+        Customers
+      </span>
+    </li>
+  </ol>
+</nav>

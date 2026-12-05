@@ -1,0 +1,7 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<a class="link" href="/orders">
+  Replay an order
+</a>

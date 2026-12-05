@@ -1,0 +1,5 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<input class="input" id="quantity" name="quantity" type="number" value="1" min="1" max="10" aria-label="Quantity">

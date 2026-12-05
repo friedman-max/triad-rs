@@ -150,6 +150,7 @@ impl<R: Projection> From<Query<R>> for QueryDecl {
 /// A query scenario before its expectation.
 pub struct QueryDraft<R> {
     name: String,
+    source: Option<&'static std::panic::Location<'static>>,
     events: Vec<(String, String, Value)>,
     params: Map<String, Value>,
     headers: Vec<(String, String)>,
@@ -167,6 +168,7 @@ impl<R: Serialize> QueryDraft<R> {
     fn new(name: &str) -> Self {
         Self {
             name: name.to_owned(),
+            source: None,
             events: Vec::new(),
             params: Map::new(),
             headers: Vec::new(),
@@ -178,10 +180,12 @@ impl<R: Serialize> QueryDraft<R> {
 
     /// One past event on `stream` for aggregate `A`.
     #[must_use]
+    #[track_caller]
     pub fn given<A>(mut self, stream: impl Into<String>, event: impl serde::Serialize) -> Self
     where
         A: super::Aggregate,
     {
+        self.source.get_or_insert(std::panic::Location::caller());
         let payload = serde_json::to_value(&event).unwrap_or(Value::Null);
         self.events
             .push((A::NAME.to_owned(), stream.into(), payload));
@@ -190,7 +194,9 @@ impl<R: Serialize> QueryDraft<R> {
 
     /// A path or query parameter.
     #[must_use]
+    #[track_caller]
     pub fn param(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.source.get_or_insert(std::panic::Location::caller());
         self.params.insert(name.into(), Value::String(value.into()));
         self
     }
@@ -198,14 +204,18 @@ impl<R: Serialize> QueryDraft<R> {
     /// A request header. The 200 scenario of an authorized query sends the header; the 401
     /// scenario does not.
     #[must_use]
+    #[track_caller]
     pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.source.get_or_insert(std::panic::Location::caller());
         self.headers.push((name.into(), value.into()));
         self
     }
 
     /// The row the query returns, and the first phrase.
     #[must_use]
+    #[track_caller]
     pub fn then_row(mut self, row: R, phrase: impl Into<String>) -> QueryBehavior<R> {
+        self.source.get_or_insert(std::panic::Location::caller());
         self.row = Some(row);
         self.phrases.push(phrase.into());
         QueryBehavior { draft: self }
@@ -214,7 +224,9 @@ impl<R: Serialize> QueryDraft<R> {
     /// The first phrase. `response status is 404` expects not-found; `401` expects authorize
     /// to refuse.
     #[must_use]
+    #[track_caller]
     pub fn then(mut self, phrase: impl Into<String>) -> QueryBehavior<R> {
+        self.source.get_or_insert(std::panic::Location::caller());
         let phrase = phrase.into();
         if phrase.contains("response status is 404") {
             self.not_found = true;
@@ -242,6 +254,9 @@ impl<R> QueryBehavior<R> {
     {
         let draft = self.draft;
         let mut scenario = QueryScenario::new(draft.name);
+        if let Some(source) = draft.source {
+            scenario = scenario.at(source);
+        }
         for (aggregate, stream, payload) in draft.events {
             scenario = scenario.given(aggregate, stream, payload);
         }

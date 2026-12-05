@@ -22,6 +22,14 @@ pub const DATASTAR_PATH: &str = "/_triad/web/datastar-1.0.4.js";
 /// URL of the base styles for the markup triad-rs-web renders (error slots, dev notes).
 pub const BASE_CSS_PATH: &str = "/_triad/web/triad.css";
 
+/// Text formats gain from gzip; fonts and images are already compressed.
+fn compressible(content_type: &str) -> bool {
+    content_type.starts_with("text/")
+        || content_type.contains("javascript")
+        || content_type.contains("json")
+        || content_type.contains("svg")
+}
+
 /// URL of the dev auto-reload script (served in debug builds only).
 pub const RELOAD_SCRIPT_PATH: &str = "/_triad/web/reload.js";
 
@@ -72,7 +80,7 @@ impl Asset {
         );
         response_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
         response_headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
-        if accepts_gzip(headers) {
+        if accepts_gzip(headers) && compressible(self.content_type) {
             let body = self.gzipped.get_or_init(|| gzip(self.bytes)).clone();
             response_headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
             (StatusCode::OK, response_headers, body).into_response()
@@ -235,7 +243,7 @@ pub(crate) fn accepts_gzip(headers: &HeaderMap) -> bool {
         })
 }
 
-fn gzip(bytes: &[u8]) -> Vec<u8> {
+pub(crate) fn gzip(bytes: &[u8]) -> Vec<u8> {
     use std::io::Write as _;
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
     // Writing to a Vec cannot fail.

@@ -1,0 +1,65 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="data-table" id="customers">
+  <form class="table-toolbar" role="search" action="/admin/customers" method="get" data-on:submit__prevent="@get('/admin/customers', {contentType: 'form'})">
+    <label class="sr-only" for="customers-q">
+      Filter customers
+    </label>
+    <span class="input-icon">
+      <svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="7"/>
+        <path d="m20 20-4-4"/>
+      </svg>
+    </span>
+    <input class="input input-search" id="customers-q" type="search" name="q" value="zzz" placeholder="Filter">
+    <input type="hidden" name="sort" value="spent">
+    <input type="hidden" name="dir" value="desc">
+  </form>
+  <div class="table-scroll">
+    <table class="table" aria-labelledby="customers-caption">
+      <caption class="table-caption" id="customers-caption">
+        Customers
+      </caption>
+      <thead>
+        <tr>
+          <th class="" scope="col">
+            <a class="sort-link" href="/admin/customers?sort=name&amp;dir=asc&amp;q=zzz" data-on:click__prevent="@get('/admin/customers?sort=name&amp;dir=asc&amp;q=zzz')">
+              Name
+              <span class="sort-icon" aria-hidden="true">
+              </span>
+            </a>
+          </th>
+          <th class="" scope="col">
+            Email
+          </th>
+          <th class="num" scope="col">
+            <a class="sort-link" href="/admin/customers?sort=orders&amp;dir=asc&amp;q=zzz" data-on:click__prevent="@get('/admin/customers?sort=orders&amp;dir=asc&amp;q=zzz')">
+              Orders
+              <span class="sort-icon" aria-hidden="true">
+              </span>
+            </a>
+          </th>
+          <th class="num" scope="col" aria-sort="descending">
+            <a class="sort-link" href="/admin/customers?sort=spent&amp;dir=asc&amp;q=zzz" data-on:click__prevent="@get('/admin/customers?sort=spent&amp;dir=asc&amp;q=zzz')">
+              Lifetime spend
+              <span class="sort-icon" aria-hidden="true">
+                <svg class="icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </span>
+            </a>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="table-empty" colspan="4">
+            No customers match.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>

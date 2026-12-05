@@ -1,0 +1,44 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<fieldset class="radio-cards">
+  <legend class="field-label">
+    Delivery
+  </legend>
+  <div class="choices">
+    <label class="choice">
+      <input type="radio" name="delivery" value="Standard" checked>
+      <span class="choice-body">
+        <span class="choice-label">
+          Standard
+        </span>
+        <span class="choice-hint">
+          Free · arrives Mon, Dec 7
+        </span>
+      </span>
+    </label>
+    <label class="choice">
+      <input type="radio" name="delivery" value="Express">
+      <span class="choice-body">
+        <span class="choice-label">
+          Express
+        </span>
+        <span class="choice-hint">
+          $12.00 · arrives tomorrow
+        </span>
+      </span>
+    </label>
+    <label class="choice">
+      <input type="radio" name="delivery" value="Pickup">
+      <span class="choice-body">
+        <span class="choice-label">
+          Pick up at YVR-1
+        </span>
+        <span class="choice-hint">
+          Free · ready in 2 hours
+        </span>
+      </span>
+    </label>
+  </div>
+</fieldset>

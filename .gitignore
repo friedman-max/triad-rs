@@ -12,3 +12,5 @@
 .triad/
 .env.local
 .env
+# Node (browser tests)
+node_modules/

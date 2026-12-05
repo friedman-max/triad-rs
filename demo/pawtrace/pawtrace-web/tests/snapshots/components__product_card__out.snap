@@ -1,0 +1,27 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<a class="product-card" href="/products/SKU-3002">
+  <span class="product-tile" aria-hidden="true">
+    <svg class="icon" aria-hidden="true" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12c3-5 9-6 13-3l5-3v12l-5-3c-4 3-10 2-13-3zM8 11h.01"/>
+    </svg>
+  </span>
+  <span class="product-body">
+    <span class="product-category">
+      Fish
+    </span>
+    <span class="product-name">
+      Nano Aquarium Filter
+    </span>
+    <span class="product-foot">
+      <span class="product-price">
+        $34.99
+      </span>
+      <span class="badge tone-bad">
+        Out of stock
+      </span>
+    </span>
+  </span>
+</a>

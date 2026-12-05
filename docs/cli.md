@@ -24,6 +24,7 @@ cd my-app && cargo triad check
 |---|---|
 | `cargo triad new NAME [--with http[,postgres][,web]] [source options]` | scaffold a standalone project with a sample aggregate, six scenarios, the model binary, `AGENTS.md`, `CLAUDE.md` and the agent skills; `--with http` adds an HTTP server, `--with web` a server-rendered UI ([web.md](web.md)) |
 | `cargo triad add aggregate NAME [--state-stored]` | write `src/<name>.rs`, an aggregate that passes the gate, and register it ([below](#cargo-triad-add-aggregate)) |
+| `cargo triad [-p PKG] add component NAME` | write `src/components/<name>.rs` in the web app, with gallery examples and a snapshot test ([below](#cargo-triad-add-component)) |
 | `cargo triad dev [--no-server] [--strict]` | rerun the gate on every change and restart the web app or the server ([below](#cargo-triad-dev)) |
 | `cargo triad doctor [--build]` | check the toolchain and the project wiring (exit 1 on a failure) |
 | `cargo triad [-p PKG] describe\|check\|query\|mcp ...` | build and run the project's model binary and pass its exit code through |
@@ -88,6 +89,7 @@ USAGE
                                          create ./<name> (a standalone project)
   cargo triad add aggregate <Name> [--state-stored]
                                          write src/<name>.rs and register it in src/lib.rs
+  cargo triad add component <name>       write src/components/<name>.rs in the web app and list it in gallery()
   cargo triad doctor [--build]              check the toolchain and the project wiring
   cargo triad dev [--no-server] [--strict]  rerun the gate on every change; restart the web app or server
   cargo triad [-p PKG] [--workspace] <command> [args]
@@ -318,7 +320,7 @@ $ cargo triad -p bank-triad query scenarios_for Account.Open | head -30
 [
   {
     "name": "Open a new account",
-    "source": "examples/bank/src/commands.rs:90",
+    "source": "examples/bank/src/commands.rs:93",
     "kind": "command",
     "given": [],
     "steps": [
@@ -438,6 +440,23 @@ cargo triad add aggregate Settings --state-stored
 ```
 
 This writes `src/line_item.rs` with a `LineItem` aggregate: a `Create { name }` command, a `Created` event, `line_item.already_exists` (409) and `line_item.invalid_name` (422), and a scenario for each outcome. It uses the `Variants` and `DomainError` derives, so every name and HTTP status is written once. Then it adds `pub mod line_item;` and `.aggregate::<line_item::LineItem>(Persistence::EventSourced)` to `src/lib.rs`. If it cannot tell where those go, it prints them for you to paste. The project passes `cargo triad check --strict` straight away (the end-to-end tests check this). An existing file is never overwritten.
+
+## `cargo triad add component`
+
+Unreleased (0.2.0).
+
+```sh
+cargo triad -p my-app-web add component stock_card
+```
+
+This writes `src/components/stock_card.rs` in the package that depends on `triad-rs-web`: a
+`StockCardProps` struct, a `StockCardVariant` enum, the `stock_card` render function, a
+`component()` gallery entry with two examples, and an `insta` snapshot test over every example.
+Then it adds `pub mod stock_card;` and `.component(stock_card::component())` to
+`src/components/mod.rs`, and writes that file with a `gallery()` function if it is missing. It
+prints any of `insta`, `schemars` and `serde` that the package's `Cargo.toml` lacks. Mount the
+gallery with `WebApp::gallery(components::gallery())`; debug builds serve it at
+`/_triad/components` ([web.md](web.md#component-gallery)).
 
 ## `cargo triad dev`
 

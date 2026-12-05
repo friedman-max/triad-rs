@@ -60,6 +60,12 @@ Rules (the gate enforces most of them):
 14. A web UI uses `triad-rs-web` (docs/web.md): forms send commands, never JSON; templates format
     values through domain types, never arithmetic; keep `WebApp::assert_forms()` in a test.
 15. A new triad-rs migration follows [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-triad-rs-migration): a new file, forward only, safe while the previous release is still running, and never an event payload change.
+16. Every commit message follows Conventional Commits ([CONTRIBUTING.md](CONTRIBUTING.md#commit-messages)):
+    `<type>(<scope>): <summary>`, for example `feat(examples): add the Pawtrace back office`.
+    The type is one of `feat fix docs style refactor perf test build ci chore revert`, the summary
+    starts in lower case, and the header is at most 100 characters. CI lints **every commit in a
+    pull request**, not only its title, so fixing a message later means rewriting the branch.
+    Check before you push: `npx --yes commitlint --from origin/main --to HEAD`.
 
 Map of the repo:
 

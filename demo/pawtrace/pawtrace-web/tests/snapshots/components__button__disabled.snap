@@ -1,0 +1,9 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<button class="btn btn-primary btn-md" type="submit" disabled>
+  <span class="btn-label">
+    Add to cart
+  </span>
+</button>

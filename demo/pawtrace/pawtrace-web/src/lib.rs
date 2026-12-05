@@ -1,0 +1,93 @@
+//! Pawtrace's web front end: the shop and the back office, server-rendered with triad-rs-web.
+//!
+//! ```text
+//! src/
+//!   main.rs          starts the server
+//!   lib.rs           this file: the stylesheet, fonts, gallery, features and pages
+//!   components/      every component, with its gallery examples
+//!   shop/            the storefront: pages and the cart feature
+//!   admin/           the back office: pages and one feature per aggregate
+//!   tour.rs          the guided tour (debug builds), quoting the code it explains
+//! ```
+
+pub mod admin;
+pub mod components;
+pub mod driver;
+pub mod format;
+pub mod read;
+pub mod seed;
+pub mod session;
+pub mod shell;
+pub mod shop;
+pub mod tour;
+
+use axum::Router;
+use triad_http::{Api, Shared};
+use triad_runtime::Store;
+use triad_web::WebApp;
+
+/// Tokens first, then components: one stylesheet, served at a content-hashed URL.
+pub const STYLESHEET: &str = concat!(
+    include_str!("../assets/tokens.css"),
+    include_str!("../assets/app.css")
+);
+
+/// Self-hosted fonts: path, bytes. The version is in the name, so they are cached for a year.
+pub const FONTS: [(&str, &[u8]); 6] = [
+    (
+        "/assets/fonts/inter-var-5.3.woff2",
+        include_bytes!("../assets/fonts/inter-var-5.3.woff2"),
+    ),
+    (
+        "/assets/fonts/space-grotesk-var-5.3.woff2",
+        include_bytes!("../assets/fonts/space-grotesk-var-5.3.woff2"),
+    ),
+    (
+        "/assets/fonts/jetbrains-mono-var-5.3.woff2",
+        include_bytes!("../assets/fonts/jetbrains-mono-var-5.3.woff2"),
+    ),
+    (
+        "/assets/fonts/ibm-plex-sans-var-5.3.woff2",
+        include_bytes!("../assets/fonts/ibm-plex-sans-var-5.3.woff2"),
+    ),
+    (
+        "/assets/fonts/ibm-plex-mono-400-5.3.woff2",
+        include_bytes!("../assets/fonts/ibm-plex-mono-400-5.3.woff2"),
+    ),
+    (
+        "/assets/fonts/ibm-plex-mono-500-5.3.woff2",
+        include_bytes!("../assets/fonts/ibm-plex-mono-500-5.3.woff2"),
+    ),
+];
+
+/// The UI: stylesheet, fonts, the component gallery (debug builds) and every feature and page.
+pub fn web<S: Store + 'static>(runtime: Shared<S>) -> WebApp<S> {
+    let mut web = WebApp::new(runtime.clone())
+        .stylesheet(STYLESHEET)
+        .gallery(components::gallery())
+        .feature(shop::cart::feature());
+    for (path, bytes) in FONTS {
+        web = web.asset(path, bytes, "font/woff2");
+    }
+    let web = shop::pages::live(web);
+    let web = web.merge(shop::pages::routes(runtime.clone()));
+    admin::mount(web, runtime)
+}
+
+/// The UI plus the JSON API under `/api`, a liveness check at `/healthz` and, in debug builds,
+/// the dev dashboard at `/_triad` and the guided tour at `/_triad/tour`.
+pub fn app<S: Store + 'static>(runtime: Shared<S>) -> WebApp<S> {
+    let mut api = Api::new(runtime.clone());
+    let mut web = web(runtime.clone());
+    if cfg!(debug_assertions) {
+        api = api.dev_dashboard();
+        web = web.merge(tour::routes(runtime));
+    }
+    web.merge(api.build())
+        .merge(Router::new().route("/healthz", axum::routing::get(|| async { "ok" })))
+}
+
+/// Everything the server serves, for tests.
+pub fn router<S: Store + 'static>(runtime: Shared<S>) -> Router {
+    app(runtime).build()
+}

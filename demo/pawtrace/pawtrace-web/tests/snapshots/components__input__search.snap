@@ -1,0 +1,5 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<input class="input" id="q" name="q" type="search" placeholder="Search 4,200 products" aria-label="Search products">

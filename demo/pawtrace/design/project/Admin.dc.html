@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pawtrace Admin Console</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#F4F5F7;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#1D2939}
+a{color:#175CD3;text-underline-offset:3px}a:hover{color:#1849A9}
+:root{--out:cubic-bezier(.16,1,.3,1)}
+::selection{background:#B2CCFF;color:#101828}
+input{caret-color:#175CD3}
+:focus-visible{outline:2px solid #175CD3;outline-offset:2px}
+*{scrollbar-color:#C9CED6 transparent}
+.nav-i{transition:background-color .15s ease,color .15s ease}
+.nav-i:hover{background-color:#EAECF0 !important}
+.nav-i[aria-current="page"]:hover{background-color:#E0EAFF !important}
+.btn{transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease}
+.btn-primary:hover{background-color:#1849A9 !important}
+.btn-secondary:hover{background-color:#F9FAFB !important;border-color:#98A2B3 !important}
+.btn-small:hover{background-color:#F2F4F7 !important}
+.hdr-btn{transition:background-color .15s ease}
+.hdr-btn:hover{background-color:#1D2939 !important}
+.field{transition:border-color .15s ease,box-shadow .15s ease}
+.field:hover{border-color:#98A2B3 !important}
+.field:focus{outline:none;border-color:#175CD3 !important;box-shadow:0 0 0 3px rgba(23,92,211,.15)}
+.row:hover{background-color:#F9FAFB}
+.panel{animation:fade .35s ease both}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes growY{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes growX{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.grow-y{transform-origin:bottom center;animation:growY .6s var(--out) both;transition:background-color .15s ease}
+.grow-x{transform-origin:left center;animation:growX .7s var(--out) both}
+@keyframes rowA{0%{background:#EFF4FF;opacity:0;transform:translateY(-8px)}25%{opacity:1;transform:none}100%{background:transparent}}
+@keyframes rowB{0%{background:#EFF4FF;opacity:0;transform:translateY(-8px)}25%{opacity:1;transform:none}100%{background:transparent}}
+.nav-i{transition:background-color .15s ease,color .15s ease,transform .12s ease-out}
+.nav-i:active{transform:scale(.98)}
+.nav-i svg{transition:transform .3s var(--out)}
+.nav-i:hover svg{transform:translateX(2px)}
+div > .panel:nth-child(2){animation-delay:.08s}
+@keyframes titleA{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes titleB{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.title-a{animation:titleA .35s var(--out) both}.title-b{animation:titleB .35s var(--out) both}
+@keyframes plIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+@keyframes deltaIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.delta{animation:deltaIn .4s var(--out) .9s both}
+.bar-fill{transition:opacity .2s ease,background-color .15s ease}
+.tip{position:absolute;left:50%;transform:translate(-50%,4px);opacity:0;transition:opacity .15s ease,transform .2s var(--out);pointer-events:none;white-space:nowrap;z-index:2}
+.tip-on{opacity:1;transform:translate(-50%,0)}
+@keyframes swingA{0%,100%{transform:rotate(0)}20%{transform:rotate(16deg)}40%{transform:rotate(-12deg)}60%{transform:rotate(7deg)}80%{transform:rotate(-3deg)}}
+@keyframes swingB{0%,100%{transform:rotate(0)}20%{transform:rotate(16deg)}40%{transform:rotate(-12deg)}60%{transform:rotate(7deg)}80%{transform:rotate(-3deg)}}
+.swing-a{display:flex;transform-origin:50% 10%;animation:swingA .8s ease}.swing-b{display:flex;transform-origin:50% 10%;animation:swingB .8s ease}
+@keyframes badgeA{0%{transform:scale(.4)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
+@keyframes badgeB{0%{transform:scale(.4)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
+.badge-a{animation:badgeA .4s var(--out)}.badge-b{animation:badgeB .4s var(--out)}
+@keyframes toastIn{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+.toast{animation:toastIn .3s var(--out) both}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{animation:spin .8s linear infinite}
+@keyframes popIn{0%{transform:scale(0)}70%{transform:scale(1.2)}100%{transform:none}}
+.pop{display:inline-block;animation:popIn .35s var(--out) both}
+.row-a{animation:rowA 1.6s ease}.row-b{animation:rowB 1.6s ease}
+@keyframes ping{0%{box-shadow:0 0 0 0 rgba(6,118,71,.45)}100%{box-shadow:0 0 0 6px rgba(6,118,71,0)}}
+.ping{animation:ping 2s ease-out infinite}
+.insp{position:sticky;bottom:0;z-index:20;background:#0E1013;color:#E6E8EB;box-shadow:0 -16px 40px -20px rgba(0,0,0,.45)}
+.insp-toggle{transition:background-color .15s ease}
+.insp-toggle:hover{background-color:#161A20 !important}
+.insp-chev{transition:transform .4s var(--out)}
+.insp-open .insp-chev{transform:rotate(180deg)}
+.insp-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .45s var(--out)}
+.insp-open .insp-body{grid-template-rows:1fr}
+.insp-body>div{min-height:0;overflow:hidden}
+.insp-scroll{max-height:60vh;overflow:auto;visibility:hidden;opacity:0;transition:opacity .25s ease,visibility 0s linear .45s;scrollbar-color:#3A424E #0E1013}
+.insp-open .insp-scroll{visibility:visible;opacity:1;transition-delay:0s}
+@media (prefers-reduced-motion:reduce){
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes growY{from{opacity:0}to{opacity:1}}
+@keyframes growX{from{opacity:0}to{opacity:1}}
+.ping{animation:none}
+.insp-body,.insp-scroll,.insp-chev{transition:none}
+@keyframes titleA{from{opacity:0}to{opacity:1}}@keyframes titleB{from{opacity:0}to{opacity:1}}
+@keyframes plIn{from{opacity:0}to{opacity:1}}@keyframes deltaIn{from{opacity:0}to{opacity:1}}
+@keyframes rowA{0%{background:#EFF4FF}100%{background:transparent}}@keyframes rowB{0%{background:#EFF4FF}100%{background:transparent}}
+.swing-a,.swing-b,.badge-a,.badge-b,.spin{animation:none}
+@keyframes toastIn{from{opacity:0}to{opacity:1}}@keyframes popIn{from{opacity:0}to{opacity:1}}
+.nav-i:active,.nav-i:hover svg{transform:none}
+}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F4F5F7; font-family: 'IBM Plex Sans', system-ui, sans-serif; color: #1D2939; display: flex; flex-direction: column">
+
+<header style="background: #101828; color: #FFFFFF">
+<div style="padding: 0 20px; min-height: 56px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center">
+<a href="Main.dc.html" style="display: flex; gap: 10px; align-items: center; color: #FFFFFF; text-decoration: none">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="10" r="2"></circle><circle cx="9.5" cy="5.5" r="2"></circle><circle cx="14.5" cy="5.5" r="2"></circle><circle cx="18.5" cy="10" r="2"></circle><path d="M12 12c-3 0-6 3.5-6 6a2.5 2.5 0 0 0 3.5 2.3c.9-.4 1.6-.6 2.5-.6s1.6.2 2.5.6A2.5 2.5 0 0 0 18 18c0-2.5-3-6-6-6z"></path></svg>
+<span style="font-weight: 600; font-size: 15px">Pawtrace</span>
+</a>
+<span aria-hidden="true" style="width: 1px; height: 20px; background: #344054"></span>
+<span style="font-size: 14px; color: #D0D5DD">Admin console</span>
+<span style="font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #FEC84B; border: 1px solid #93370D; border-radius: 4px; padding: 2px 6px">Demo</span>
+<label style="flex: 1 1 260px; max-width: 480px; margin-left: auto; display: flex; gap: 8px; align-items: center; height: 36px; padding: 0 10px; border-radius: 6px; background: #1D2939; border: 1px solid #344054">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#98A2B3" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search admin</span>
+<input type="search" placeholder="Search orders, customers, SKUs" style="flex: 1; min-width: 0; border: 0; background: transparent; color: #FFFFFF; font: inherit; font-size: 14px; outline: none">
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #98A2B3; border: 1px solid #344054; border-radius: 4px; padding: 1px 5px">/</span>
+</label>
+<div style="display: flex; gap: 4px; align-items: center">
+<button type="button" class="hdr-btn" aria-label="Help" style="width: 40px; height: 40px; border: 0; border-radius: 6px; background: transparent; color: #D0D5DD; cursor: pointer; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 9a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.3-2.4 3.8M12 17h.01"></path></svg></button>
+<button type="button" class="hdr-btn" aria-label="Notifications, {{ notif }} unread" style="position: relative; width: 40px; height: 40px; border: 0; border-radius: 6px; background: transparent; color: #D0D5DD; cursor: pointer; display: flex; align-items: center; justify-content: center"><span class="{{ bellCls }}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"></path></svg></span><span class="{{ badgeCls }}" style="position: absolute; top: 4px; right: 3px; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: #F04438; border: 2px solid #101828; color: #FFFFFF; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums">{{ notif }}</span></button>
+<span aria-label="Signed in as Store Admin" style="margin-left: 6px; width: 32px; height: 32px; border-radius: 16px; background: #344054; color: #FFFFFF; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center">SA</span>
+</div>
+</div>
+</header>
+
+<div style="flex: 1; display: flex; flex-wrap: wrap; align-items: stretch">
+<nav aria-label="Admin sections" style="flex: 1 1 232px; max-width: 100%; background: #F9FAFB; border-right: 1px solid #DCDFE4; padding: 16px 12px; display: flex; flex-direction: column; gap: 18px">
+<sc-for list="{{ navGroups }}" as="g" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #667085; padding: 0 10px 6px">{{ g.label }}</span>
+<sc-for list="{{ g.items }}" as="t" hint-placeholder-count="2">
+<button type="button" class="nav-i" onClick="{{ t.pick }}" aria-current="{{ t.current }}" style="{{ t.style }}">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{ t.icon }}"></path></svg>
+<span style="flex: 1">{{ t.label }}</span>
+<sc-if value="{{ t.hasBadge }}" hint-placeholder-val="{{ false }}"><span style="font-size: 11px; font-weight: 600; color: #344054; background: #EAECF0; border-radius: 10px; padding: 1px 7px">{{ t.badge }}</span></sc-if>
+</button>
+</sc-for>
+</div>
+</sc-for>
+<div style="margin-top: auto; border-top: 1px solid #DCDFE4; padding-top: 12px; display: flex; flex-direction: column; gap: 2px">
+<a class="nav-i" href="Console.dc.html" style="display: flex; gap: 10px; align-items: center; min-height: 36px; padding: 0 10px; border-radius: 6px; color: #344054; text-decoration: none; font-size: 14px">System health</a>
+<a class="nav-i" href="Main.dc.html" style="display: flex; gap: 10px; align-items: center; min-height: 36px; padding: 0 10px; border-radius: 6px; color: #344054; text-decoration: none; font-size: 14px">View storefront</a>
+</div>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; padding: 20px 28px 40px; display: flex; flex-direction: column; gap: 20px">
+
+<div style="display: flex; flex-direction: column; gap: 14px; border-bottom: 1px solid #DCDFE4; padding-bottom: 18px">
+<nav aria-label="Breadcrumb" style="font-size: 13px; color: #667085; display: flex; gap: 6px; flex-wrap: wrap"><span>Admin</span><span aria-hidden="true">/</span><span style="color: #344054">{{ heading }}</span></nav>
+<div style="display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 class="{{ titleCls }}" style="margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; color: #101828">{{ heading }}</h1>
+<span style="font-size: 14px; color: #475467">December 2026 · month to date · all warehouses · figures in CAD</span>
+</div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+<label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #475467">Period
+<select class="field" style="height: 36px; border: 1px solid #D0D5DD; border-radius: 6px; padding: 0 10px; font: inherit; font-size: 14px; color: #1D2939; background: #FFFFFF">
+<option>Month to date</option><option>Last 7 days</option><option>Quarter to date</option><option>Year to date</option>
+</select>
+</label>
+<a class="btn btn-secondary" href="Admin.dc.html" style="display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 6px; border: 1px solid #D0D5DD; background: #FFFFFF; color: #344054; text-decoration: none; font-weight: 500; font-size: 14px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"></path></svg>Export</a>
+<a class="btn btn-primary" href="Admin.dc.html" style="display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 6px; background: #175CD3; color: #FFFFFF; text-decoration: none; font-weight: 500; font-size: 14px">{{ primaryAction }}</a>
+</div>
+</div>
+</div>
+
+<sc-if value="{{ showKpis }}" hint-placeholder-val="{{ true }}">
+<section class="panel" aria-label="Key figures" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; background: #DCDFE4; border: 1px solid #DCDFE4; border-radius: 8px; overflow: hidden">
+<sc-for list="{{ kpis }}" as="k" hint-placeholder-count="6">
+<div style="background: #FFFFFF; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 13px; color: #475467">{{ k.label }}</span>
+<span style="font-size: 24px; font-weight: 600; color: #101828; font-variant-numeric: tabular-nums">{{ k.value }}</span>
+<span class="delta" style="align-self: flex-start; font-size: 12px; font-weight: 500; color: {{ k.ink }}; background: {{ k.bg }}; border-radius: 4px; padding: 2px 6px">{{ k.delta }}</span>
+</div>
+</sc-for>
+</section>
+</sc-if>
+
+<sc-if value="{{ showFinance }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch">
+<section class="panel" aria-labelledby="rev-h" style="flex: 3 1 480px; min-width: 0; background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; display: flex; flex-direction: column">
+<div style="padding: 14px 18px; border-bottom: 1px solid #EAECF0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center">
+<h2 id="rev-h" style="margin: 0; font-size: 15px; font-weight: 600">Net revenue · last 14 days</h2>
+<span aria-live="polite" style="font-size: 13px; color: #475467"><span style="font-weight: 600; color: #101828; font-variant-numeric: tabular-nums">{{ hoverValue }}</span> · {{ hoverLabel }}</span>
+</div>
+<div style="padding: 18px; display: flex; gap: 8px">
+<div aria-hidden="true" style="display: flex; flex-direction: column; justify-content: space-between; height: 200px; font-size: 11px; color: #667085; text-align: right; width: 34px; flex: none; font-variant-numeric: tabular-nums"><span>$20k</span><span>$10k</span><span>$0</span></div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<div onMouseLeave="{{ barsLeave }}" style="height: 200px; display: flex; align-items: flex-end; gap: 4px; border-bottom: 1px solid #D0D5DD; background-image: linear-gradient(#F2F4F7 1px, transparent 1px); background-size: 100% 100px">
+<sc-for list="{{ bars }}" as="b" hint-placeholder-count="14">
+<button type="button" class="bar-btn" aria-label="{{ b.aria }}" onMouseEnter="{{ b.hover }}" onFocus="{{ b.hover }}" style="position: relative; flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent; display: flex; align-items: flex-end; cursor: pointer">
+<span class="tip {{ b.tipCls }}" aria-hidden="true" style="bottom: calc({{ b.h }} + 6px); background: #101828; color: #FFFFFF; font-size: 11px; font-weight: 600; border-radius: 4px; padding: 3px 6px; font-variant-numeric: tabular-nums">{{ b.value }}</span>
+<span class="grow-y" style="display: block; width: 100%; height: {{ b.h }}; border-radius: 3px 3px 0 0; animation-delay: {{ b.delay }}; overflow: hidden"><span class="bar-fill" style="display: block; width: 100%; height: 100%; background: {{ b.fill }}; opacity: {{ b.op }}"></span></span>
+</button>
+</sc-for>
+</div>
+<div aria-hidden="true" style="display: flex; justify-content: space-between; font-size: 11px; color: #667085"><span>Nov 21</span><span>Nov 28</span><span>Dec 4 (today, so far)</span></div>
+</div>
+</div>
+</section>
+
+<section class="panel" aria-labelledby="pl-h" style="flex: 2 1 340px; min-width: 0; background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; display: flex; flex-direction: column">
+<div style="padding: 14px 18px; border-bottom: 1px solid #EAECF0; display: flex; justify-content: space-between; align-items: center; gap: 8px">
+<h2 id="pl-h" style="margin: 0; font-size: 15px; font-weight: 600">Profit and loss · MTD</h2>
+<a href="Admin.dc.html" style="font-size: 13px; font-weight: 500">Open ledger</a>
+</div>
+<div style="padding: 6px 18px 12px; display: flex; flex-direction: column; font-size: 14px">
+<sc-for list="{{ pl }}" as="r" hint-placeholder-count="9">
+<div style="{{ r.style }}"><span>{{ r.k }}</span><span style="font-variant-numeric: tabular-nums">{{ r.v }}</span></div>
+</sc-for>
+</div>
+</section>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch">
+<section class="panel" aria-labelledby="cash-h" style="flex: 1 1 320px; min-width: 0; background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; display: flex; flex-direction: column">
+<div style="padding: 14px 18px; border-bottom: 1px solid #EAECF0"><h2 id="cash-h" style="margin: 0; font-size: 15px; font-weight: 600">Cash and tax</h2></div>
+<dl style="margin: 0; padding: 4px 18px 10px; display: flex; flex-direction: column; font-size: 14px">
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #F2F4F7"><dt style="color: #475467">Pending payout <span style="color: #667085">· lands Mon, Dec 7</span></dt><dd style="margin: 0; font-weight: 600; font-variant-numeric: tabular-nums">$18,420.00</dd></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #F2F4F7"><dt style="color: #475467">GST collected <span style="color: #667085">· 5% of net revenue</span></dt><dd style="margin: 0; font-weight: 600; font-variant-numeric: tabular-nums">$20,644.00</dd></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #F2F4F7"><dt style="color: #475467">Refunds awaiting approval <span style="color: #667085">· 6 requests</span></dt><dd style="margin: 0; font-weight: 600; font-variant-numeric: tabular-nums">$412.30</dd></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 10px 0"><dt style="color: #475467">Supplier bills due <span style="color: #667085">· next 14 days</span></dt><dd style="margin: 0; font-weight: 600; font-variant-numeric: tabular-nums">$46,900.00</dd></div>
+</dl>
+</section>
+
+<section class="panel" aria-labelledby="je-h" style="flex: 2 1 440px; min-width: 0; background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; display: flex; flex-direction: column">
+<div style="padding: 14px 18px; border-bottom: 1px solid #EAECF0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center">
+<h2 id="je-h" style="margin: 0; font-size: 15px; font-weight: 600">Recent journal entries</h2>
+<span style="font-size: 13px; color: #475467">Posted automatically · corrections by reversal only</span>
+</div>
+<div style="overflow-x: auto">
+<table style="width: 100%; min-width: 520px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums">
+<thead><tr style="text-align: left; background: #F9FAFB; color: #475467; font-size: 12px"><th scope="col" style="padding: 9px 18px; font-weight: 500; border-bottom: 1px solid #EAECF0">Source</th><th scope="col" style="padding: 9px 12px; font-weight: 500; border-bottom: 1px solid #EAECF0">Debit</th><th scope="col" style="padding: 9px 12px; font-weight: 500; border-bottom: 1px solid #EAECF0">Credit</th><th scope="col" style="padding: 9px 18px; font-weight: 500; text-align: right; border-bottom: 1px solid #EAECF0">Amount</th></tr></thead>
+<tbody>
+<sc-for list="{{ journal }}" as="j" hint-placeholder-count="4">
+<tr class="row" style="border-bottom: 1px solid #F2F4F7"><td style="padding: 10px 18px">{{ j.src }}</td><td style="padding: 10px 12px; color: #475467">{{ j.dr }}</td><td style="padding: 10px 12px; color: #475467">{{ j.cr }}</td><td style="padding: 10px 18px; text-align: right">{{ j.amt }}</td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ showLive }}" hint-placeholder-val="{{ true }}">
+<section class="panel" aria-labelledby="live-h" style="background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; display: flex; flex-direction: column">
+<div style="padding: 14px 18px; border-bottom: 1px solid #EAECF0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center">
+<div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap">
+<h2 id="live-h" style="margin: 0; font-size: 15px; font-weight: 600">Store activity</h2>
+<span style="display: flex; gap: 6px; align-items: center; font-size: 12px; color: #475467"><span class="{{ dotClass }}" style="width: 8px; height: 8px; border-radius: 4px; background: {{ dotColor }}"></span>{{ liveState }}</span>
+</div>
+<div style="display: flex; gap: 18px; align-items: center; flex-wrap: wrap; font-size: 13px; color: #475467">
+<span>Shoppers online <strong style="color: #101828; font-variant-numeric: tabular-nums">{{ online }}</strong></span>
+<span>Open carts <strong style="color: #101828; font-variant-numeric: tabular-nums">{{ carts }}</strong></span>
+<button type="button" class="btn btn-small" onClick="{{ toggleLive }}" aria-pressed="{{ livePressed }}" style="height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid #D0D5DD; background: #FFFFFF; color: #344054; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer">{{ liveLabel }}</button>
+</div>
+</div>
+<div style="overflow-x: auto">
+<table style="width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px">
+<thead><tr style="text-align: left; background: #F9FAFB; color: #475467; font-size: 12px"><th scope="col" style="padding: 9px 18px; font-weight: 500; border-bottom: 1px solid #EAECF0; width: 80px">Time</th><th scope="col" style="padding: 9px 12px; font-weight: 500; border-bottom: 1px solid #EAECF0">Activity</th><th scope="col" style="padding: 9px 12px; font-weight: 500; border-bottom: 1px solid #EAECF0">Reference</th><th scope="col" style="padding: 9px 18px; font-weight: 500; border-bottom: 1px solid #EAECF0">Area</th></tr></thead>
+<tbody>
+<sc-for list="{{ feed }}" as="ev" hint-placeholder-count="6">
+<tr class="{{ ev.cls }}" style="border-bottom: 1px solid #F2F4F7">
+<td style="padding: 9px 18px; color: #667085; font-variant-numeric: tabular-nums">{{ ev.t }}</td>
+<td style="padding: 9px 12px"><span style="display: flex; gap: 8px; align-items: center"><span style="width: 6px; height: 6px; border-radius: 3px; background: {{ ev.dot }}; flex: none"></span>{{ ev.label }}</span></td>
+<td style="padding: 9px 12px; color: #475467">{{ ev.detail }}</td>
+<td style="padding: 9px 18px"><span style="font-size: 12px; font-weight: 500; color: #344054; background: #F2F4F7; border-radius: 4px; padding: 2px 6px">{{ ev.who }}</span></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ showErp }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch">
+<section class="panel" aria-labelledby="re-h" style="flex: 3 1 520px; min-width: 0; background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; display: flex; flex-direction: column">
+<div style="padding: 14px 18px; border-bottom: 1px solid #EAECF0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center">
+<h2 id="re-h" style="margin: 0; font-size: 15px; font-weight: 600">Below reorder point</h2>
+<span style="font-size: 12px; font-weight: 500; color: #B42318; background: #FEF3F2; border-radius: 4px; padding: 2px 6px">4 items need action</span>
+</div>
+<div style="overflow-x: auto">
+<table style="width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums">
+<thead><tr style="text-align: left; background: #F9FAFB; color: #475467; font-size: 12px"><th scope="col" style="padding: 9px 18px; font-weight: 500; border-bottom: 1px solid #EAECF0">Item</th><th scope="col" style="padding: 9px 12px; font-weight: 500; text-align: right; border-bottom: 1px solid #EAECF0">Available</th><th scope="col" style="padding: 9px 12px; font-weight: 500; text-align: right; border-bottom: 1px solid #EAECF0">Reorder at</th><th scope="col" style="padding: 9px 12px; font-weight: 500; border-bottom: 1px solid #EAECF0">Supplier</th><th scope="col" style="padding: 9px 18px; font-weight: 500; text-align: right; border-bottom: 1px solid #EAECF0">Action</th></tr></thead>
+<tbody>
+<sc-for list="{{ reorder }}" as="r" hint-placeholder-count="4">
+<tr class="row" style="border-bottom: 1px solid #F2F4F7">
+<td style="padding: 10px 18px"><span style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">{{ r.name }}</span><span style="font-size: 12px; color: #667085">{{ r.sku }} · {{ r.wh }}</span></span></td>
+<td style="padding: 10px 12px; text-align: right"><span style="font-weight: 600; color: {{ r.ink }}; background: {{ r.bg }}; border-radius: 4px; padding: 2px 6px">{{ r.avail }}</span></td>
+<td style="padding: 10px 12px; text-align: right; color: #475467">{{ r.point }}</td>
+<td style="padding: 10px 12px; color: #475467">{{ r.supplier }}</td>
+<td style="padding: 10px 18px; text-align: right"><button type="button" class="btn btn-small" onClick="{{ r.act }}" disabled="{{ r.busy }}" style="{{ r.btnStyle }}"><span style="display: inline-flex; gap: 6px; align-items: center">
+<sc-if value="{{ r.busy }}" hint-placeholder-val="{{ false }}"><svg class="spin" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-9-9"></path></svg></sc-if>
+<sc-if value="{{ r.done }}" hint-placeholder-val="{{ false }}"><svg class="pop" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg></sc-if>
+{{ r.btn }}</span></button></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+
+<section class="panel" aria-labelledby="po-h" style="flex: 2 1 340px; min-width: 0; background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; display: flex; flex-direction: column">
+<div style="padding: 14px 18px; border-bottom: 1px solid #EAECF0; display: flex; justify-content: space-between; align-items: center; gap: 8px"><h2 id="po-h" style="margin: 0; font-size: 15px; font-weight: 600">Purchase orders</h2><a href="Admin.dc.html" style="font-size: 13px; font-weight: 500">View all</a></div>
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{ pos }}" as="p" hint-placeholder-count="4">
+<div class="row" style="display: flex; gap: 12px; align-items: center; padding: 11px 18px; border-bottom: 1px solid #F2F4F7">
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 14px">{{ p.id }}</span><span style="font-size: 12px; color: #667085">{{ p.who }}</span></span>
+<span style="font-variant-numeric: tabular-nums; font-size: 14px">{{ p.amt }}</span>
+<span style="font-size: 12px; font-weight: 500; padding: 2px 6px; border-radius: 4px; background: {{ p.bg }}; color: {{ p.ink }}; min-width: 72px; text-align: center">{{ p.status }}</span>
+</div>
+</sc-for>
+</div>
+<div style="padding: 12px 18px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; font-size: 13px; color: #475467">
+<span>YVR-1 fill rate <strong style="display: block; font-size: 18px; color: #101828; font-variant-numeric: tabular-nums">98.6%</strong></span>
+<span>YYC-1 fill rate <strong style="display: block; font-size: 18px; color: #101828; font-variant-numeric: tabular-nums">97.9%</strong></span>
+</div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ showCrm }}" hint-placeholder-val="{{ true }}">
+<section class="panel" aria-label="Customer segments" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1px; background: #DCDFE4; border: 1px solid #DCDFE4; border-radius: 8px; overflow: hidden">
+<sc-for list="{{ segments }}" as="s" hint-placeholder-count="4">
+<div style="background: #FFFFFF; padding: 14px 18px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; color: #475467">{{ s.label }}</span>
+<span style="font-size: 22px; font-weight: 600; color: #101828; font-variant-numeric: tabular-nums">{{ s.value }}</span>
+<span style="font-size: 12px; color: #667085">{{ s.note }}</span>
+</div>
+</sc-for>
+</section>
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch">
+<section class="panel" aria-labelledby="cust-h" style="flex: 3 1 520px; min-width: 0; background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; display: flex; flex-direction: column">
+<div style="padding: 14px 18px; border-bottom: 1px solid #EAECF0; display: flex; justify-content: space-between; align-items: center; gap: 8px"><h2 id="cust-h" style="margin: 0; font-size: 15px; font-weight: 600">Customer accounts</h2><a href="Admin.dc.html" style="font-size: 13px; font-weight: 500">View all 18,240</a></div>
+<div style="overflow-x: auto">
+<table style="width: 100%; min-width: 600px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums">
+<thead><tr style="text-align: left; background: #F9FAFB; color: #475467; font-size: 12px"><th scope="col" style="padding: 9px 18px; font-weight: 500; border-bottom: 1px solid #EAECF0">Customer</th><th scope="col" style="padding: 9px 12px; font-weight: 500; border-bottom: 1px solid #EAECF0">Pets</th><th scope="col" style="padding: 9px 12px; font-weight: 500; border-bottom: 1px solid #EAECF0">Segment</th><th scope="col" style="padding: 9px 12px; font-weight: 500; text-align: right; border-bottom: 1px solid #EAECF0">Lifetime value</th><th scope="col" style="padding: 9px 18px; font-weight: 500; border-bottom: 1px solid #EAECF0">Last order</th></tr></thead>
+<tbody>
+<sc-for list="{{ customers }}" as="c" hint-placeholder-count="5">
+<tr class="row" style="border-bottom: 1px solid #F2F4F7">
+<td style="padding: 10px 18px"><span style="display: flex; gap: 10px; align-items: center"><span style="width: 28px; height: 28px; border-radius: 14px; background: #EAECF0; color: #344054; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; flex: none">{{ c.ini }}</span><span style="font-weight: 500">{{ c.name }}</span></span></td>
+<td style="padding: 10px 12px; color: #475467">{{ c.pets }}</td>
+<td style="padding: 10px 12px"><span style="font-size: 12px; font-weight: 500; padding: 2px 6px; border-radius: 4px; background: {{ c.bg }}; color: {{ c.ink }}">{{ c.seg }}</span></td>
+<td style="padding: 10px 12px; text-align: right">{{ c.ltv }}</td>
+<td style="padding: 10px 18px; color: #475467">{{ c.last }}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</section>
+<section class="panel" aria-labelledby="tix-h" style="flex: 2 1 320px; min-width: 0; background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; display: flex; flex-direction: column">
+<div style="padding: 14px 18px; border-bottom: 1px solid #EAECF0; display: flex; justify-content: space-between; align-items: center; gap: 8px"><h2 id="tix-h" style="margin: 0; font-size: 15px; font-weight: 600">Open support cases</h2><span style="font-size: 12px; font-weight: 500; color: #B54708; background: #FFFAEB; border-radius: 4px; padding: 2px 6px">3 open</span></div>
+<sc-for list="{{ tickets }}" as="t" hint-placeholder-count="3">
+<div class="row" style="display: flex; flex-direction: column; gap: 4px; padding: 12px 18px; border-bottom: 1px solid #F2F4F7">
+<span style="display: flex; justify-content: space-between; gap: 10px"><span style="font-weight: 500; font-size: 14px">{{ t.subject }}</span><span style="font-size: 12px; color: #667085; flex: none">{{ t.age }}</span></span>
+<span style="font-size: 13px; color: #475467">{{ t.who }} · {{ t.link }}</span>
+</div>
+</sc-for>
+<p style="margin: 0; padding: 12px 18px; font-size: 13px; color: #475467; line-height: 1.5">Agents see the full order history from any case, so delivery questions are answered from the record.</p>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ showAnalytics }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch">
+<section class="panel" aria-labelledby="fun-h" style="flex: 3 1 480px; min-width: 0; background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; display: flex; flex-direction: column">
+<div style="padding: 14px 18px; border-bottom: 1px solid #EAECF0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center"><h2 id="fun-h" style="margin: 0; font-size: 15px; font-weight: 600">Conversion funnel · this week</h2><span style="font-size: 13px; color: #475467">5.95% of sessions ordered · 15.8% checkout abandonment</span></div>
+<div style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+<sc-for list="{{ funnel }}" as="f" hint-placeholder-count="5">
+<div style="display: grid; grid-template-columns: minmax(120px, 150px) minmax(0, 1fr) 112px; gap: 12px; align-items: center; font-size: 14px">
+<span style="color: #475467">{{ f.step }}</span>
+<span style="height: 20px; background: #F2F4F7; border-radius: 0 3px 3px 0"><span class="grow-x" style="display: block; height: 20px; width: {{ f.w }}; background: #175CD3; border-radius: 0 3px 3px 0; animation-delay: {{ f.delay }}"></span></span>
+<span style="text-align: right; font-variant-numeric: tabular-nums"><span style="font-weight: 600">{{ f.n }}</span> <span style="color: #667085; font-size: 12px">{{ f.pct }}</span></span>
+</div>
+</sc-for>
+</div>
+</section>
+<section class="panel" aria-labelledby="top-h" style="flex: 2 1 360px; min-width: 0; background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; display: flex; flex-direction: column">
+<div style="padding: 14px 18px; border-bottom: 1px solid #EAECF0"><h2 id="top-h" style="margin: 0; font-size: 15px; font-weight: 600">Top products · MTD</h2></div>
+<table style="width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums">
+<thead><tr style="text-align: left; background: #F9FAFB; color: #475467; font-size: 12px"><th scope="col" style="padding: 9px 18px; font-weight: 500; border-bottom: 1px solid #EAECF0">Product</th><th scope="col" style="padding: 9px 12px; font-weight: 500; text-align: right; border-bottom: 1px solid #EAECF0">Units</th><th scope="col" style="padding: 9px 18px; font-weight: 500; text-align: right; border-bottom: 1px solid #EAECF0">Revenue</th></tr></thead>
+<tbody>
+<sc-for list="{{ top }}" as="t" hint-placeholder-count="5">
+<tr class="row" style="border-bottom: 1px solid #F2F4F7"><td style="padding: 10px 18px; font-weight: 500">{{ t.name }}</td><td style="padding: 10px 12px; text-align: right; color: #475467">{{ t.units }}</td><td style="padding: 10px 18px; text-align: right; font-weight: 600">{{ t.rev }}</td></tr>
+</sc-for>
+</tbody>
+</table>
+</section>
+</div>
+</sc-if>
+</main>
+</div>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+<div class="toast" role="status" style="position: fixed; right: 24px; bottom: 64px; z-index: 30; width: 340px; max-width: calc(100vw - 48px); box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCDFE4; border-radius: 8px; padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start; box-shadow: 0 16px 32px -12px rgba(16,24,40,.25)">
+<span style="width: 28px; height: 28px; border-radius: 14px; background: #ECFDF3; display: flex; align-items: center; justify-content: center; flex: none"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#067647" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 14px; color: #101828">{{ toastTitle }}</span><span style="font-size: 13px; color: #475467">{{ toastBody }}</span></span>
+<button type="button" class="btn btn-small" onClick="{{ closeToast }}" aria-label="Dismiss" style="width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: #667085; cursor: pointer; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+</div>
+</sc-if>
+
+<div class="insp {{ inspCls }}">
+<div class="insp-body" id="insp-panel" role="region" aria-label="DDD Event Inspector"><div><div class="insp-scroll">
+<div style="padding: 22px 28px 16px; display: flex; flex-wrap: wrap; gap: 20px">
+<section aria-labelledby="ai-h" style="flex: 1 1 320px; min-width: 0; background: #161A20; border: 1px solid #262C35; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+<h2 id="ai-h" style="margin: 0; font-size: 16px; font-weight: 600">Read models behind this view</h2>
+<code style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #E6E8EB">{{ queryName }}</code>
+<sc-for list="{{ models }}" as="m" hint-placeholder-count="3">
+<span style="display: flex; justify-content: space-between; gap: 12px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; padding: 6px 0; border-top: 1px solid #262C35"><span>{{ m }}</span><span style="color: #4ADE80">caught up</span></span>
+</sc-for>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #9AA3AF">Finance, inventory, customer and funnel figures are all projections of the same event log the storefront writes. Nothing here is a separate reporting database.</p>
+</section>
+<section aria-labelledby="ae-h" style="flex: 2 1 480px; min-width: 0; background: #161A20; border: 1px solid #262C35; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap"><h2 id="ae-h" style="margin: 0; font-size: 16px; font-weight: 600">Raw events feeding the activity table</h2><a href="Console.dc.html" style="color: #FDBA74; font-size: 13px; font-weight: 600">Full inspector</a></div>
+<div style="display: flex; flex-direction: column; font-family: 'IBM Plex Mono', monospace; font-size: 12px">
+<sc-for list="{{ feed }}" as="ev" hint-placeholder-count="6">
+<div style="display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; padding: 7px 0; border-top: 1px solid #262C35">
+<span style="color: #9AA3AF">{{ ev.t }}</span>
+<span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap"><span style="color: {{ ev.color }}">{{ ev.event }}</span> <span style="color: #9AA3AF">{{ ev.stream }}</span></span>
+<span style="color: #9AA3AF">{{ ev.who }}</span>
+</div>
+</sc-for>
+</div>
+</section>
+</div>
+</div></div></div>
+<button type="button" class="insp-toggle" onClick="{{ toggleInsp }}" aria-expanded="{{ inspExpanded }}" aria-controls="insp-panel" style="display: block; width: 100%; border: 0; border-top: 1px solid #262C35; background: #0E1013; color: #E6E8EB; font: inherit; cursor: pointer; padding: 0; text-align: left">
+<span style="padding: 11px 28px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; font-size: 13px">
+<span style="display: flex; gap: 10px; align-items: center; font-weight: 600; font-size: 14px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FB923C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path></svg>DDD Event Inspector</span>
+<span style="font-family: 'IBM Plex Mono', monospace; color: #60A5FA">QUERY</span>
+<span style="font-family: 'IBM Plex Mono', monospace">{{ queryName }}</span>
+<span style="margin-left: auto; display: flex; gap: 14px; align-items: center"><span style="font-family: 'IBM Plex Mono', monospace; color: #4ADE80">{{ queryMs }}</span><span style="color: #FDBA74; font-weight: 600">{{ inspHint }}</span><svg class="insp-chev" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FDBA74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"></path></svg></span>
+</span>
+</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2600}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { tab: 'overview', hover: 13, hovering: false, drafted: {}, busy: {}, toast: null, kp: 0, notif: 3, bellFlip: false, bellRung: false, titleFlip: false, live: true, flip: false, ticks: 0, online: 312, carts: 88, insp: false, feed: [
+      { t: '17:26:58', label: 'Stock reserved', detail: 'SKU-1042 · 2 units', who: 'Inventory', event: 'StockReserved', stream: 'inventory-SKU-1042', color: '#FBBF24', dot: '#B54708' },
+      { t: '17:26:57', label: 'Order placed', detail: 'Order #10482 · $82.43', who: 'Orders', event: 'OrderPlaced', stream: 'order-10482', color: '#4ADE80', dot: '#067647' },
+      { t: '17:26:55', label: 'Item added to cart', detail: 'Cart 7f3a · Trailhead Salmon Kibble', who: 'Orders', event: 'ItemAddedToCart', stream: 'cart-7f3a', color: '#60A5FA', dot: '#175CD3' },
+      { t: '17:26:52', label: 'Payment captured', detail: '$84.10 · card •••• 1881', who: 'Payments', event: 'PaymentCaptured', stream: 'payment-88c1', color: '#4ADE80', dot: '#067647' },
+      { t: '17:26:49', label: 'Shipment dispatched', detail: 'Shipment 5521 · YVR-1', who: 'Shipping', event: 'ShipmentDispatched', stream: 'shipment-5521', color: '#FB923C', dot: '#175CD3' },
+      { t: '17:26:44', label: 'Price changed', detail: 'SKU-2210 · $12.25 → $11.75', who: 'Catalog', event: 'PriceChanged', stream: 'product-SKU-2210', color: '#C4B5FD', dot: '#667085' }
+    ] };
+  }
+  componentDidMount() { var self = this; this.iv = setInterval(function () { self.tick(); }, 2200); this.countUp(); }
+  componentWillUnmount() { clearInterval(this.iv); clearTimeout(this.tt); clearTimeout(this.dt); if (this.raf) cancelAnimationFrame(this.raf); }
+  countUp() {
+    var self = this;
+    if (this.raf) cancelAnimationFrame(this.raf);
+    var reduce = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || typeof requestAnimationFrame === 'undefined') { this.setState({ kp: 1 }); return; }
+    var t0 = null, dur = 1100;
+    this.setState({ kp: 0 });
+    var step = function (t) {
+      if (t0 === null) t0 = t;
+      var p = Math.min(1, (t - t0) / dur);
+      self.setState({ kp: 1 - Math.pow(1 - p, 4) });
+      if (p < 1) self.raf = requestAnimationFrame(step);
+    };
+    this.raf = requestAnimationFrame(step);
+  }
+  tick() {
+    var s = this.state;
+    if (!s.live || (typeof document !== 'undefined' && document.hidden)) return;
+    var n = s.ticks;
+    var P = [
+      function () { var k = 1000 + Math.floor(Math.random() * 3000); return { label: 'Stock reserved', detail: 'SKU-' + k + ' · ' + (1 + Math.floor(Math.random() * 3)) + ' units', who: 'Inventory', event: 'StockReserved', stream: 'inventory-SKU-' + k, color: '#FBBF24', dot: '#B54708' }; },
+      function () { return { label: 'Order placed', detail: 'Order #' + (10484 + n) + ' · $' + (40 + Math.random() * 120).toFixed(2), who: 'Orders', event: 'OrderPlaced', stream: 'order-' + (10484 + n), color: '#4ADE80', dot: '#067647' }; },
+      function () { var c = Math.random().toString(16).slice(2, 6); return { label: 'Item added to cart', detail: 'Cart ' + c, who: 'Orders', event: 'ItemAddedToCart', stream: 'cart-' + c, color: '#60A5FA', dot: '#175CD3' }; },
+      function () { var c = Math.random().toString(16).slice(2, 6); return { label: 'Payment captured', detail: '$' + (40 + Math.random() * 120).toFixed(2), who: 'Payments', event: 'PaymentCaptured', stream: 'payment-' + c, color: '#4ADE80', dot: '#067647' }; },
+      function () { var c = 5522 + n; return { label: 'Shipment dispatched', detail: 'Shipment ' + c + ' · YVR-1', who: 'Shipping', event: 'ShipmentDispatched', stream: 'shipment-' + c, color: '#FB923C', dot: '#175CD3' }; },
+      function () { var c = Math.random().toString(16).slice(2, 6); return { label: 'New customer account', detail: 'Customer ' + c, who: 'Customers', event: 'CustomerRegistered', stream: 'customer-' + c, color: '#F9A8D4', dot: '#667085' }; }
+    ];
+    var row = P[Math.floor(Math.random() * P.length)]();
+    var d = new Date(2026, 11, 4, 17, 27, 0); d.setSeconds(d.getSeconds() + n * 2 + 2);
+    row.t = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+    var ord = row.event === 'OrderPlaced';
+    this.setState({ notif: ord ? s.notif + 1 : s.notif, bellFlip: ord ? !s.bellFlip : s.bellFlip, bellRung: s.bellRung || ord, feed: [row].concat(s.feed).slice(0, 6), flip: !s.flip, ticks: n + 1, online: Math.max(250, s.online + Math.floor(Math.random() * 9) - 4), carts: Math.max(60, s.carts + Math.floor(Math.random() * 5) - 2) });
+  }
+  renderVals() {
+    var self = this, s = this.state, tab = s.tab;
+    var ICON = {
+      overview: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z',
+      finance: 'M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
+      erp: 'M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8',
+      crm: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 3a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
+      analytics: 'M3 3v18h18M7 15l4-4 3 3 6-6'
+    };
+    var T = {
+      overview: { heading: 'Overview', action: 'Create report', q: ['admin::Overview', ['KpiView', 'RevenueByDay', 'GeneralLedgerView', 'InventoryLevels', 'Customer360View', 'FunnelView'], '1.8 ms'] },
+      finance: { heading: 'Finance', action: 'Close period', q: ['finance::ProfitAndLoss', ['GeneralLedgerView', 'RevenueByDay', 'PayoutSchedule'], '0.7 ms'] },
+      erp: { heading: 'Inventory and purchasing', action: 'New purchase order', q: ['erp::ReorderQueue', ['InventoryLevels', 'PurchaseOrderView'], '0.5 ms'] },
+      crm: { heading: 'Customers', action: 'New customer', q: ['crm::CustomerList', ['Customer360View', 'TicketQueueView'], '0.6 ms'] },
+      analytics: { heading: 'Analytics', action: 'Create report', q: ['analytics::Funnel', ['FunnelView', 'BestSellersView'], '0.9 ms'] }
+    };
+    var cur = T[tab];
+    var on = 'display: flex; gap: 10px; align-items: center; width: 100%; min-height: 36px; padding: 0 10px; border-radius: 6px; border: 0; background: #E0EAFF; color: #1849A9; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left';
+    var off = 'display: flex; gap: 10px; align-items: center; width: 100%; min-height: 36px; padding: 0 10px; border-radius: 6px; border: 0; background: transparent; color: #344054; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; text-align: left';
+    var item = function (id, label, badge) { return { label: label, icon: ICON[id], hasBadge: !!badge, badge: badge || '', current: id === tab ? 'page' : 'false', style: id === tab ? on : off, pick: function () { if (id === tab) return; self.setState({ tab: id, titleFlip: !self.state.titleFlip }); if (id === 'overview') self.countUp(); } }; };
+    var ov = tab === 'overview';
+
+    var days = ['Nov 21','Nov 22','Nov 23','Nov 24','Nov 25','Nov 26','Nov 27','Nov 28','Nov 29','Nov 30','Dec 1','Dec 2','Dec 3','Dec 4'];
+    var rev = [11.8, 12.4, 13.1, 12.0, 14.6, 18.2, 17.5, 12.9, 13.4, 13.9, 12.7, 15.1, 19.6, 16.8];
+    var h = s.hover;
+    var money = function (k) { return '$' + Math.round(k * 1000).toLocaleString('en-US'); };
+
+    var plRow = 'display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #F2F4F7; color: #475467';
+    var plSum = 'display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid #D0D5DD; font-weight: 600; color: #101828';
+
+    var btnIdle = 'height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid #D0D5DD; background: #FFFFFF; color: #344054; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap';
+    var btnDone = 'height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid #ABEFC6; background: #ECFDF3; color: #067647; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap';
+    var R = [
+      { sku: 'SKU-0661', name: 'Orthopedic Bolster Bed, Large', wh: 'YVR-1', avail: 3, point: 10, supplier: 'Northwood Pet Supply', po: 'PO-2306' },
+      { sku: 'SKU-1877', name: 'Feather Wand Teaser', wh: 'YVR-1', avail: 6, point: 25, supplier: 'Kestrel Toys', po: 'PO-2307' },
+      { sku: 'SKU-3120', name: 'Timothy Hay Bundle, 1.5 kg', wh: 'YYC-1', avail: 12, point: 40, supplier: 'Prairie Forage Co.', po: 'PO-2308' },
+      { sku: 'SKU-2210', name: 'Seed and Millet Blend, 2 kg', wh: 'YVR-1', avail: 18, point: 30, supplier: 'Prairie Forage Co.', po: 'PO-2309' }
+    ];
+    var badge = { VIP: ['#EFF4FF', '#1849A9'], Repeat: ['#F2F4F7', '#344054'], New: ['#ECFDF3', '#067647'], 'At risk': ['#FFFAEB', '#B54708'] };
+    var custs = [
+      { ini: 'SR', name: 'Sam Rivera', pets: '2 dogs', seg: 'VIP', ltv: '$1,284.10', last: 'Today' },
+      { ini: 'PK', name: 'Priya Kaur', pets: '1 cat, 1 rabbit', seg: 'Repeat', ltv: '$642.75', last: 'Dec 2' },
+      { ini: 'ML', name: 'Marcus Lee', pets: 'Aquarium', seg: 'Repeat', ltv: '$918.40', last: 'Nov 29' },
+      { ini: 'AO', name: 'Ana Ortiz', pets: '1 parrot', seg: 'New', ltv: '$56.20', last: 'Dec 3' },
+      { ini: 'JB', name: 'Jordan Blake', pets: '3 cats', seg: 'At risk', ltv: '$1,102.00', last: 'Aug 30' }
+    ];
+
+    return {
+      navGroups: [
+        { label: 'Workspace', items: [item('overview', 'Overview')] },
+        { label: 'Finance', items: [item('finance', 'Ledger and P&L')] },
+        { label: 'Operations', items: [item('erp', 'Inventory and purchasing', '4')] },
+        { label: 'Customers', items: [item('crm', 'Accounts and support', '3')] },
+        { label: 'Insights', items: [item('analytics', 'Analytics')] }
+      ],
+      heading: cur.heading,
+      primaryAction: cur.action,
+      showKpis: ov,
+      showFinance: ov || tab === 'finance',
+      showLive: ov,
+      showErp: ov || tab === 'erp',
+      showCrm: ov || tab === 'crm',
+      showAnalytics: ov || tab === 'analytics',
+      queryName: cur.q[0], models: cur.q[1], queryMs: cur.q[2],
+      inspCls: s.insp ? 'insp-open' : '',
+      inspExpanded: s.insp ? 'true' : 'false',
+      inspHint: s.insp ? 'Hide' : 'Show',
+      toggleInsp: function () { self.setState({ insp: !self.state.insp }); },
+      notif: s.notif,
+      bellCls: s.bellRung ? (s.bellFlip ? 'swing-a' : 'swing-b') : '',
+      badgeCls: s.bellRung ? (s.bellFlip ? 'badge-a' : 'badge-b') : '',
+      titleCls: s.titleFlip ? 'title-a' : 'title-b',
+      barsLeave: function () { self.setState({ hover: 13, hovering: false }); },
+      hasToast: !!s.toast,
+      toastTitle: s.toast ? s.toast.title : '',
+      toastBody: s.toast ? s.toast.body : '',
+      closeToast: function () { clearTimeout(self.tt); self.setState({ toast: null }); },
+      kpis: [
+        { label: 'Net revenue', value: '$' + Math.round(412880 * s.kp).toLocaleString('en-US'), delta: '+8.4% vs Nov', ink: '#067647', bg: '#ECFDF3' },
+        { label: 'Orders', value: Math.round(4912 * s.kp).toLocaleString('en-US'), delta: '+6.1% vs Nov', ink: '#067647', bg: '#ECFDF3' },
+        { label: 'Average order value', value: '$' + (84.05 * s.kp).toFixed(2), delta: '+2.2% vs Nov', ink: '#067647', bg: '#ECFDF3' },
+        { label: 'Gross margin', value: (41.2 * s.kp).toFixed(1) + '%', delta: '−0.6 pts vs Nov', ink: '#B54708', bg: '#FFFAEB' },
+        { label: 'Active customers', value: Math.round(18240 * s.kp).toLocaleString('en-US'), delta: '1,240 new', ink: '#344054', bg: '#F2F4F7' },
+        { label: 'Inventory at cost', value: '$' + (1.26 * s.kp).toFixed(2) + 'M', delta: '2 warehouses', ink: '#344054', bg: '#F2F4F7' }
+      ],
+      bars: rev.map(function (v, i) { var on = i === h; return { delay: (0.1 + i * 0.03).toFixed(2) + 's', h: (v / 20 * 100).toFixed(1) + '%', value: money(v), tipCls: on && s.hovering ? 'tip-on' : '', op: s.hovering && !on ? '0.4' : '1', fill: on && s.hovering ? '#1849A9' : (i === 13 ? '#84ADFF' : '#175CD3'), aria: days[i] + ', ' + money(v) + (i === 13 ? ', today so far' : ''), hover: function () { self.setState({ hover: i, hovering: true }); } }; }),
+      hoverValue: money(rev[h]),
+      hoverLabel: days[h] + (h === 13 ? ' (today, so far)' : ''),
+      pl: [
+        { k: 'Gross sales', v: '$431,200', style: plRow },
+        { k: 'Refunds', v: '($9,140)', style: plRow },
+        { k: 'Discounts', v: '($9,180)', style: plRow },
+        { k: 'Net revenue', v: '$412,880', style: plSum },
+        { k: 'Cost of goods sold', v: '($242,770)', style: plRow },
+        { k: 'Gross profit · 41.2%', v: '$170,110', style: plSum },
+        { k: 'Shipping costs', v: '($18,400)', style: plRow },
+        { k: 'Payment processing fees', v: '($12,390)', style: plRow },
+        { k: 'Contribution margin', v: '$139,320', style: plSum.replace('border-bottom: 1px solid #D0D5DD', 'border-bottom: 0') }
+      ].map(function (r, i) { return { k: r.k, v: r.v, style: r.style + '; animation: plIn .4s cubic-bezier(.16,1,.3,1) both; animation-delay: ' + (0.2 + i * 0.05).toFixed(2) + 's' }; }),
+      journal: [
+        { src: 'Payment captured · #10482', dr: 'Cash clearing', cr: 'Sales revenue', amt: '$78.50' },
+        { src: 'Payment captured · #10482', dr: 'Cash clearing', cr: 'GST payable', amt: '$3.93' },
+        { src: 'Stock committed · #10482', dr: 'Cost of goods sold', cr: 'Inventory', amt: '$44.10' },
+        { src: 'Refund issued · #10455', dr: 'Sales returns', cr: 'Cash clearing', amt: '$14.50' }
+      ],
+      liveLabel: s.live ? 'Pause updates' : 'Resume updates',
+      liveState: s.live ? 'Updating live' : 'Paused',
+      livePressed: s.live ? 'false' : 'true',
+      dotClass: s.live ? 'ping' : '',
+      dotColor: s.live ? '#067647' : '#98A2B3',
+      toggleLive: function () { self.setState({ live: !self.state.live }); },
+      online: s.online, carts: s.carts,
+      feed: s.feed.map(function (e, i) { return Object.assign({}, e, { cls: i === 0 && s.ticks > 0 ? (s.flip ? 'row-a' : 'row-b') : '' }); }),
+      reorder: R.map(function (r) {
+        var done = !!s.drafted[r.sku], busy = !!s.busy[r.sku];
+        var crit = r.avail <= 5;
+        return { sku: r.sku, name: r.name, wh: r.wh, avail: r.avail, point: r.point, supplier: r.supplier, ink: crit ? '#B42318' : '#B54708', bg: crit ? '#FEF3F2' : '#FFFAEB', done: done, busy: busy, btn: busy ? 'Drafting…' : (done ? r.po + ' drafted' : 'Draft PO'), btnStyle: done ? btnDone : btnIdle,
+          act: function () {
+            if (busy) return;
+            if (done) { var u = Object.assign({}, self.state.drafted); delete u[r.sku]; self.setState({ drafted: u }); return; }
+            var b = Object.assign({}, self.state.busy); b[r.sku] = true; self.setState({ busy: b });
+            setTimeout(function () {
+              var b2 = Object.assign({}, self.state.busy); delete b2[r.sku];
+              var d = Object.assign({}, self.state.drafted); d[r.sku] = true;
+              self.setState({ busy: b2, drafted: d, toast: { title: 'Purchase order ' + r.po + ' drafted', body: r.supplier + ' · ' + (r.point * 2 - r.avail) + ' units of ' + r.sku + '. Awaiting approval.' } });
+              clearTimeout(self.tt);
+              self.tt = setTimeout(function () { self.setState({ toast: null }); }, 4000);
+            }, 750);
+          } };
+      }),
+      pos: [
+        { id: 'PO-2291', who: 'Trailhead Foods · 24 × SKU-1042', amt: '$936.00', status: 'Received', bg: '#ECFDF3', ink: '#067647' },
+        { id: 'PO-2302', who: 'Northwood Pet Supply · 3 lines', amt: '$4,180.00', status: 'In transit', bg: '#EFF4FF', ink: '#1849A9' },
+        { id: 'PO-2304', who: 'Aqua Habitat Ltd. · 2 lines', amt: '$7,420.00', status: 'Approved', bg: '#FFFAEB', ink: '#B54708' },
+        { id: 'PO-2305', who: 'Kestrel Toys · 5 lines', amt: '$1,265.00', status: 'Draft', bg: '#F2F4F7', ink: '#344054' }
+      ],
+      segments: [
+        { label: 'New · last 30 days', value: '1,240', note: 'First order this month' },
+        { label: 'Repeat', value: '6,880', note: '2+ orders in 12 months' },
+        { label: 'VIP', value: '412', note: 'Over $1,000 lifetime' },
+        { label: 'At risk', value: '2,105', note: 'No order in 90 days' }
+      ],
+      customers: custs.map(function (c) { return Object.assign({}, c, { bg: badge[c.seg][0], ink: badge[c.seg][1] }); }),
+      tickets: [
+        { subject: 'Where is my order?', age: '12 min', who: 'Jordan Blake', link: 'Order #10471' },
+        { subject: 'Wrong bag size delivered', age: '1 h', who: 'Priya Kaur', link: 'Order #10455' },
+        { subject: 'Change delivery address', age: '3 h', who: 'Ana Ortiz', link: 'Order #10479' }
+      ],
+      funnel: [
+        { step: 'Sessions', n: '48,200', pct: '100%', w: '100%', delay: '.1s' },
+        { step: 'Viewed a product', n: '21,900', pct: '45.4%', w: '45.4%', delay: '.16s' },
+        { step: 'Added to cart', n: '6,120', pct: '12.7%', w: '12.7%', delay: '.22s' },
+        { step: 'Started checkout', n: '3,410', pct: '7.1%', w: '7.1%', delay: '.28s' },
+        { step: 'Ordered', n: '2,870', pct: '5.95%', w: '5.95%', delay: '.34s' }
+      ],
+      top: [
+        { name: 'Trailhead Salmon Kibble, 12 kg', units: '612', rev: '$39,168' },
+        { name: 'Planted Aquarium Starter Kit', units: '96', rev: '$18,144' },
+        { name: 'Orthopedic Bolster Bed, Large', units: '141', rev: '$16,779' },
+        { name: 'Ceramic Water Fountain, 2 L', units: '288', rev: '$13,824' },
+        { name: 'Rope Tug Toy, Heavy-Duty', units: '540', rev: '$7,830' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

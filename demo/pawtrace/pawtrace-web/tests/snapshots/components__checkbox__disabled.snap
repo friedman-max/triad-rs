@@ -1,0 +1,12 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<label class="checkbox">
+  <input type="checkbox" name="subscribe" value="true" disabled>
+  <span class="checkbox-text">
+    <span>
+      Subscribe and save 5%
+    </span>
+  </span>
+</label>

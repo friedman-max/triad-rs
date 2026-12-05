@@ -480,10 +480,26 @@ async fn dev_dashboard_shows_streams_and_the_log() {
     let html = String::from_utf8_lossy(&html);
     assert!(html.contains("triad dev dashboard"));
     assert!(
-        html.contains("waiting at position"),
+        !html.contains("<script>"),
+        "no inline script: a web app's `script-src 'self'` policy would block it"
+    );
+    assert!(
+        html.contains("Components"),
+        "the gallery tab, shown when the app has one"
+    );
+    let request = Request::builder()
+        .uri("/_triad/dashboard.js")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let script = response.into_body().collect().await.unwrap().to_bytes();
+    let script = String::from_utf8_lossy(&script);
+    assert!(
+        script.contains("waiting at position"),
         "the log tab should be able to show a reader stopped on a gap"
     );
-    assert!(html.contains("projection lag"));
+    assert!(script.contains("projection lag"));
 
     let (_, _, routes) = send(&app, "GET", "/_triad/routes", None).await;
     assert_eq!(
@@ -514,6 +530,100 @@ async fn dev_dashboard_shows_streams_and_the_log() {
     let (status, ct, _) = send(&app, "GET", "/_triad/streams/Nope/a1", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(ct, "application/problem+json");
+}
+
+#[tokio::test]
+async fn dev_dashboard_traces_an_event_through_its_causes_and_effects() {
+    let rt = Arc::new(Runtime::new(&bank::app(), MemoryStore::new()));
+    let app = triad_http::Api::new(Arc::clone(&rt))
+        .aggregate::<Account>()
+        .dev_dashboard()
+        .build();
+    let open = json!({"Open": {"owner": "alice", "overdraft_limit_cents": 0}});
+    let (status, _, out) = send(&app, "POST", "/accounts/a1/commands", Some(open)).await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    let (_, _, log) = send(&app, "GET", "/_triad/log", None).await;
+    let opened = log["records"][0]["event_id"].as_str().unwrap().to_owned();
+    // What a process does: a command caused by an event, sent as the process.
+    let mut ctx = Ctx::new(0);
+    ctx.actor = Some("process:welcome".into());
+    ctx.causation_id = Some(opened);
+    rt.execute::<Account>(
+        &"a1".to_owned(),
+        &AccountCommand::Deposit {
+            amount_cents: std::num::NonZeroU64::new(100).unwrap(),
+        },
+        &ctx,
+    )
+    .await
+    .unwrap();
+    // An unrelated event is not in the chain.
+    let open = json!({"Open": {"owner": "bob", "overdraft_limit_cents": 0}});
+    send(&app, "POST", "/accounts/b1/commands", Some(open)).await;
+
+    let (status, _, trace) = send(&app, "GET", "/_triad/trace/2", None).await;
+    assert_eq!(status, StatusCode::OK, "{trace}");
+    assert_eq!(trace["root"], 1);
+    assert_eq!(trace["complete"], true);
+    let events = trace["events"].as_array().unwrap();
+    assert_eq!(events.len(), 2, "{trace}");
+    assert_eq!(events[0]["event_type"], "Opened");
+    assert_eq!(events[0]["depth"], 0);
+    assert_eq!(events[0]["commands"], json!(["Account.Open"]));
+    assert!(events[0]["process"].is_null());
+    assert_eq!(events[1]["depth"], 1);
+    assert_eq!(events[1]["focus"], true);
+    assert_eq!(events[1]["process"], "welcome");
+    assert_eq!(events[1]["commands"], json!(["Account.Deposit"]));
+    assert!(events[1]["projections"].is_array());
+
+    let (status, ct, _) = send(&app, "GET", "/_triad/trace/9", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(ct, "application/problem+json");
+}
+
+#[tokio::test]
+async fn dev_dashboard_serves_catalog_source_and_nothing_else() {
+    let app = api(true);
+    let (status, _, model) = send(&app, "GET", "/_triad/model", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let at = model["aggregates"][0]["scenarios"][0]["source"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(at.starts_with("examples/bank/"), "{at}");
+    // Tests run in crates/triad-http; the route finds the file from the workspace root.
+    let (status, _, source) = send(&app, "GET", &format!("/_triad/source?at={at}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{source}");
+    assert!(source["code"].as_str().unwrap().contains("scenario("));
+    assert!(
+        source["html"]
+            .as_str()
+            .unwrap()
+            .contains("<span class=\"hl-s\">")
+    );
+    assert!(source["start"].as_u64() <= source["line"].as_u64());
+    for at in ["Cargo.toml:1", "/etc/passwd:1", "../x.rs:1"] {
+        let (status, _, body) = send(&app, "GET", &format!("/_triad/source?at={at}"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{at}: {body}");
+        assert_eq!(body["code"], "triad.not_found");
+    }
+}
+
+#[tokio::test]
+async fn dev_dashboard_draws_the_flow() {
+    let app = api(true);
+    let request = Request::builder()
+        .uri("/_triad/flow.svg?on=decide,log")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "image/svg+xml");
+    let svg = response.into_body().collect().await.unwrap().to_bytes();
+    let svg = String::from_utf8_lossy(&svg);
+    assert!(svg.contains("<style>"));
+    assert!(svg.contains("data-stage=\"log\" class=\"flow-stage flow-on\""));
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -1,0 +1,29 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<ul class="cart-lines">
+  <li class="cart-line" aria-busy="true">
+    <span class="cart-line-tile" aria-hidden="true">
+      <svg class="icon" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/>
+      </svg>
+    </span>
+    <span class="cart-line-main">
+      <a class="cart-line-name" href="/products/SKU-2010">
+        SKU-2010
+      </a>
+      <span class="badge tone-info">
+        Checking stock…
+      </span>
+    </span>
+    <span class="cart-line-controls">
+      <span class="qty-readonly">
+        × 1
+      </span>
+    </span>
+    <span class="cart-line-total">
+      —
+    </span>
+  </li>
+</ul>

@@ -14,6 +14,13 @@ pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'
      style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; \
      frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
+/// [`CONTENT_SECURITY_POLICY`] with same-origin framing allowed (`frame-ancestors 'self'`), for
+/// debug pages the dev dashboard at `/_triad` shows in a frame: the component gallery, a guided
+/// tour. Set it on the response yourself; the layer keeps a policy that is already there.
+pub const FRAMEABLE_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'unsafe-eval'; \
+     style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; \
+     frame-ancestors 'self'; base-uri 'self'; form-action 'self'";
+
 pub(crate) async fn layer(request: Request, next: Next) -> Response {
     if !is_safe(request.method()) {
         if let Err(reason) = same_site_datastar(request.headers()) {
@@ -71,6 +78,15 @@ fn same_site_datastar(headers: &HeaderMap) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_frameable_policy_differs_only_in_who_may_frame() {
+        assert_eq!(
+            FRAMEABLE_CONTENT_SECURITY_POLICY
+                .replace("frame-ancestors 'self'", "frame-ancestors 'none'"),
+            CONTENT_SECURITY_POLICY
+        );
+    }
 
     fn headers(list: &[(&'static str, &'static str)]) -> HeaderMap {
         let mut map = HeaderMap::new();

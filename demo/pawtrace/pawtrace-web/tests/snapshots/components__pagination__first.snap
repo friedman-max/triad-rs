@@ -1,0 +1,20 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<nav class="pagination" aria-label="Pagination">
+  <a class="page-link" href="/admin/orders?status=paid&amp;page=1" aria-label="Page 1" aria-current="page">
+    1
+  </a>
+  <a class="page-link" href="/admin/orders?status=paid&amp;page=2" aria-label="Page 2">
+    2
+  </a>
+  <a class="page-link" href="/admin/orders?status=paid&amp;page=3" aria-label="Page 3">
+    3
+  </a>
+  <a class="page-link" href="/admin/orders?status=paid&amp;page=2" aria-label="Next page">
+    <svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 12h14M13 6l6 6-6 6"/>
+    </svg>
+  </a>
+</nav>

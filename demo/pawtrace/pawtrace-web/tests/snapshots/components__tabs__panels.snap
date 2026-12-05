@@ -1,0 +1,32 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="tabs-panels" data-signals="{_tab_product: 'about'}">
+  <div class="tabs" role="group" aria-label="Product details">
+    <button class="tab" type="button" aria-controls="product-about" aria-pressed="true" data-attr:aria-pressed="$_tab_product === 'about'" data-on:click="$_tab_product = 'about'">
+      About
+    </button>
+    <button class="tab" type="button" aria-controls="product-feeding" aria-pressed="false" data-attr:aria-pressed="$_tab_product === 'feeding'" data-on:click="$_tab_product = 'feeding'">
+      Feeding guide
+    </button>
+    <button class="tab" type="button" aria-controls="product-reviews" aria-pressed="false" data-attr:aria-pressed="$_tab_product === 'reviews'" data-on:click="$_tab_product = 'reviews'">
+      Reviews
+    </button>
+  </div>
+  <div class="tab-panel" id="product-about" data-show="$_tab_product === 'about'">
+    <p class="muted">
+      Wild-caught salmon is the first ingredient.
+    </p>
+  </div>
+  <div class="tab-panel" id="product-feeding" style="display: none" data-show="$_tab_product === 'feeding'">
+    <p class="muted">
+      A 20 kg adult dog eats about 300 g a day.
+    </p>
+  </div>
+  <div class="tab-panel" id="product-reviews" style="display: none" data-show="$_tab_product === 'reviews'">
+    <p class="muted">
+      4.8 out of 5 from 312 reviews.
+    </p>
+  </div>
+</div>

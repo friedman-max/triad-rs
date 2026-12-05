@@ -1,0 +1,10 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="field">
+  <label class="field-label" for="name">
+    Full name
+  </label>
+  <input class="input" id="name" name="name" type="text" value="Maya Chen" autocomplete="name">
+</div>

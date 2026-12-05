@@ -1,0 +1,7 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<a class="link link-subtle" href="/admin/purchase-orders">
+  View all
+</a>

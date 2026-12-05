@@ -1,0 +1,6 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<textarea class="input input-multiline" id="body" name="body" rows="3" placeholder="What did you talk about?" aria-label="Note">
+</textarea>

@@ -1,0 +1,253 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<figure class="chart">
+  <svg class="chart-svg" role="img" aria-label="Orders by channel" viewBox="0 0 640 240">
+    <g class="chart-grid">
+      <line x1="52" x2="584" y1="212.0" y2="212.0">
+      </line>
+      <text class="chart-tick" x="44" y="216.0" text-anchor="end">
+        0
+      </text>
+      <line x1="52" x2="584" y1="162.0" y2="162.0">
+      </line>
+      <text class="chart-tick" x="44" y="166.0" text-anchor="end">
+        25
+      </text>
+      <line x1="52" x2="584" y1="112.0" y2="112.0">
+      </line>
+      <text class="chart-tick" x="44" y="116.0" text-anchor="end">
+        50
+      </text>
+      <line x1="52" x2="584" y1="62.0" y2="62.0">
+      </line>
+      <text class="chart-tick" x="44" y="66.0" text-anchor="end">
+        75
+      </text>
+      <line x1="52" x2="584" y1="12.0" y2="12.0">
+      </line>
+      <text class="chart-tick" x="44" y="16.0" text-anchor="end">
+        100
+      </text>
+    </g>
+    <text class="chart-tick" x="52.0" y="232" text-anchor="middle">
+      Nov 1
+    </text>
+    <text class="chart-tick" x="229.3" y="232" text-anchor="middle">
+      Nov 3
+    </text>
+    <text class="chart-tick" x="406.7" y="232" text-anchor="middle">
+      Nov 5
+    </text>
+    <text class="chart-tick" x="584.0" y="232" text-anchor="middle">
+      Nov 7
+    </text>
+    <path class="chart-line" style="stroke: var(--chart-1)" d="M52.0 128.0 L140.7 116.0 L229.3 122.0 L318.0 108.0 L406.7 96.0 L495.3 90.0 L584.0 80.0" pathLength="1">
+    </path>
+    <circle class="chart-dot" cx="584.0" cy="80.0" r="4" style="fill: var(--chart-1)">
+    </circle>
+    <text class="chart-end" x="592.0" y="84.0">
+      66
+    </text>
+    <path class="chart-line" style="stroke: var(--chart-2)" d="M52.0 176.0 L140.7 174.0 L229.3 170.0 L318.0 172.0 L406.7 164.0 L495.3 160.0 L584.0 162.0" pathLength="1">
+    </path>
+    <circle class="chart-dot" cx="584.0" cy="162.0" r="4" style="fill: var(--chart-2)">
+    </circle>
+    <text class="chart-end" x="592.0" y="166.0">
+      25
+    </text>
+    <g class="chart-col">
+      <title>
+        Nov 1
+Web: 42
+Repeat delivery: 18
+      </title>
+      <rect x="52.0" y="12" width="88.7" height="200">
+      </rect>
+      <line x1="52.0" x2="52.0" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 2
+Web: 48
+Repeat delivery: 19
+      </title>
+      <rect x="96.3" y="12" width="88.7" height="200">
+      </rect>
+      <line x1="140.7" x2="140.7" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 3
+Web: 45
+Repeat delivery: 21
+      </title>
+      <rect x="185.0" y="12" width="88.7" height="200">
+      </rect>
+      <line x1="229.3" x2="229.3" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 4
+Web: 52
+Repeat delivery: 20
+      </title>
+      <rect x="273.7" y="12" width="88.7" height="200">
+      </rect>
+      <line x1="318.0" x2="318.0" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 5
+Web: 58
+Repeat delivery: 24
+      </title>
+      <rect x="362.3" y="12" width="88.7" height="200">
+      </rect>
+      <line x1="406.7" x2="406.7" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 6
+Web: 61
+Repeat delivery: 26
+      </title>
+      <rect x="451.0" y="12" width="88.7" height="200">
+      </rect>
+      <line x1="495.3" x2="495.3" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 7
+Web: 66
+Repeat delivery: 25
+      </title>
+      <rect x="539.7" y="12" width="88.7" height="200">
+      </rect>
+      <line x1="584.0" x2="584.0" y1="12" y2="212">
+      </line>
+    </g>
+  </svg>
+  <ul class="chart-legend">
+    <li>
+      <span class="key key-line" style="--key: var(--chart-1)">
+      </span>
+      Web
+    </li>
+    <li>
+      <span class="key key-line" style="--key: var(--chart-2)">
+      </span>
+      Repeat delivery
+    </li>
+  </ul>
+  <details class="chart-table">
+    <summary>
+      Show as a table
+    </summary>
+    <div class="table-scroll">
+      <table class="table table-compact">
+        <caption class="sr-only">
+          Orders by channel
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">
+            </th>
+            <th class="num" scope="col">
+              Web
+            </th>
+            <th class="num" scope="col">
+              Repeat delivery
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">
+              Nov 1
+            </th>
+            <td class="num">
+              42
+            </td>
+            <td class="num">
+              18
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 2
+            </th>
+            <td class="num">
+              48
+            </td>
+            <td class="num">
+              19
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 3
+            </th>
+            <td class="num">
+              45
+            </td>
+            <td class="num">
+              21
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 4
+            </th>
+            <td class="num">
+              52
+            </td>
+            <td class="num">
+              20
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 5
+            </th>
+            <td class="num">
+              58
+            </td>
+            <td class="num">
+              24
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 6
+            </th>
+            <td class="num">
+              61
+            </td>
+            <td class="num">
+              26
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 7
+            </th>
+            <td class="num">
+              66
+            </td>
+            <td class="num">
+              25
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+</figure>

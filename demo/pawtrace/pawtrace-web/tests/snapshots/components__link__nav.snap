@@ -1,0 +1,7 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<a class="nav-link" href="/c/dogs">
+  Dogs
+</a>

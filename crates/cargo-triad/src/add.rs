@@ -1,5 +1,6 @@
 //! `cargo triad add aggregate <Name>`: write a new aggregate module that passes the gate, and
-//! register it in the project's `App`.
+//! register it in the project's `App`. `cargo triad add component <name>`: write a gallery
+//! component with examples and a snapshot test, and list it in `components::gallery()`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ cargo triad add: generate model code in the current project
 
 USAGE
   cargo triad add aggregate <Name> [--state-stored]
+  cargo triad [-p PKG] add component <name>
 
 Writes src/<name>.rs: an aggregate with one command, one event, two errors and a scenario for
 each outcome, using the DomainError and Variants derives. Then adds `pub mod <name>;` and
@@ -22,9 +24,16 @@ NAME is UpperCamelCase (`Invoice`, `LineItem`). The module and the error-code pr
 snake_case form (`line_item`, `line_item.already_exists`).
 
   --state-stored    register it as StateStored (one state row) instead of EventSourced
+
+`add component` writes src/components/<name>.rs in the web app (the package that depends on
+triad-rs-web; pick one with -p): a props struct, a variant enum, the render function, a
+`component()` gallery entry with two examples, and an insta snapshot test. Then it adds
+`pub mod <name>;` and `.component(<name>::component())` to src/components/mod.rs, creating that
+file with a `gallery()` function when it is missing. NAME is snake_case (`stock_card`).
 ";
 
 const TEMPLATE: &str = include_str!("../templates/add/aggregate.rs.tmpl");
+const COMPONENT_TEMPLATE: &str = include_str!("../templates/add/component.rs.tmpl");
 
 /// `cargo triad add ...`.
 ///
@@ -42,9 +51,13 @@ pub fn run(
     let mut name: Option<&str> = None;
     let mut state_stored = false;
     let (kind, rest) = args.split_first().ok_or("missing what to add")?;
+    if kind == "component" {
+        return run_component(rest, package, manifest_path);
+    }
     if kind != "aggregate" {
         return Err(format!(
-            "`cargo triad add {kind}` is not supported; try `cargo triad add aggregate <Name>`"
+            "`cargo triad add {kind}` is not supported; try `cargo triad add aggregate <Name>` \
+             or `cargo triad add component <name>`"
         ));
     }
     for arg in rest {
@@ -119,19 +132,186 @@ pub fn add_aggregate(
     Ok(relative)
 }
 
+fn run_component(
+    args: &[String],
+    package: Option<&str>,
+    manifest_path: Option<&Path>,
+) -> Result<u8, String> {
+    let name = match args {
+        [name] if !name.starts_with('-') => name.as_str(),
+        _ => return Err("usage: cargo triad add component <name>".to_owned()),
+    };
+    validate_component_name(name)?;
+    let dir = project::locate_web(package, manifest_path)?;
+    let file = add_component(&dir, name)?;
+    println!(
+        "Created {} with two examples and a snapshot test.",
+        dir.join(&file).display()
+    );
+    let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
+    for (crate_name, line) in [
+        (
+            "insta",
+            "insta = \"1\"            # under [dev-dependencies]",
+        ),
+        ("schemars", "schemars = \"1\""),
+        (
+            "serde",
+            "serde = { version = \"1\", features = [\"derive\"] }",
+        ),
+    ] {
+        if !manifest.contains(&format!("{crate_name} "))
+            && !manifest.contains(&format!("{crate_name}."))
+        {
+            println!("Add to Cargo.toml: {line}");
+        }
+    }
+    println!(
+        "\nNext:\n  cargo test (the first run writes the snapshots; review them with `cargo insta review`)\n  \
+         open /_triad/components/{name} in a debug build"
+    );
+    Ok(0)
+}
+
+/// Writes `src/components/<name>.rs` under `dir` and lists it in `src/components/mod.rs`
+/// (created when missing). Returns the path written, relative to `dir`.
+///
+/// # Errors
+/// The component exists already, or a filesystem error.
+pub fn add_component(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let components = dir.join("src/components");
+    let relative = PathBuf::from("src/components").join(format!("{name}.rs"));
+    let path = dir.join(&relative);
+    if path.exists() {
+        return Err(format!(
+            "{} already exists; pick another name or remove it",
+            path.display()
+        ));
+    }
+    let mod_path = components.join("mod.rs");
+    let existing = fs::read_to_string(&mod_path).ok();
+    if existing
+        .as_deref()
+        .is_some_and(|m| m.contains(&format!("mod {name};")))
+    {
+        return Err(format!(
+            "src/components/mod.rs already declares `mod {name};`; pick another name"
+        ));
+    }
+    fs::create_dir_all(&components).map_err(|e| format!("{}: {e}", components.display()))?;
+    let source = COMPONENT_TEMPLATE
+        .replace("{{Name}}", &camel_case(name))
+        .replace("{{name}}", name)
+        .replace("{{css}}", &name.replace('_', "-"));
+    fs::write(&path, source).map_err(|e| format!("{}: {e}", path.display()))?;
+
+    let register = format!(".component({name}::component())");
+    let updated = match existing {
+        Some(current) => register_in_chain(&current, name, ".component(", &register),
+        None => Some(format!(
+            "//! The component gallery: every component, listed once.\n\
+             //!\n\
+             //! Mount it with `WebApp::gallery(components::gallery())`; release builds ignore it.\n\
+             \n\
+             pub mod {name};\n\
+             \n\
+             use triad_web::gallery::Gallery;\n\
+             \n\
+             /// Every component, in the order the gallery lists them.\n\
+             #[must_use]\n\
+             pub fn gallery() -> Gallery {{\n    \
+                 Gallery::new()\n        \
+                     {register}\n\
+             }}\n"
+        )),
+    };
+    match updated {
+        Some(text) => {
+            fs::write(&mod_path, text).map_err(|e| format!("{}: {e}", mod_path.display()))?;
+            println!("Listed `{name}` in src/components/mod.rs.");
+        }
+        None => println!(
+            "Could not find the gallery chain. Add these to src/components/mod.rs yourself:\n  \
+             pub mod {name};\n  Gallery::new(){register}"
+        ),
+    }
+    Ok(relative)
+}
+
+/// Validates a component name: snake_case ASCII, starting with a letter, at most 64 characters.
+///
+/// # Errors
+/// A message saying what is wrong with it.
+pub fn validate_component_name(name: &str) -> Result<(), String> {
+    let starts_lower = name.chars().next().is_some_and(|c| c.is_ascii_lowercase());
+    let ok_chars = name
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if !starts_lower || !ok_chars || name.len() > 64 || name.contains("__") || name.ends_with('_') {
+        return Err(format!(
+            "`{name}` is not a snake_case function name (lowercase ASCII letters, digits and \
+             single underscores, starting with a letter), for example `badge` or `stock_card`"
+        ));
+    }
+    if [
+        "mod",
+        "component",
+        "gallery",
+        "type",
+        "fn",
+        "self",
+        "super",
+        "crate",
+    ]
+    .contains(&name)
+    {
+        return Err(format!(
+            "`{name}` is a Rust keyword or a name the gallery uses"
+        ));
+    }
+    Ok(())
+}
+
+/// `stock_card` → `StockCard`.
+#[must_use]
+pub fn camel_case(name: &str) -> String {
+    name.split('_')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_ascii_uppercase().to_string() + chars.as_str()
+            })
+        })
+        .collect()
+}
+
 /// `lib` with `pub mod <module>;` and the registration added, or `None` when the `App` chain
 /// is not in a recognizable shape (no `.aggregate::<` call ending a line).
 #[must_use]
 pub fn register_in_lib(lib: &str, module: &str, register: &str) -> Option<String> {
+    register_in_chain(lib, module, ".aggregate::<", register)
+}
+
+/// `source` with `pub mod <module>;` and `register` added after the last call that starts with
+/// `marker` (`.aggregate::<`, `.component(`), or `None` when there is no such call.
+#[must_use]
+pub fn register_in_chain(
+    source: &str,
+    module: &str,
+    marker: &str,
+    register: &str,
+) -> Option<String> {
+    let lib = source;
     let mut lines: Vec<String> = lib.lines().map(str::to_owned).collect();
 
-    // The registration goes after the last `.aggregate::<...>(...)` call, at its indentation.
-    let start = lines.iter().rposition(|l| l.contains(".aggregate::<"))?;
+    // The registration goes after the last `marker` call, at its indentation.
+    let start = lines.iter().rposition(|l| l.contains(marker))?;
     let mut depth = 0i32;
     let mut end = None;
     for (index, line) in lines.iter().enumerate().skip(start) {
         let from = if index == start {
-            line.find(".aggregate::<").unwrap_or(0)
+            line.find(marker).unwrap_or(0)
         } else {
             0
         };
@@ -240,7 +420,41 @@ pub fn snake_case(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{register_in_lib, snake_case, validate_aggregate_name};
+    use super::{
+        camel_case, register_in_chain, register_in_lib, snake_case, validate_aggregate_name,
+        validate_component_name,
+    };
+
+    #[test]
+    fn component_names() {
+        assert!(validate_component_name("stock_card").is_ok());
+        assert!(validate_component_name("badge2").is_ok());
+        for bad in ["StockCard", "stock-card", "_x", "x_", "a__b", "mod", ""] {
+            assert!(validate_component_name(bad).is_err(), "{bad}");
+        }
+        assert_eq!(camel_case("stock_card"), "StockCard");
+        assert_eq!(camel_case("badge"), "Badge");
+    }
+
+    #[test]
+    fn components_are_added_to_the_gallery_chain() {
+        let source = "pub mod badge;\n\nuse triad_web::gallery::Gallery;\n\npub fn gallery() -> Gallery {\n    Gallery::new()\n        .component(badge::component())\n}\n";
+        let updated = register_in_chain(
+            source,
+            "stock_card",
+            ".component(",
+            ".component(stock_card::component())",
+        )
+        .expect("registered");
+        assert!(
+            updated.contains("pub mod badge;\npub mod stock_card;"),
+            "{updated}"
+        );
+        assert!(
+            updated.contains("        .component(badge::component())\n        .component(stock_card::component())\n}"),
+            "{updated}"
+        );
+    }
 
     #[test]
     fn names() {

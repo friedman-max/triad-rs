@@ -1,0 +1,10 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<svg class="sparkline" role="img" aria-label="Revenue, last 14 days, rising" viewBox="0 0 120 32">
+  <path class="spark-line" d="M4.0 28.0 L12.6 25.2 L21.2 26.6 L29.8 22.3 L38.5 19.9 L47.1 23.3 L55.7 17.4 L64.3 14.6 L72.9 16.0 L81.5 12.6 L90.2 9.6 L98.8 11.4 L107.4 6.6 L116.0 4.0">
+  </path>
+  <circle class="spark-dot" cx="116.0" cy="4.0" r="3">
+  </circle>
+</svg>

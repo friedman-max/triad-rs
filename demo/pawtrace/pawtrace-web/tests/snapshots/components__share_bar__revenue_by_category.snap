@@ -1,0 +1,142 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<figure class="chart chart-share">
+  <svg class="chart-svg" role="img" aria-label="Revenue by category: Dog 47%, Cat 33%, Fish 10%, Bird 6%, Small pets 4%" viewBox="0 0 640 28">
+    <g class="chart-bar">
+      <title>
+        Dog: $18,420 (47%)
+      </title>
+      <rect class="chart-mark" x="0.0" y="0" width="295.2" height="28" rx="4" style="fill: var(--chart-1)">
+      </rect>
+      <text class="chart-inside" x="8.0" y="18" style="fill: var(--chart-ink-1)">
+        47%
+      </text>
+    </g>
+    <g class="chart-bar">
+      <title>
+        Cat: $12,960 (33%)
+      </title>
+      <rect class="chart-mark" x="297.2" y="0" width="207.7" height="28" rx="4" style="fill: var(--chart-2)">
+      </rect>
+      <text class="chart-inside" x="305.2" y="18" style="fill: var(--chart-ink-2)">
+        33%
+      </text>
+    </g>
+    <g class="chart-bar">
+      <title>
+        Fish: $4,110 (10%)
+      </title>
+      <rect class="chart-mark" x="506.8" y="0" width="65.9" height="28" rx="4" style="fill: var(--chart-3)">
+      </rect>
+      <text class="chart-inside" x="514.8" y="18" style="fill: var(--chart-ink-3)">
+        10%
+      </text>
+    </g>
+    <g class="chart-bar">
+      <title>
+        Bird: $2,380 (6%)
+      </title>
+      <rect class="chart-mark" x="574.7" y="0" width="38.1" height="28" rx="4" style="fill: var(--chart-4)">
+      </rect>
+    </g>
+    <g class="chart-bar">
+      <title>
+        Small pets: $1,570 (4%)
+      </title>
+      <rect class="chart-mark" x="614.8" y="0" width="25.2" height="28" rx="4" style="fill: var(--chart-5)">
+      </rect>
+    </g>
+  </svg>
+  <ul class="chart-legend">
+    <li>
+      <span class="key" style="--key: var(--chart-1)">
+      </span>
+      Dog
+    </li>
+    <li>
+      <span class="key" style="--key: var(--chart-2)">
+      </span>
+      Cat
+    </li>
+    <li>
+      <span class="key" style="--key: var(--chart-3)">
+      </span>
+      Fish
+    </li>
+    <li>
+      <span class="key" style="--key: var(--chart-4)">
+      </span>
+      Bird
+    </li>
+    <li>
+      <span class="key" style="--key: var(--chart-5)">
+      </span>
+      Small pets
+    </li>
+  </ul>
+  <details class="chart-table">
+    <summary>
+      Show as a table
+    </summary>
+    <div class="table-scroll">
+      <table class="table table-compact">
+        <caption class="sr-only">
+          Revenue by category
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">
+            </th>
+            <th class="num" scope="col">
+              Amount
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">
+              Dog
+            </th>
+            <td class="num">
+              $18,420
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Cat
+            </th>
+            <td class="num">
+              $12,960
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Fish
+            </th>
+            <td class="num">
+              $4,110
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Bird
+            </th>
+            <td class="num">
+              $2,380
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Small pets
+            </th>
+            <td class="num">
+              $1,570
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+</figure>

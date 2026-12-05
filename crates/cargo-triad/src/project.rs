@@ -167,6 +167,72 @@ pub fn locate(package: Option<&str>, manifest_path: Option<&Path>) -> Result<Tar
     select(&found, package, &cwd)
 }
 
+/// Finds the web app package (one that depends on `triad-rs-web`): `-p PKG`, else the package of
+/// the current directory, else the only one. Returns its directory.
+///
+/// # Errors
+/// No project, no web package, or several and none picked.
+pub fn locate_web(package: Option<&str>, manifest_path: Option<&Path>) -> Result<PathBuf, String> {
+    let meta = metadata(manifest_path)?;
+    let cwd = std::env::current_dir().map_err(|e| format!("cannot read the current dir: {e}"))?;
+    let cwd = cwd.canonicalize().unwrap_or(cwd);
+    let web: Vec<(String, PathBuf)> = web_packages(&meta)
+        .into_iter()
+        .map(|(name, dir)| {
+            let dir = dir.canonicalize().unwrap_or(dir);
+            (name, dir)
+        })
+        .collect();
+    if let Some(wanted) = package {
+        return web
+            .into_iter()
+            .find(|(name, _)| name == wanted)
+            .map(|(_, dir)| dir)
+            .ok_or_else(|| format!("`{wanted}` is not a package that depends on triad-rs-web"));
+    }
+    if let Some((_, dir)) = web.iter().find(|(_, dir)| cwd.starts_with(dir)) {
+        return Ok(dir.clone());
+    }
+    match web.as_slice() {
+        [(_, dir)] => Ok(dir.clone()),
+        [] => Err(
+            "no package here depends on triad-rs-web; components live in a web app \
+                   (`cargo triad new <name> --with web`)"
+                .to_owned(),
+        ),
+        several => Err(format!(
+            "several web packages; pick one with -p: {}",
+            several
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+/// Packages in `metadata` that depend on `triad-rs-web`, with their directories.
+#[must_use]
+pub fn web_packages(metadata: &Value) -> Vec<(String, PathBuf)> {
+    metadata["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|package| {
+            package["dependencies"]
+                .as_array()
+                .is_some_and(|d| d.iter().any(|d| d["name"] == "triad-rs-web"))
+        })
+        .map(|package| {
+            let manifest = Path::new(package["manifest_path"].as_str().unwrap_or_default());
+            (
+                package["name"].as_str().unwrap_or_default().to_owned(),
+                manifest.parent().unwrap_or(Path::new(".")).to_path_buf(),
+            )
+        })
+        .collect()
+}
+
 /// Builds the target's binary and returns its path.
 ///
 /// # Errors

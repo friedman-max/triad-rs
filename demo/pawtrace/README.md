@@ -1,0 +1,167 @@
+# Pawtrace
+
+Pawtrace is a pet shop and its back office, built on triad-rs. It is the framework's demo:
+the shop, the admin and the inspector at `/_triad` all run on one event log.
+
+| Folder | What it is |
+|---|---|
+| [`pawtrace`](pawtrace) | The domain: 8 aggregates, 3 processes, projections and queries. Pure Rust, no IO |
+| [`pawtrace-triad`](pawtrace-triad) | The model binary, for `cargo triad -p pawtrace-triad describe` or `check` |
+| [`pawtrace-web`](pawtrace-web) | The web app: Maud pages, Datastar, the component gallery ([README](pawtrace-web/README.md)) |
+| [`docker`](docker) | A Dockerfile and Compose for the app and Postgres ([README](docker/README.md)) |
+| [`design`](design) | The design files the pages were built from |
+| [`PORT_PLAN.md`](PORT_PLAN.md) | The plan, and what changed while it was built |
+
+## Ways to run it
+
+| Way | Store | Status |
+|---|---|---|
+| [Cargo, in memory](#cargo-in-memory) | Memory, seeded at every start | Works |
+| [Cargo on Postgres](#cargo-on-postgres) | Your Postgres | Works |
+| [Docker Compose](#docker-compose) | Postgres in a container | Works (see the note on the image build) |
+| [Podman](#podman) | Postgres in a container | Works |
+| [Terraform and Ministack](#terraform-and-ministack) | | Not built yet |
+| [AWS with Terraform](#aws-with-terraform) | | Not built yet |
+
+Wherever it runs, open the shop at `/`, the back office at `/admin` and the inspector at
+`/_triad`. Debug builds also serve a guided tour at `/_triad/tour` that follows five journeys
+through the code. At checkout, card `4242 4242 4242 4242` is approved and `4000 0000 0000 0002` is
+declined.
+
+## Cargo, in memory
+
+The quickest way. You need Rust (the version in the root `Cargo.toml`) and nothing else.
+
+```sh
+cargo run -p pawtrace-web
+```
+
+Open <http://127.0.0.1:3000>. The store lives in memory and is seeded with a month of history
+at every start, so every restart begins fresh. `PAWTRACE_SEED=0` starts empty and `PORT`
+picks another port.
+
+## Cargo on Postgres
+
+Set `DATABASE_URL` and the same binary keeps everything in Postgres: the events, the read
+tables and their checkpoints.
+
+```sh
+createdb pawtrace
+DATABASE_URL=postgres://localhost/pawtrace cargo run -p pawtrace-web
+```
+
+The first start runs the migrations and seeds a month of history, about 1,000 events. Later
+starts find the events and leave them alone. To start over, drop and create the database.
+`DATABASE_PASSWORD` keeps a password out of the URL.
+
+To look at the events:
+
+```sh
+psql pawtrace -c "select position, aggregate, stream_id, event_type, actor from triad_log order by position desc limit 20"
+```
+
+## Docker Compose
+
+You need Docker with Compose v2. From this folder:
+
+```sh
+cd docker
+make up
+```
+
+`make up` copies `.env.example` to `.env` once, builds the image and starts Postgres and the
+app. Open <http://127.0.0.1:3000>. The first build takes several minutes.
+
+| Command | What it does |
+|---|---|
+| `make events` | Counts the events per aggregate and shows the newest ten |
+| `make psql` | Opens `psql` on the demo database |
+| `make logs` | Follows the app's logs |
+| `make reseed` | Deletes the database and seeds a fresh month |
+| `make down` | Stops everything and keeps the database |
+
+Without `make`: `cp .env.example .env && docker compose up --build`. Postgres is published on
+port 5433, so a Postgres on 5432 is left alone. More in [docker/README.md](docker/README.md),
+including how the image was checked.
+
+## Podman
+
+The same Compose file runs on Podman. You need:
+
+- Podman 4 or later. On macOS and Windows, start its VM first: `podman machine init`, then
+  `podman machine start`.
+- A Compose provider for `podman compose`. `pip install podman-compose` is the simplest;
+  `docker-compose` also works.
+
+```sh
+cd docker
+make up COMPOSE="podman compose"
+make events COMPOSE="podman compose"
+```
+
+Or directly: `cp .env.example .env && podman compose up --build`.
+
+Things that differ from Docker:
+
+- **Health checks need systemd.** Podman runs them on systemd timers. A normal Linux desktop
+  and a `podman machine` have it. In a container or a CI job without systemd they never run,
+  and the app waits for Postgres forever. Run `podman healthcheck run pawtrace_postgres_1`
+  once and the app starts.
+- **Image format.** Podman builds OCI images by default, which drop the Dockerfile's
+  `HEALTHCHECK`. The Compose file repeats the check, so `podman compose` does not need it. To
+  build the image yourself, pass `--format docker`:
+
+  ```sh
+  podman build --format docker -f demo/pawtrace/docker/Dockerfile -t pawtrace-web .
+  ```
+
+- **Rootless works.** The ports are above 1024 and bound to `127.0.0.1`.
+
+Checked on 2026-12-05 with Podman 4.9.3 and podman-compose 1.6.0: the app seeded Postgres,
+the pages and `/_triad` answered, and `make events COMPOSE="podman compose"` worked. As with
+Docker, that machine could not reach the Alpine package mirror, so the image was made from the
+Dockerfile's runtime stage around a binary built outside the container.
+
+## Terraform and Ministack
+
+**Not built yet for Pawtrace.** [Ministack](https://github.com/ministackorg/ministack)
+emulates AWS on your machine. It covers ECS, ECR, RDS, load balancers, IAM, Secrets Manager
+and CloudWatch Logs, and with a Docker socket it runs real task containers and a real
+Postgres. Applying the AWS Terraform to Ministack would be a free rehearsal of a deploy, but
+no Terraform for Pawtrace exists yet.
+
+What exists today is [examples/local-ministack](../../examples/local-ministack), which runs
+`bank-server`'s S3 and SQS calls against Ministack. Pawtrace uses neither.
+
+## AWS with Terraform
+
+**Not built yet for Pawtrace.** [examples/aws-deploy](../../examples/aws-deploy) is Terraform
+for `bank-server`: ECS Fargate behind a load balancer, RDS PostgreSQL, SQS and S3. It has
+never been applied to a real AWS account. It cannot run Pawtrace unchanged:
+
+- it expects the app on port 8080 and creates an SQS queue and an S3 bucket Pawtrace does not
+  use;
+- its database URL verifies TLS with the RDS certificate bundle, which the Pawtrace image
+  does not include;
+- the Pawtrace image keeps `/_triad` and the gallery, which have no login, so a public deploy
+  must build with `PROFILE=release` or put authentication in front.
+
+## Ask the model
+
+The model binary answers questions about the domain without reading the code:
+
+```sh
+cargo triad -p pawtrace-triad describe --json --no-schemas
+cargo triad -p pawtrace-triad check --json --strict
+cargo triad -p pawtrace-triad query scenarios_for Order.Place
+```
+
+## Tests
+
+```sh
+cargo test -p pawtrace -p pawtrace-web            # domain, components, pages
+demo/pawtrace/pawtrace-web/e2e/run.sh            # the browser suite
+```
+
+With `TRIAD_TEST_DATABASE_URL` set, the Postgres test runs too. Details in
+[pawtrace-web/README.md](pawtrace-web/README.md#tests).

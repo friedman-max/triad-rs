@@ -1,0 +1,18 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="stock-card">
+  <span class="badge tone-ok">
+    In stock
+  </span>
+  <p class="stock-figures">
+    <strong class="tick-a">
+      14 available
+    </strong>
+    · 8 in other carts · 22 in the warehouse
+  </p>
+  <meter class="stock-meter" min="0" max="22" value="14" low="10" optimum="22" aria-label="14 of 22 available">
+    63%
+  </meter>
+</div>

@@ -1,0 +1,11 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<section class="card">
+  <div class="card-body">
+    <p class="muted">
+      Most orders arrive in 2 days across BC and Alberta.
+    </p>
+  </div>
+</section>

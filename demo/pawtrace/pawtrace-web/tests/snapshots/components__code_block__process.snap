@@ -1,0 +1,63 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<figure class="code-block">
+  <figcaption class="code-caption">
+    <span class="code-title">
+      The stock process reacts
+    </span>
+    <code class="code-file">
+      demo/pawtrace/pawtrace/src/processes.rs
+    </code>
+  </figcaption>
+  <pre class="code" tabindex="0" aria-label="The stock process reacts">
+    <code>
+      <span class="hl-c">
+        // An item added to a cart asks the product to hold it.
+      </span>
+      .
+      <span class="hl-f">
+        on
+      </span>
+      ::&lt;
+      <span class="hl-t">
+        ItemAdded
+      </span>
+      , _&gt;(|e, ctx| {
+      <span class="hl-m">
+        vec!
+      </span>
+      [ctx.
+      <span class="hl-f">
+        send
+      </span>
+      ::&lt;
+      <span class="hl-t">
+        Product
+      </span>
+      ,
+      <span class="hl-t">
+        Reserve
+      </span>
+      &gt;(e.sku.
+      <span class="hl-f">
+        clone
+      </span>
+      (),
+      <span class="hl-t">
+        Reserve
+      </span>
+      { cart_id: ctx.
+      <span class="hl-f">
+        stream_id
+      </span>
+      ().
+      <span class="hl-f">
+        to_owned
+      </span>
+      (), qty: e.qty })]
+})
+    </code>
+  </pre>
+</figure>

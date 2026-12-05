@@ -1,0 +1,146 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<figure class="chart chart-bars">
+  <svg class="chart-svg" role="img" aria-label="Best sellers, units this week" viewBox="0 0 640 180">
+    <g class="chart-bar">
+      <title>
+        Salmon kibble 12 kg: 184
+      </title>
+      <rect class="chart-hit" x="0" y="0" width="640" height="36">
+      </rect>
+      <text class="chart-label" x="0" y="22.0">
+        Salmon kibble 12 kg
+      </text>
+      <path class="chart-mark" style="fill: var(--chart-1)" d="M168.0 8.0 H564.0 Q568.0 8.0 568.0 12.0 V24.0 Q568.0 28.0 564.0 28.0 H168.0 Z">
+      </path>
+      <text class="chart-value" x="576.0" y="22.0">
+        184
+      </text>
+    </g>
+    <g class="chart-bar">
+      <title>
+        Catnip mouse trio: 141
+      </title>
+      <rect class="chart-hit" x="0" y="36" width="640" height="36">
+      </rect>
+      <text class="chart-label" x="0" y="58.0">
+        Catnip mouse trio
+      </text>
+      <path class="chart-mark" style="fill: var(--chart-1)" d="M168.0 44.0 H470.5 Q474.5 44.0 474.5 48.0 V60.0 Q474.5 64.0 470.5 64.0 H168.0 Z">
+      </path>
+      <text class="chart-value" x="482.5" y="58.0">
+        141
+      </text>
+    </g>
+    <g class="chart-bar">
+      <title>
+        Orthopedic bed M: 97
+      </title>
+      <rect class="chart-hit" x="0" y="72" width="640" height="36">
+      </rect>
+      <text class="chart-label" x="0" y="94.0">
+        Orthopedic bed M
+      </text>
+      <path class="chart-mark" style="fill: var(--chart-1)" d="M168.0 80.0 H374.9 Q378.9 80.0 378.9 84.0 V96.0 Q378.9 100.0 374.9 100.0 H168.0 Z">
+      </path>
+      <text class="chart-value" x="386.9" y="94.0">
+        97
+      </text>
+    </g>
+    <g class="chart-bar">
+      <title>
+        Hemp rope toy: 76
+      </title>
+      <rect class="chart-hit" x="0" y="108" width="640" height="36">
+      </rect>
+      <text class="chart-label" x="0" y="130.0">
+        Hemp rope toy
+      </text>
+      <path class="chart-mark" style="fill: var(--chart-1)" d="M168.0 116.0 H329.2 Q333.2 116.0 333.2 120.0 V132.0 Q333.2 136.0 329.2 136.0 H168.0 Z">
+      </path>
+      <text class="chart-value" x="341.2" y="130.0">
+        76
+      </text>
+    </g>
+    <g class="chart-bar">
+      <title>
+        Seed mix 2 kg: 42
+      </title>
+      <rect class="chart-hit" x="0" y="144" width="640" height="36">
+      </rect>
+      <text class="chart-label" x="0" y="166.0">
+        Seed mix 2 kg
+      </text>
+      <path class="chart-mark" style="fill: var(--chart-1)" d="M168.0 152.0 H255.3 Q259.3 152.0 259.3 156.0 V168.0 Q259.3 172.0 255.3 172.0 H168.0 Z">
+      </path>
+      <text class="chart-value" x="267.3" y="166.0">
+        42
+      </text>
+    </g>
+  </svg>
+  <details class="chart-table">
+    <summary>
+      Show as a table
+    </summary>
+    <div class="table-scroll">
+      <table class="table table-compact">
+        <caption class="sr-only">
+          Best sellers, units this week
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">
+            </th>
+            <th class="num" scope="col">
+              Value
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">
+              Salmon kibble 12 kg
+            </th>
+            <td class="num">
+              184
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Catnip mouse trio
+            </th>
+            <td class="num">
+              141
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Orthopedic bed M
+            </th>
+            <td class="num">
+              97
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Hemp rope toy
+            </th>
+            <td class="num">
+              76
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Seed mix 2 kg
+            </th>
+            <td class="num">
+              42
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+</figure>

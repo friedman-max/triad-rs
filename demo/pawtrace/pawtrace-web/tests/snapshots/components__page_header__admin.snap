@@ -1,0 +1,26 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<header class="page-header">
+  <div class="page-header-row">
+    <div class="page-header-text">
+      <p class="eyebrow">
+        CRM
+      </p>
+      <h1 class="page-title">
+        Customers
+      </h1>
+      <p class="page-description">
+        Everyone who has bought, with their notes and follow-ups.
+      </p>
+    </div>
+    <div class="page-actions">
+      <a class="btn btn-secondary btn-md" href="/admin/customers.csv">
+        <span class="btn-label">
+          Export CSV
+        </span>
+      </a>
+    </div>
+  </div>
+</header>

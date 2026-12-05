@@ -58,6 +58,7 @@ struct Expected<R> {
 
 struct Behavior<R> {
     name: String,
+    source: Option<&'static std::panic::Location<'static>>,
     given: Vec<Given>,
     expected: Vec<Expected<R>>,
     expect_error: bool,
@@ -96,6 +97,7 @@ impl<R: Row> Clone for Projection<R> {
                 .iter()
                 .map(|behavior| Behavior {
                     name: behavior.name.clone(),
+                    source: behavior.source,
                     given: behavior
                         .given
                         .iter()
@@ -277,6 +279,9 @@ impl<R: Row> Projection<R> {
             .iter()
             .map(|behavior| {
                 let mut scenario = ProjectionScenario::new(behavior.name.clone());
+                if let Some(source) = behavior.source {
+                    scenario = scenario.at(source);
+                }
                 for given in &behavior.given {
                     scenario = scenario.given(
                         given.aggregate.clone(),
@@ -304,6 +309,7 @@ impl<R: Row> Projection<R> {
 /// A projection scenario before its expectations.
 pub struct ProjectionDraft<R> {
     name: String,
+    source: Option<&'static std::panic::Location<'static>>,
     given: Vec<Given>,
     _row: std::marker::PhantomData<R>,
 }
@@ -311,6 +317,7 @@ pub struct ProjectionDraft<R> {
 /// A projection scenario collecting `then_row` expectations.
 pub struct ProjectionBehavior<R> {
     name: String,
+    source: Option<&'static std::panic::Location<'static>>,
     given: Vec<Given>,
     expected: Vec<Expected<R>>,
     expect_error: bool,
@@ -320,17 +327,21 @@ impl<R> ProjectionDraft<R> {
     fn new(name: &str) -> Self {
         Self {
             name: name.to_owned(),
+            source: None,
             given: Vec::new(),
             _row: std::marker::PhantomData,
         }
     }
 
-    /// One past event on `stream`, for aggregate `A`.
+    /// One past event on `stream`, for aggregate `A`. The first call records the scenario's
+    /// `file:line`.
     #[must_use]
+    #[track_caller]
     pub fn given<A>(mut self, stream: impl Into<String>, event: impl Serialize) -> Self
     where
         A: super::Aggregate,
     {
+        self.source.get_or_insert(std::panic::Location::caller());
         let payload = serde_json::to_value(&event).unwrap_or(Value::Null);
         self.given.push(Given {
             aggregate: A::NAME.to_owned(),
@@ -342,9 +353,11 @@ impl<R> ProjectionDraft<R> {
 
     /// The row at `key` after the events.
     #[must_use]
+    #[track_caller]
     pub fn then_row(self, key: impl Into<String>, row: R) -> ProjectionBehavior<R> {
         ProjectionBehavior {
             name: self.name,
+            source: Some(self.source.unwrap_or(std::panic::Location::caller())),
             given: self.given,
             expected: vec![Expected {
                 key: key.into(),
@@ -381,6 +394,7 @@ impl<R> From<ProjectionBehavior<R>> for Behavior<R> {
     fn from(behavior: ProjectionBehavior<R>) -> Self {
         Self {
             name: behavior.name,
+            source: behavior.source,
             given: behavior.given,
             expected: behavior.expected,
             expect_error: behavior.expect_error,

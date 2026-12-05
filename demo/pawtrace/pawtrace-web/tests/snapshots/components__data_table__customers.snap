@@ -1,0 +1,121 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="data-table" id="customers">
+  <form class="table-toolbar" role="search" action="/admin/customers" method="get" data-on:submit__prevent="@get('/admin/customers', {contentType: 'form'})">
+    <label class="sr-only" for="customers-q">
+      Filter customers
+    </label>
+    <span class="input-icon">
+      <svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="7"/>
+        <path d="m20 20-4-4"/>
+      </svg>
+    </span>
+    <input class="input input-search" id="customers-q" type="search" name="q" value="" placeholder="Filter">
+    <input type="hidden" name="sort" value="spent">
+    <input type="hidden" name="dir" value="desc">
+  </form>
+  <div class="table-scroll">
+    <table class="table" aria-labelledby="customers-caption">
+      <caption class="table-caption" id="customers-caption">
+        Customers
+      </caption>
+      <thead>
+        <tr>
+          <th class="" scope="col">
+            <a class="sort-link" href="/admin/customers?sort=name&amp;dir=asc" data-on:click__prevent="@get('/admin/customers?sort=name&amp;dir=asc')">
+              Name
+              <span class="sort-icon" aria-hidden="true">
+              </span>
+            </a>
+          </th>
+          <th class="" scope="col">
+            Email
+          </th>
+          <th class="num" scope="col">
+            <a class="sort-link" href="/admin/customers?sort=orders&amp;dir=asc" data-on:click__prevent="@get('/admin/customers?sort=orders&amp;dir=asc')">
+              Orders
+              <span class="sort-icon" aria-hidden="true">
+              </span>
+            </a>
+          </th>
+          <th class="num" scope="col" aria-sort="descending">
+            <a class="sort-link" href="/admin/customers?sort=spent&amp;dir=asc" data-on:click__prevent="@get('/admin/customers?sort=spent&amp;dir=asc')">
+              Lifetime spend
+              <span class="sort-icon" aria-hidden="true">
+                <svg class="icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </span>
+            </a>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th class="" scope="row">
+            Ana Ruiz
+          </th>
+          <td class="">
+            ana@example.com
+          </td>
+          <td class="num">
+            14
+          </td>
+          <td class="num">
+            $1,284.50
+          </td>
+        </tr>
+        <tr>
+          <th class="" scope="row">
+            Ben Okafor
+          </th>
+          <td class="">
+            ben@example.com
+          </td>
+          <td class="num">
+            9
+          </td>
+          <td class="num">
+            $842.00
+          </td>
+        </tr>
+        <tr>
+          <th class="" scope="row">
+            Chloé Martin
+          </th>
+          <td class="">
+            chloe@example.com
+          </td>
+          <td class="num">
+            3
+          </td>
+          <td class="num">
+            $214.90
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <nav class="pagination" aria-label="Pagination">
+    <a class="page-link" href="/admin/customers?sort=spent&amp;dir=desc&amp;page=1" aria-label="Page 1" aria-current="page" data-on:click__prevent="@get('/admin/customers?sort=spent&amp;dir=desc&amp;page=1')">
+      1
+    </a>
+    <a class="page-link" href="/admin/customers?sort=spent&amp;dir=desc&amp;page=2" aria-label="Page 2" data-on:click__prevent="@get('/admin/customers?sort=spent&amp;dir=desc&amp;page=2')">
+      2
+    </a>
+    <span class="page-gap" aria-hidden="true">
+      …
+    </span>
+    <a class="page-link" href="/admin/customers?sort=spent&amp;dir=desc&amp;page=4" aria-label="Page 4" data-on:click__prevent="@get('/admin/customers?sort=spent&amp;dir=desc&amp;page=4')">
+      4
+    </a>
+    <a class="page-link" href="/admin/customers?sort=spent&amp;dir=desc&amp;page=2" aria-label="Next page" data-on:click__prevent="@get('/admin/customers?sort=spent&amp;dir=desc&amp;page=2')">
+      <svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12h14M13 6l6 6-6 6"/>
+      </svg>
+    </a>
+  </nav>
+</div>

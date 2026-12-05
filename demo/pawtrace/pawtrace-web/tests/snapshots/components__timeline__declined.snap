@@ -1,0 +1,45 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<ol class="timeline">
+  <li class="timeline-item tone-info">
+    <span class="timeline-dot" aria-hidden="true">
+    </span>
+    <span class="timeline-title">
+      Order placed
+    </span>
+    <time class="timeline-at">
+      Dec 5, 14:05
+    </time>
+    <span class="timeline-detail">
+      Order.Placed
+    </span>
+  </li>
+  <li class="timeline-item tone-bad">
+    <span class="timeline-dot" aria-hidden="true">
+    </span>
+    <span class="timeline-title">
+      Card declined
+    </span>
+    <time class="timeline-at">
+      Dec 5, 14:05
+    </time>
+    <span class="timeline-detail">
+      Payment.Declined: insufficient funds
+    </span>
+  </li>
+  <li class="timeline-item tone-bad">
+    <span class="timeline-dot" aria-hidden="true">
+    </span>
+    <span class="timeline-title">
+      Cancelled, cart reopened
+    </span>
+    <time class="timeline-at">
+      Dec 5, 14:05
+    </time>
+    <span class="timeline-detail">
+      Order.Cancelled
+    </span>
+  </li>
+</ol>

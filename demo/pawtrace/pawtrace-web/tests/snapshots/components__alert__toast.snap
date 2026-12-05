@@ -1,0 +1,24 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="alert toast tone-ok" role="status" data-signals:_gone="false" data-show="!$_gone">
+  <span class="alert-icon">
+    <svg class="icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 6 9 17l-5-5"/>
+    </svg>
+  </span>
+  <span class="alert-text">
+    <strong>
+      Purchase order drafted
+    </strong>
+    <span>
+      PO-2306 · Northwood Pet Supply
+    </span>
+  </span>
+  <button class="icon-button" type="button" aria-label="Dismiss" data-on:click="$_gone = true">
+    <svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M18 6 6 18M6 6l12 12"/>
+    </svg>
+  </button>
+</div>

@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pawtrace — Home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#F5F6F8;font-family:Inter,system-ui,sans-serif;color:#14161A}
+a{color:#C2410C;text-underline-offset:3px}a:hover{color:#9A3412}
+:root{--out:cubic-bezier(.16,1,.3,1);--io:cubic-bezier(.645,.045,.355,1)}
+::selection{background:#FDBA74;color:#14161A}
+input{caret-color:#C2410C}
+:focus-visible{outline:2px solid #C2410C;outline-offset:3px}
+*{scrollbar-color:#C9CDD4 transparent}
+.btn{transition:background-color .15s ease,border-color .15s ease,box-shadow .25s var(--out),transform .12s ease-out}
+.btn:active{transform:scale(.97)}
+.btn-primary:hover{background-color:#9A3412 !important;box-shadow:0 10px 24px -10px rgba(194,65,12,.6)}
+.btn-dark:hover{background-color:#2B2F36 !important}
+.btn-ghost:hover{background-color:#F5F6F8 !important;border-color:#AEB4BE !important}
+.nav-a{background:linear-gradient(#C2410C,#C2410C) no-repeat 12px calc(100% - 4px)/0 2px;transition:background-size .3s var(--out),color .15s ease}
+.nav-a:hover{background-size:calc(100% - 24px) 2px;color:#C2410C !important}
+.lift .lift-s{transition:transform .35s var(--out),box-shadow .35s var(--out),border-color .2s ease}
+.lift:hover .lift-s{transform:translateY(-4px);box-shadow:0 22px 40px -22px rgba(20,22,26,.4);border-color:#D5D8DE !important}
+.lift .lift-i{transition:transform .5s var(--out)}
+.lift:hover .lift-i{transform:scale(1.1) rotate(-6deg)}
+@keyframes rise{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
+@keyframes line{from{opacity:0;transform:translateY(60%);clip-path:inset(0 0 100% 0)}to{opacity:1;transform:none;clip-path:inset(-20% -5% -20% -5%)}}
+@keyframes tile{from{opacity:0;transform:scale(.92) translateY(16px)}to{opacity:1;transform:none}}
+@keyframes drift{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-8px) rotate(-3deg)}}
+@keyframes ping{0%{box-shadow:0 0 0 0 rgba(74,222,128,.55)}100%{box-shadow:0 0 0 9px rgba(74,222,128,0)}}
+@keyframes bump{0%{transform:scale(0)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
+.h-line{display:block;animation:line .9s var(--out) both}
+.h-line:nth-child(2){animation-delay:.12s}
+.rise{animation:rise .8s var(--out) both}
+.d1{animation-delay:.28s}.d2{animation-delay:.4s}.d3{animation-delay:.5s}.d4{animation-delay:.62s}
+.tile{animation:tile .9s var(--out) both}
+.tile:nth-child(1){animation-delay:.2s}.tile:nth-child(2){animation-delay:.34s}.tile:nth-child(3){animation-delay:.46s}
+.drift{animation:drift 6s var(--io) infinite}
+.ping{animation:ping 1.8s ease-out infinite}
+.bump{animation:bump .6s var(--out) .9s both}
+@supports (animation-timeline:view()){.inview{animation:rise linear both;animation-timeline:view();animation-range:entry 5% cover 28%}}
+.insp{position:sticky;bottom:0;z-index:20;background:#0E1013;color:#E6E8EB;box-shadow:0 -16px 40px -20px rgba(0,0,0,.5)}
+.insp-toggle{transition:background-color .15s ease}
+.insp-toggle:hover{background-color:#161A20 !important}
+.insp-chev{transition:transform .4s var(--out)}
+.insp-open .insp-chev{transform:rotate(180deg)}
+.insp-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .5s var(--out)}
+.insp-open .insp-body{grid-template-rows:1fr}
+.insp-body>div{min-height:0;overflow:hidden}
+.insp-scroll{max-height:70vh;overflow:auto;visibility:hidden;opacity:0;transform:translateY(16px);transition:opacity .25s ease,transform .5s var(--out),visibility 0s linear .5s;scrollbar-color:#3A424E #0E1013}
+.insp-open .insp-scroll{visibility:visible;opacity:1;transform:none;transition-delay:0s}
+.insp-link{transition:border-color .2s ease,background-color .2s ease}
+.insp-link:hover{border-color:#FB923C !important;background-color:#1C1410 !important}
+@media (prefers-reduced-motion:reduce){.insp-body,.insp-scroll,.insp-chev{transition:none}}
+@media (prefers-reduced-motion:reduce){
+@keyframes rise{from{opacity:0}to{opacity:1}}
+@keyframes line{from{opacity:0}to{opacity:1}}
+@keyframes tile{from{opacity:0}to{opacity:1}}
+.drift,.ping{animation:none}
+.lift:hover .lift-s,.lift:hover .lift-i,.btn:active{transform:none}
+}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F5F6F8; font-family: Inter, system-ui, sans-serif; color: #14161A">
+
+<div style="background: #0E1013; color: #E6E8EB; font-size: 13px">
+<div style="max-width: 1280px; margin: 0 auto; padding: 10px 24px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+<span style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap"><span style="font-family: 'JetBrains Mono', monospace; color: #FB923C; font-weight: 500">triad-rs</span><span>Demo store · event-sourced · CQRS · DDD · Rust end to end</span></span>
+<a href="Console.dc.html" style="color: #FDBA74; font-weight: 600; padding: 6px 0">Open the inspector</a>
+</div>
+</div>
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #E3E5EA">
+<div style="max-width: 1280px; margin: 0 auto; padding: 16px 24px; display: flex; flex-wrap: wrap; gap: 20px; align-items: center">
+<a href="Main.dc.html" style="display: flex; gap: 10px; align-items: center; text-decoration: none; color: #14161A">
+<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#C2410C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="10" r="2"></circle><circle cx="9.5" cy="5.5" r="2"></circle><circle cx="14.5" cy="5.5" r="2"></circle><circle cx="18.5" cy="10" r="2"></circle><path d="M12 12c-3 0-6 3.5-6 6a2.5 2.5 0 0 0 3.5 2.3c.9-.4 1.6-.6 2.5-.6s1.6.2 2.5.6A2.5 2.5 0 0 0 18 18c0-2.5-3-6-6-6z"></path></svg>
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 24px; letter-spacing: -0.02em">Pawtrace</span>
+</a>
+<nav aria-label="Shop by pet" style="display: flex; flex-wrap: wrap; gap: 4px; font-size: 15px; font-weight: 500">
+<a class="nav-a" href="Product.dc.html" style="color: #14161A; text-decoration: none; padding: 10px 12px">Dogs</a>
+<a class="nav-a" href="Product.dc.html" style="color: #14161A; text-decoration: none; padding: 10px 12px">Cats</a>
+<a class="nav-a" href="Product.dc.html" style="color: #14161A; text-decoration: none; padding: 10px 12px">Fish</a>
+<a class="nav-a" href="Product.dc.html" style="color: #14161A; text-decoration: none; padding: 10px 12px">Birds</a>
+<a class="nav-a" href="Product.dc.html" style="color: #14161A; text-decoration: none; padding: 10px 12px">Small pets</a>
+</nav>
+<div style="flex: 1 1 240px; display: flex; gap: 12px; align-items: center; justify-content: flex-end">
+<label style="flex: 1 1 200px; max-width: 360px; display: flex; gap: 8px; align-items: center; background: #F5F6F8; border: 1px solid #E3E5EA; border-radius: 10px; padding: 0 12px; height: 44px">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6170" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search products</span>
+<input type="search" placeholder="Search 4,200 products" style="border: 0; background: transparent; font: inherit; font-size: 15px; flex: 1; min-width: 0; outline: none; color: #14161A">
+</label>
+<a class="btn btn-dark" href="Checkout.dc.html" aria-label="Cart, 2 items" style="position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 10px; background: #14161A; color: #FFFFFF">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.5"></circle><circle cx="18" cy="20" r="1.5"></circle><path d="M2 3h3l2.7 12.4a1.5 1.5 0 0 0 1.5 1.1h8.6a1.5 1.5 0 0 0 1.5-1.1L21 7H6"></path></svg>
+<span class="bump" style="position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; border-radius: 10px; background: #C2410C; color: #FFFFFF; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">2</span>
+</a>
+</div>
+</div>
+</header>
+
+<section style="max-width: 1280px; margin: 0 auto; padding: 64px 24px 48px; display: flex; flex-wrap: wrap; gap: 48px; align-items: stretch">
+<div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 28px">
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 68px; line-height: 1.02; letter-spacing: -0.035em; text-wrap: balance"><span class="h-line">Everything your pet needs.</span><span class="h-line" style="color: #C2410C">Every change on the record.</span></h1>
+<p class="rise d1" style="margin: 0; font-size: 19px; line-height: 1.6; color: #4A505C; max-width: 34em">Pawtrace is a full petstore running on triad-rs. Carts, stock, payments and shipping are aggregates in their own bounded contexts, and every page you browse is served from a read model built from the event log.</p>
+<div class="rise d2" style="display: flex; flex-wrap: wrap; gap: 12px">
+<a class="btn btn-primary" href="Product.dc.html" style="display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 24px; border-radius: 12px; background: #C2410C; color: #FFFFFF; text-decoration: none; font-weight: 600; font-size: 16px">Shop best sellers
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+<a class="btn btn-ghost" href="Console.dc.html" style="display: inline-flex; align-items: center; height: 52px; padding: 0 24px; border-radius: 12px; background: #FFFFFF; border: 1px solid #D5D8DE; color: #14161A; text-decoration: none; font-weight: 600; font-size: 16px">See how it's built</a>
+</div>
+</div>
+<div style="flex: 1 1 380px; min-width: 0; min-height: 440px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div class="tile" style="grid-row: span 2; border-radius: 24px; background: #FDE7DA; color: #9A3412; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 20px; position: relative; overflow: hidden">
+<span class="drift" style="display: block"><svg aria-hidden="true" width="128" height="128" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10c.7-.7 1.69 0 2.5 0a2.5 2.5 0 1 0 0-5 .5.5 0 0 1-.5-.5 2.5 2.5 0 1 0-5 0c0 .81.7 1.8 0 2.5l-7 7c-.7.7-1.69 0-2.5 0a2.5 2.5 0 0 0 0 5c.28 0 .5.22.5.5a2.5 2.5 0 1 0 5 0c0-.81-.7-1.8 0-2.5z"></path></svg></span>
+<span style="position: absolute; left: 14px; bottom: 14px; font-size: 12px; background: #FFFFFF; padding: 5px 9px; border-radius: 6px">[HERO PHOTO]</span>
+</div>
+<div class="tile" style="border-radius: 24px; background: #E3ECF7; color: #1E4E8C; display: flex; align-items: center; justify-content: center">
+<span class="drift" style="display: block; animation-delay: -2s"><svg aria-hidden="true" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM6 8c4 0 9 3 11 9M5 14c4-1 8 0 10 4M9 4.5c1 4 5 8 10 9"></path></svg></span>
+</div>
+<div class="tile" style="border-radius: 24px; background: #14161A; color: #FFFFFF; padding: 22px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px">
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 23px; line-height: 1.15">Free delivery over $75</span>
+<span style="font-size: 14px; line-height: 1.5; color: #C9CDD4">Most orders arrive in 2 days across BC and Alberta.</span>
+</div>
+</div>
+</section>
+
+<section aria-labelledby="cats-h" style="max-width: 1280px; margin: 0 auto; padding: 24px 24px 48px; display: flex; flex-direction: column; gap: 20px">
+<h2 id="cats-h" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600; letter-spacing: -0.02em">Shop by pet</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px">
+<sc-for list="{{ categories }}" as="c" hint-placeholder-count="5">
+<a class="lift inview" href="Product.dc.html" style="display: block; text-decoration: none; color: #14161A; border-radius: 18px">
+<span class="lift-s" style="display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 18px; background: #FFFFFF; border: 1px solid #E3E5EA">
+<span class="lift-i" style="width: 56px; height: 56px; border-radius: 16px; background: {{ c.tint }}; display: flex; align-items: center; justify-content: center; color: {{ c.ink }}">
+<svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{ c.icon }}"></path></svg>
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 17px">{{ c.name }}</span><span style="font-size: 14px; color: #5B6170; font-variant-numeric: tabular-nums">{{ c.count }} products</span></span>
+</span>
+</a>
+</sc-for>
+</div>
+</section>
+
+<section aria-labelledby="feat-h" style="max-width: 1280px; margin: 0 auto; padding: 16px 24px 64px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; justify-content: space-between">
+<h2 id="feat-h" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600; letter-spacing: -0.02em">Best sellers this week</h2>
+<span style="font-size: 14px; color: #5B6170">Ranked live from every order placed</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px">
+<sc-for list="{{ products }}" as="p" hint-placeholder-count="4">
+<article class="lift inview" style="display: flex; flex-direction: column">
+<div class="lift-s" style="flex: 1; display: flex; flex-direction: column; background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 20px; overflow: hidden">
+<a href="Product.dc.html" aria-label="{{ p.name }}" style="height: 210px; background: {{ p.tint }}; display: flex; align-items: center; justify-content: center; color: {{ p.ink }}">
+<span class="lift-i" style="display: block"><svg aria-hidden="true" width="88" height="88" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ p.icon }}"></path></svg></span>
+</a>
+<div style="padding: 18px; display: flex; flex-direction: column; gap: 10px; flex: 1">
+<span style="font-size: 13px; color: #5B6170; font-weight: 500">{{ p.cat }}</span>
+<a href="Product.dc.html" style="color: #14161A; text-decoration: none; font-weight: 600; font-size: 17px; line-height: 1.3">{{ p.name }}</a>
+<span style="display: flex; gap: 8px; align-items: center; font-size: 13px; color: {{ p.stockInk }}"><span style="width: 8px; height: 8px; border-radius: 4px; background: {{ p.stockInk }}"></span>{{ p.stock }}</span>
+<div style="margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 6px">
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 22px; font-variant-numeric: tabular-nums">{{ p.price }}</span>
+<a class="btn btn-dark" href="Checkout.dc.html" style="display: inline-flex; align-items: center; height: 44px; padding: 0 16px; border-radius: 10px; background: #14161A; color: #FFFFFF; text-decoration: none; font-weight: 600; font-size: 14px">Add to cart</a>
+</div>
+</div>
+</div>
+</article>
+</sc-for>
+</div>
+</section>
+
+<section aria-labelledby="why-h" style="background: #FFFFFF; border-top: 1px solid #E3E5EA; border-bottom: 1px solid #E3E5EA">
+<div style="max-width: 1280px; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-start">
+<div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<h2 id="why-h" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; text-wrap: balance">A real store, built the way triad-rs wants you to build one</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #4A505C">Four ideas carry the whole demo. Each one is visible somewhere you can click.</p>
+<a class="btn btn-ghost" href="Console.dc.html" style="align-self: flex-start; display: inline-flex; align-items: center; height: 48px; padding: 0 20px; border-radius: 12px; border: 1px solid #D5D8DE; background: #FFFFFF; color: #14161A; text-decoration: none; font-weight: 600; font-size: 15px">Open the inspector</a>
+</div>
+<dl style="flex: 2 1 560px; min-width: 0; margin: 0; display: flex; flex-direction: column">
+<sc-for list="{{ pillars }}" as="f" hint-placeholder-count="4">
+<div class="inview" style="display: flex; flex-wrap: wrap; gap: 12px 32px; padding: 28px 0; border-top: 1px solid #E3E5EA">
+<dt style="flex: 1 1 220px; display: flex; flex-direction: column; gap: 8px">
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 24px; letter-spacing: -0.01em">{{ f.title }}</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #9A3412">{{ f.metric }}</span>
+</dt>
+<dd style="flex: 2 1 300px; margin: 0; font-size: 16px; line-height: 1.65; color: #4A505C">{{ f.body }} <a href="{{ f.href }}">{{ f.cta }}</a></dd>
+</div>
+</sc-for>
+</dl>
+</div>
+</section>
+
+<footer style="max-width: 1280px; margin: 0 auto; padding: 40px 24px 32px; display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between; font-size: 14px; color: #5B6170">
+<span>Pawtrace is a demo store. No real orders are placed or charged.</span>
+<span style="display: flex; gap: 20px; flex-wrap: wrap"><a href="Admin.dc.html">Store admin</a><a href="Console.dc.html">Inspector</a><a href="Order.dc.html">Sample order</a><a href="https://github.com/">Source on GitHub</a></span>
+</footer>
+
+<div class="insp {{ inspCls }}">
+<div class="insp-body" id="insp-panel" role="region" aria-label="DDD Event Inspector"><div><div class="insp-scroll">
+<div style="max-width: 1280px; margin: 0 auto; padding: 28px 24px 20px; display: flex; flex-direction: column; gap: 24px">
+<section aria-labelledby="mi-h" style="display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: baseline">
+<h2 id="mi-h" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600; letter-spacing: -0.02em">This page, under the hood</h2>
+<a href="Console.dc.html" style="color: #FDBA74; font-weight: 600; font-size: 14px">Full inspector</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<div style="flex: 1 1 340px; min-width: 0; background: #161A20; border: 1px solid #262C35; border-radius: 18px; padding: 22px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; gap: 12px; align-items: center"><h3 style="margin: 0; font-size: 18px; font-weight: 600">How this page is read</h3><span style="font-size: 12px; font-weight: 600; color: #93C5FD; border: 1px solid #1E3A5F; border-radius: 999px; padding: 4px 10px">Query</span></div>
+<code style="font-family: 'JetBrains Mono', monospace; font-size: 14px">catalog::BestSellers {}</code>
+<p style="margin: 0; font-size: 14px; line-height: 1.6; color: #9AA3AF">Best sellers come from BestSellersView, a projection that re-ranks products every time an OrderPlaced event lands. Category counts come from CatalogView. Nothing on this page touches the write side.</p>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #9AA3AF">BestSellersView @ pos 1,284,551 · cache hot · <span style="color: #4ADE80">0.6 ms</span></span>
+</div>
+<div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-size: 18px; font-weight: 600">Follow one order through the system</h3>
+<a class="insp-link" href="Product.dc.html" style="display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid #262C35; background: #161A20; color: #E6E8EB; text-decoration: none; font-size: 14px"><span>Add to cart fires a command</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #FDBA74">AddItemToCart</span></a>
+<a class="insp-link" href="Checkout.dc.html" style="display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid #262C35; background: #161A20; color: #E6E8EB; text-decoration: none; font-size: 14px"><span>Checkout runs a saga across contexts</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #FDBA74">CheckoutSaga</span></a>
+<a class="insp-link" href="Order.dc.html" style="display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid #262C35; background: #161A20; color: #E6E8EB; text-decoration: none; font-size: 14px"><span>Replay the order to any version</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #FDBA74">fold(events)</span></a>
+<a class="insp-link" href="Admin.dc.html" style="display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid #262C35; background: #161A20; color: #E6E8EB; text-decoration: none; font-size: 14px"><span>The same events post the ledger</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #FDBA74">GeneralLedgerView</span></a>
+</div>
+</div>
+</section>
+</div>
+</div></div></div>
+<button type="button" class="insp-toggle" onClick="{{ toggleInsp }}" aria-expanded="{{ inspExpanded }}" aria-controls="insp-panel" style="display: block; width: 100%; border: 0; border-top: 1px solid #262C35; background: #0E1013; color: #E6E8EB; font: inherit; cursor: pointer; padding: 0; text-align: left">
+<span style="max-width: 1280px; margin: 0 auto; padding: 12px 24px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; font-size: 13px">
+<span style="display: flex; gap: 10px; align-items: center; font-weight: 600; font-size: 14px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FB923C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path></svg>DDD Event Inspector</span>
+<span style="font-family: 'JetBrains Mono', monospace; color: #60A5FA">QUERY</span>
+<span style="font-family: 'JetBrains Mono', monospace">catalog::BestSellers</span>
+<span style="margin-left: auto; display: flex; gap: 14px; align-items: center"><span style="font-family: 'JetBrains Mono', monospace; color: #4ADE80">0.6 ms</span><span style="color: #FDBA74; font-weight: 600">{{ inspHint }}</span><svg class="insp-chev" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FDBA74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"></path></svg></span>
+</span>
+</button>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var self = this;
+    var I = {
+      bone: 'M17 10c.7-.7 1.69 0 2.5 0a2.5 2.5 0 1 0 0-5 .5.5 0 0 1-.5-.5 2.5 2.5 0 1 0-5 0c0 .81.7 1.8 0 2.5l-7 7c-.7.7-1.69 0-2.5 0a2.5 2.5 0 0 0 0 5c.28 0 .5.22.5.5a2.5 2.5 0 1 0 5 0c0-.81-.7-1.8 0-2.5z',
+      yarn: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM6 8c4 0 9 3 11 9M5 14c4-1 8 0 10 4M9 4.5c1 4 5 8 10 9',
+      fish: 'M3 12c3-5 9-6 13-3l5-3v12l-5-3c-4 3-10 2-13-3zM8 11h.01',
+      bird: 'M16 7h.01M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.3-2.3L2 20M20 7l2 .5-2 .5M10 18v3M14 17.7V21',
+      small: 'M12 8a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM8 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM16 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM10 13h.01M14 13h.01',
+      bed: 'M3 18v-6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v6M3 18h18M6 9V7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2',
+      bag: 'M6 7h12l1 13H5zM9 7a3 3 0 0 1 6 0',
+      drop: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z'
+    };
+    var green = '#23683F', amber = '#8A5A00';
+    return {
+      inspCls: this.state && this.state.insp ? 'insp-open' : '',
+      inspExpanded: this.state && this.state.insp ? 'true' : 'false',
+      inspHint: this.state && this.state.insp ? 'Hide' : 'Show',
+      toggleInsp: function () { self.setState({ insp: !(self.state && self.state.insp) }); },
+      categories: [
+        { name: 'Dogs', count: '1,480', tint: '#FDE7DA', ink: '#9A3412', icon: I.bone },
+        { name: 'Cats', count: '1,120', tint: '#E3ECF7', ink: '#1E4E8C', icon: I.yarn },
+        { name: 'Fish', count: '640', tint: '#E6F2EA', ink: green, icon: I.fish },
+        { name: 'Birds', count: '410', tint: '#FBF0D9', ink: amber, icon: I.bird },
+        { name: 'Small pets', count: '550', tint: '#F1E8F6', ink: '#6B3D86', icon: I.small }
+      ],
+      products: [
+        { cat: 'Dogs · Food', name: 'Trailhead Salmon Kibble, 12 kg', price: '$64.00', stock: '14 available · 8 reserved', stockInk: green, tint: '#FDE7DA', ink: '#9A3412', icon: I.bag },
+        { cat: 'Dogs · Beds', name: 'Orthopedic Bolster Bed, Large', price: '$119.00', stock: 'Only 3 left', stockInk: amber, tint: '#F1E8F6', ink: '#6B3D86', icon: I.bed },
+        { cat: 'Cats · Water', name: 'Ceramic Water Fountain, 2 L', price: '$48.00', stock: '31 available', stockInk: green, tint: '#E3ECF7', ink: '#1E4E8C', icon: I.drop },
+        { cat: 'Fish · Tanks', name: 'Planted Aquarium Starter Kit, 60 L', price: '$189.00', stock: '9 available · 2 reserved', stockInk: green, tint: '#E6F2EA', ink: green, icon: I.fish }
+      ],
+      pillars: [
+        { title: 'Nothing is overwritten', metric: '6 aggregates · 41 event types', body: 'Carts, orders and stock levels are rebuilt from their events, so any order can be replayed to any version and support sees exactly what happened.', cta: 'Replay an order', href: 'Order.dc.html' },
+        { title: 'Writes and reads split', metric: 'query p99 0.9 ms · 9 read models', body: 'Commands go to aggregates and append events. Pages read from projections shaped for that page, so browsing never touches the write side.', cta: 'Watch a command land', href: 'Product.dc.html' },
+        { title: 'Six bounded contexts', metric: 'checkout saga across 4 contexts', body: 'Catalog, Inventory, Ordering, Payments, Shipping and Customers each own their model and language, and talk through integration events instead of shared tables.', cta: 'Play the checkout saga', href: 'Checkout.dc.html' },
+        { title: 'Fast by default', metric: 'cold start 38 ms · 22 MB RSS', body: 'One binary serves the API and the server-rendered pages. Typed commands and events are checked at compile time, from the aggregate to the HTML.', cta: 'See live latency', href: 'Console.dc.html' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

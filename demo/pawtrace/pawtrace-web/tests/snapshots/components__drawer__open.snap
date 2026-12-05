@@ -1,0 +1,50 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<details class="drawer" open>
+  <summary class="drawer-summary">
+    <svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+    </svg>
+    <span>
+      Under the hood
+    </span>
+    <span class="drawer-badge">
+      3 events
+    </span>
+    <span class="drawer-chevron">
+      <svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 15l6-6 6 6"/>
+      </svg>
+    </span>
+  </summary>
+  <div class="drawer-body">
+    <ol class="log">
+      <li class="log-line log-command">
+        <span class="log-kind">
+          command
+        </span>
+        <code>
+          Cart.AddItem { sku: &quot;DOG-SALMON-12&quot;, qty: 1 }
+        </code>
+      </li>
+      <li class="log-line log-event">
+        <span class="log-kind">
+          event
+        </span>
+        <code>
+          Cart.ItemAdded v4
+        </code>
+      </li>
+      <li class="log-line log-event">
+        <span class="log-kind">
+          event
+        </span>
+        <code>
+          StockItem.StockReserved v12
+        </code>
+      </li>
+    </ol>
+  </div>
+</details>

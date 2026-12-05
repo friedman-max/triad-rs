@@ -144,8 +144,8 @@ refactor!: rename crates to triad-rs-*
 BREAKING CHANGE: package names on crates.io are now triad-rs-core, …
 ```
 
-CI checks every push to `main` with `wagoid/commitlint-github-action` and
-`commitlint.config.mjs`. Locally:
+CI checks every push to `main`, and every commit in a pull request, with
+`wagoid/commitlint-github-action` and `commitlint.config.mjs`. Locally:
 
 ```sh
 npx --yes commitlint --from origin/main --to HEAD --config commitlint.config.mjs

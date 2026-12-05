@@ -1,0 +1,15 @@
+[package]
+name = "pawtrace-triad"
+description = "The `triad` binary for Pawtrace: describe, check and query its model."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+pawtrace = { path = "../pawtrace" }
+triad-cli.workspace = true
+
+[lints]
+workspace = true

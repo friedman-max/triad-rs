@@ -442,12 +442,26 @@ fn mounted_only(catalog: &Catalog, mounted: &[(String, String)], queries: &[Stri
 }
 
 const DASHBOARD_HTML: &str = include_str!("dashboard.html");
+/// The dashboard's script, a file of its own so a `script-src 'self'` policy allows it.
+const DASHBOARD_JS: &str = include_str!("dashboard.js");
 
 fn dashboard_routes<S: Store + 'static>(mounted: Arc<Vec<(String, String)>>) -> Router<Shared<S>> {
     Router::new()
         .route(
             "/_triad",
             get(|| async { ([(header::CACHE_CONTROL, "no-store")], Html(DASHBOARD_HTML)) }),
+        )
+        .route(
+            "/_triad/dashboard.js",
+            get(|| async {
+                (
+                    [
+                        (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+                        (header::CACHE_CONTROL, "no-store"),
+                    ],
+                    DASHBOARD_JS,
+                )
+            }),
         )
         .route(
             "/_triad/routes",
@@ -468,6 +482,293 @@ fn dashboard_routes<S: Store + 'static>(mounted: Arc<Vec<(String, String)>>) -> 
         .route("/_triad/streams/{aggregate}/{id}", get(stream::<S>))
         .route("/_triad/log", get(log::<S>))
         .route("/_triad/projections", get(projections::<S>))
+        .route(
+            "/_triad/model",
+            get(|State(rt): State<Shared<S>>| async move {
+                (
+                    [(header::CACHE_CONTROL, "no-store")],
+                    Json(rt.catalog().clone()),
+                )
+            }),
+        )
+        .route("/_triad/source", get(source::<S>))
+        .route("/_triad/trace/{position}", get(trace::<S>))
+        .route("/_triad/flow.svg", get(flow_svg))
+        .route(
+            "/_triad/flow.json",
+            get(|| async {
+                Json(json!(
+                    crate::flow::Stage::ALL
+                        .iter()
+                        .map(|stage| json!({
+                            "id": stage.id(),
+                            "title": stage.title(),
+                            "caption": stage.caption(),
+                            "explain": stage.explain(),
+                        }))
+                        .collect::<Vec<_>>()
+                ))
+            }),
+        )
+}
+
+#[derive(Deserialize)]
+struct FlowQuery {
+    on: Option<String>,
+}
+
+/// The flow diagram, standalone: its stylesheet inside, with dark colors when the viewer
+/// prefers them.
+async fn flow_svg(Query(query): Query<FlowQuery>) -> impl IntoResponse {
+    let on = crate::flow::parse_stages(query.on.as_deref().unwrap_or(""));
+    let picture = crate::flow::svg(&on);
+    let style = format!(
+        "<style>{}@media (prefers-color-scheme: dark){{.flow{{--flow-box:#27272a;--flow-line:#71717a;\
+         --flow-ink:#f4f4f5;--flow-muted:#a1a1aa;--flow-on:#1e3a8a;--flow-accent:#60a5fa}}}}</style>",
+        crate::flow::CSS
+    );
+    let body = picture.replacen("<defs>", &format!("{style}<defs>"), 1);
+    (
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    )
+}
+
+/// Every `file:line` the catalog records: registrations and scenarios. The source route
+/// serves these and nothing else.
+fn catalog_locations(catalog: &Catalog) -> Vec<&str> {
+    let mut at: Vec<&str> = Vec::new();
+    for aggregate in &catalog.aggregates {
+        at.push(&aggregate.registered_at);
+        at.extend(aggregate.scenarios.iter().map(|s| s.source.as_str()));
+    }
+    for projection in &catalog.projections {
+        at.push(&projection.registered_at);
+        at.extend(projection.scenarios.iter().map(|s| s.source.as_str()));
+    }
+    for query in &catalog.queries {
+        at.extend(query.scenarios.iter().map(|s| s.source.as_str()));
+    }
+    at.retain(|at| !at.is_empty());
+    at
+}
+
+/// Where a catalog path is on this machine: relative to the working directory or one of its
+/// parents (a workspace member's paths are relative to the workspace root), or to
+/// `TRIAD_SOURCE_ROOT`.
+fn find_source(file: &str) -> Option<std::path::PathBuf> {
+    let path = std::path::Path::new(file);
+    if path.is_absolute()
+        || path
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    let mut roots: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(root) = std::env::var_os("TRIAD_SOURCE_ROOT") {
+        roots.push(root.into());
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        roots.extend(cwd.ancestors().take(8).map(std::path::Path::to_path_buf));
+    }
+    roots
+        .into_iter()
+        .map(|root| root.join(path))
+        .find(|candidate| candidate.is_file())
+}
+
+#[derive(Deserialize)]
+struct SourceQuery {
+    at: String,
+}
+
+/// The code at a catalog location, highlighted: `?at=src/cart.rs:42`.
+async fn source<S: Store + 'static>(
+    State(rt): State<Shared<S>>,
+    Query(query): Query<SourceQuery>,
+) -> Result<Json<Value>, Problem> {
+    if !catalog_locations(rt.catalog()).contains(&query.at.as_str()) {
+        return Err(problem(
+            StatusCode::NOT_FOUND,
+            "triad.not_found",
+            format!("`{}` is not a location in the catalog", query.at),
+        ));
+    }
+    let (file, line) = query
+        .at
+        .rsplit_once(':')
+        .and_then(|(file, line)| Some((file, line.parse::<usize>().ok()?)))
+        .ok_or_else(|| {
+            problem(
+                StatusCode::BAD_REQUEST,
+                "triad.bad_request",
+                "expected `file:line`",
+            )
+        })?;
+    let unavailable = || {
+        problem(
+            StatusCode::NOT_FOUND,
+            "triad.source_unavailable",
+            format!("`{file}` is not on this machine; source is shown when the app runs from its workspace"),
+        )
+        .with_hint("Run from the repository, or set TRIAD_SOURCE_ROOT to it.")
+    };
+    let path = find_source(file).ok_or_else(unavailable)?;
+    // A source file is small and this route is for local development: read it in place.
+    let text = std::fs::read_to_string(&path)
+        .ok()
+        .ok_or_else(unavailable)?;
+    let snippet = crate::code::snippet_at(&text, line).ok_or_else(unavailable)?;
+    Ok(Json(json!({
+        "file": file,
+        "line": line,
+        "start": snippet.start,
+        "end": snippet.end,
+        "code": snippet.code,
+        "html": crate::code::highlight_rust(&snippet.code),
+    })))
+}
+
+/// How far either side of an event the trace looks for its causes and effects.
+const TRACE_WINDOW: u64 = 2_000;
+/// The most events a trace returns.
+const TRACE_MAX: usize = 200;
+
+/// One event's chain: walk `causation_id` up to the event a person or the seed caused, then
+/// down to everything that followed from it. Each event says which commands may have emitted
+/// it, which process sent it, and which projections and queries read it.
+async fn trace<S: Store + 'static>(
+    State(rt): State<Shared<S>>,
+    Path(position): Path<u64>,
+) -> Result<Json<Value>, Problem> {
+    let unavailable = |e: triad_runtime::StoreError| {
+        problem(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "triad.store_unavailable",
+            e.to_string(),
+        )
+    };
+    let head = rt.store().log_head().await.map_err(unavailable)?;
+    if position == 0 || position > head {
+        return Err(problem(
+            StatusCode::NOT_FOUND,
+            "triad.not_found",
+            format!("no event at position {position}; the log ends at {head}"),
+        ));
+    }
+    let from = position.saturating_sub(TRACE_WINDOW);
+    let to = position.saturating_add(TRACE_WINDOW).min(head);
+    let mut records: Vec<LogRecord> = Vec::new();
+    let mut after = from;
+    while after < to {
+        let page = rt.store().read_all(after, 500).await.map_err(unavailable)?;
+        let Some(last) = page.last().map(|record| record.position) else {
+            break;
+        };
+        records.extend(page.into_iter().filter(|record| record.position <= to));
+        after = last;
+    }
+    let by_id: HashMap<&str, usize> = records
+        .iter()
+        .enumerate()
+        .map(|(index, record)| (record.event_id.as_str(), index))
+        .collect();
+    let Some(focus) = records
+        .iter()
+        .position(|record| record.position == position)
+    else {
+        return Err(problem(
+            StatusCode::NOT_FOUND,
+            "triad.not_found",
+            format!("no event at position {position}"),
+        ));
+    };
+    let mut root = focus;
+    for _ in 0..64 {
+        match records[root]
+            .meta
+            .causation_id
+            .as_deref()
+            .and_then(|id| by_id.get(id))
+        {
+            Some(&cause) => root = cause,
+            None => break,
+        }
+    }
+    let mut children: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (index, record) in records.iter().enumerate() {
+        if let Some(cause) = record.meta.causation_id.as_deref() {
+            children.entry(cause).or_default().push(index);
+        }
+    }
+    let mut ordered: Vec<(usize, usize)> = Vec::new();
+    let mut stack = vec![(root, 0)];
+    while let Some((index, depth)) = stack.pop() {
+        if ordered.len() >= TRACE_MAX {
+            break;
+        }
+        ordered.push((index, depth));
+        if let Some(next) = children.get(records[index].event_id.as_str()) {
+            stack.extend(next.iter().rev().map(|&child| (child, depth + 1)));
+        }
+    }
+    let catalog = rt.catalog();
+    let events: Vec<Value> = ordered
+        .iter()
+        .map(|&(index, depth)| {
+            let record = &records[index];
+            let mut body = log_record(record);
+            let read_name = format!("{}.{}", record.aggregate, record.event_type);
+            let projections: Vec<_> = catalog
+                .projections
+                .iter()
+                .filter(|projection| projection.reads.contains(&read_name))
+                .collect();
+            let queries: Vec<Value> = catalog
+                .queries
+                .iter()
+                .filter(|query| projections.iter().any(|p| p.name == query.projection))
+                .map(|query| json!({ "name": query.name, "route": query.route, "live": query.live, "projection": query.projection }))
+                .collect();
+            let commands: Vec<String> = catalog
+                .aggregate(&record.aggregate)
+                .map(|model| {
+                    model
+                        .commands
+                        .iter()
+                        .filter(|command| command.emits.contains(&record.event_type))
+                        .map(|command| format!("{}.{}", model.name, command.name))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Value::Object(map) = &mut body {
+                map.insert("depth".into(), json!(depth));
+                map.insert("focus".into(), json!(index == focus));
+                map.insert("commands".into(), json!(commands));
+                map.insert(
+                    "process".into(),
+                    json!(record.meta.actor.as_deref().and_then(|actor| actor.strip_prefix("process:"))),
+                );
+                map.insert(
+                    "projections".into(),
+                    json!(projections.iter().map(|p| json!({ "name": p.name, "lifecycle": p.lifecycle })).collect::<Vec<_>>()),
+                );
+                map.insert("queries".into(), json!(queries));
+            }
+            body
+        })
+        .collect();
+    Ok(Json(json!({
+        "position": position,
+        "root": records[root].position,
+        "complete": records[root].meta.causation_id.is_none(),
+        "truncated": ordered.len() >= TRACE_MAX,
+        "events": events,
+    })))
 }
 
 async fn projections<S: Store + 'static>(

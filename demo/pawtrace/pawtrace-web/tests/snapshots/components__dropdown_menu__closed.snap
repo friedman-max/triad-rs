@@ -1,0 +1,29 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<details class="dropdown" data-on:keydown="evt.key === 'Escape' &amp;&amp; (el.open = false)">
+  <summary class="dropdown-button">
+    SA
+    <span class="sr-only">
+      , account menu, signed in as Store Admin
+    </span>
+  </summary>
+  <ul class="dropdown-panel">
+    <li>
+      <a href="/admin/settings">
+        Store settings
+      </a>
+    </li>
+    <li>
+      <a href="/">
+        View storefront
+      </a>
+    </li>
+    <li>
+      <a href="/_triad">
+        Dev dashboard
+      </a>
+    </li>
+  </ul>
+</details>

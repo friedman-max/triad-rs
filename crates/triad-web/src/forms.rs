@@ -12,6 +12,13 @@ use triad_core::catalog::{AggregateModel, Catalog};
 /// command (for example the idempotency key [`CommandForm`] adds).
 pub const UI_FIELD_PREFIX: &str = "_";
 
+/// The hidden field naming the [`Feature::view`](crate::Feature::view) a form wants back.
+pub const VIEW_FIELD: &str = "_triad_view";
+
+/// The hidden field telling apart several forms for one command on one page (one per cart
+/// line). See [`CommandForm::instance`].
+pub const INSTANCE_FIELD: &str = "_triad_form";
+
 /// The hidden field holding a fresh idempotency key, so a double-submitted form runs once.
 pub const IDEMPOTENCY_FIELD: &str = "_triad_key";
 
@@ -36,6 +43,8 @@ pub struct CommandForm {
     base: String,
     id: String,
     variant: String,
+    view: Option<&'static str>,
+    instance: Option<String>,
 }
 
 impl CommandForm {
@@ -48,6 +57,8 @@ impl CommandForm {
             base: triad_core::openapi::default_base_path(A::NAME),
             id: id.to_string(),
             variant: variant.to_owned(),
+            view: None,
+            instance: None,
         }
     }
 
@@ -55,6 +66,24 @@ impl CommandForm {
     #[must_use]
     pub fn at(mut self, base: &str) -> Self {
         base.trim_end_matches('/').clone_into(&mut self.base);
+        self
+    }
+
+    /// Asks for the named [`Feature::view`](crate::Feature::view) back instead of the main
+    /// view: for a form that sits outside the view it changes (an "Add to cart" button on a
+    /// product page, whose result is the cart badge). Such a form gets a new key after each
+    /// send but keeps its inputs.
+    #[must_use]
+    pub fn view(mut self, name: &'static str) -> Self {
+        self.view = Some(name);
+        self
+    }
+
+    /// Tells this form apart from other forms for the same command on the same page (a
+    /// "Remove" button on every cart line): it gets its own element id, error slot and key.
+    #[must_use]
+    pub fn instance(mut self, name: &str) -> Self {
+        self.instance = Some(name.to_owned());
         self
     }
 
@@ -78,7 +107,10 @@ impl CommandForm {
     /// The form element's `id`.
     #[must_use]
     pub fn dom_id(&self) -> String {
-        form_dom_id(self.aggregate, &self.id, &self.variant)
+        instance_dom_id(
+            &form_dom_id(self.aggregate, &self.id, &self.variant),
+            self.instance.as_deref(),
+        )
     }
 
     /// The `id` of the element that shows this form's error.
@@ -99,6 +131,8 @@ impl CommandForm {
             form id=(self.dom_id()) class="triad-form" data-triad-command=(self.command())
                 data-on:submit=(action) data-indicator=(indicator_signal(&self.dom_id())) {
                 (key_input(&self.dom_id()))
+                @if let Some(view) = self.view { input type="hidden" name=(VIEW_FIELD) value=(view); }
+                @if let Some(instance) = &self.instance { input type="hidden" name=(INSTANCE_FIELD) value=(instance); }
                 (fields)
                 (error_slot(&self.error_id(), ""))
             }
@@ -141,6 +175,14 @@ fn indicator_signal(dom_id: &str) -> String {
 
 pub(crate) fn form_dom_id(aggregate: &str, id: &str, variant: &str) -> String {
     format!("{}-{}", crate::view_dom_id(aggregate, id), kebab(variant))
+}
+
+/// A form's element id with its [`CommandForm::instance`], if any.
+pub(crate) fn instance_dom_id(form_id: &str, instance: Option<&str>) -> String {
+    match instance.filter(|i| !i.is_empty()) {
+        Some(instance) => format!("{form_id}--{}", dom_safe(instance)),
+        None => form_id.to_owned(),
+    }
 }
 
 pub(crate) fn kebab(name: &str) -> String {
@@ -219,13 +261,13 @@ struct VariantShape {
 }
 
 #[derive(Clone, Debug)]
-struct Field {
-    kind: Kind,
-    nullable: bool,
+pub(crate) struct Field {
+    pub(crate) kind: Kind,
+    pub(crate) nullable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     String,
     Integer,
     Number,
@@ -295,7 +337,12 @@ pub fn decode_command(
     Ok(Value::Object(outer))
 }
 
-fn coerce(command: &str, name: &str, field: &Field, raw: &str) -> Result<Value, FormError> {
+pub(crate) fn coerce(
+    command: &str,
+    name: &str,
+    field: &Field,
+    raw: &str,
+) -> Result<Value, FormError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() && field.nullable {
         return Ok(Value::Null);
@@ -420,7 +467,7 @@ fn resolve<'a>(root: &'a Value, schema: &'a Value) -> &'a Value {
     root.pointer(pointer).unwrap_or(schema)
 }
 
-fn field(root: &Value, schema: &Value) -> Field {
+pub(crate) fn field(root: &Value, schema: &Value) -> Field {
     let schema = resolve(root, schema);
     // Option<T>: `anyOf: [T, {type: null}]` or `type: [T, "null"]`.
     for key in ["anyOf", "oneOf"] {
@@ -429,10 +476,19 @@ fn field(root: &Value, schema: &Value) -> Field {
                 .iter()
                 .filter(|s| s.get("type").and_then(Value::as_str) != Some("null"))
                 .collect();
+            let nullable = non_null.len() < list.len();
             if non_null.len() == 1 && list.len() == 2 {
                 let mut inner = field(root, non_null[0]);
                 inner.nullable = true;
                 return inner;
+            }
+            // A unit enum whose variants carry doc comments: one `{"const": "X"}` (or
+            // `{"enum": ["X"]}`) per variant. A form sends it like any other choice.
+            if let Some(names) = constants(root, &non_null) {
+                return Field {
+                    kind: Kind::Choice(names),
+                    nullable,
+                };
             }
             return Field {
                 kind: Kind::Unsupported("a choice between several shapes".into()),
@@ -473,6 +529,30 @@ fn field(root: &Value, schema: &Value) -> Field {
         other => Kind::Unsupported(format!("of type `{other}`")),
     };
     Field { kind, nullable }
+}
+
+/// The string each member stands for, when every member is a single string constant.
+fn constants(root: &Value, members: &[&Value]) -> Option<Vec<String>> {
+    if members.is_empty() {
+        return None;
+    }
+    members
+        .iter()
+        .map(|member| {
+            let member = resolve(root, member);
+            if let Some(name) = member.get("const").and_then(Value::as_str) {
+                return Some(name.to_owned());
+            }
+            match member
+                .get("enum")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+            {
+                Some([Value::String(name)]) => Some(name.clone()),
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 fn suggestion<'a>(
@@ -710,6 +790,39 @@ mod tests {
         );
         let command: bank::AccountCommand = serde_json::from_value(value).unwrap();
         assert!(matches!(command, bank::AccountCommand::Open { .. }));
+    }
+
+    #[test]
+    fn a_documented_unit_enum_is_a_choice() {
+        // schemars writes a unit enum whose variants have doc comments as one `const` per
+        // variant, sometimes behind a `$ref`.
+        let root = serde_json::json!({
+            "$defs": {
+                "Speed": {
+                    "oneOf": [
+                        { "type": "string", "const": "Standard", "description": "3 to 5 days" },
+                        { "type": "string", "enum": ["Express"], "description": "Next day" }
+                    ]
+                }
+            }
+        });
+        let speed = field(&root, &serde_json::json!({ "$ref": "#/$defs/Speed" }));
+        assert_eq!(
+            speed.kind,
+            Kind::Choice(vec!["Standard".into(), "Express".into()])
+        );
+        assert!(!speed.nullable);
+        let optional = field(
+            &root,
+            &serde_json::json!({ "anyOf": [{ "const": "A" }, { "const": "B" }, { "type": "null" }] }),
+        );
+        assert_eq!(optional.kind, Kind::Choice(vec!["A".into(), "B".into()]));
+        assert!(optional.nullable);
+        let mixed = field(
+            &root,
+            &serde_json::json!({ "oneOf": [{ "const": "A" }, { "type": "object" }] }),
+        );
+        assert!(matches!(mixed.kind, Kind::Unsupported(_)));
     }
 
     #[test]

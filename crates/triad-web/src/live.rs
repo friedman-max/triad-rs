@@ -32,6 +32,9 @@ pub(crate) type Render =
 
 type Key = (&'static str, String);
 
+/// One watched view: aggregate, stream id and view name (`""` for the main view).
+type ViewKey = (&'static str, String, &'static str);
+
 /// One watched view: the latest rendered SSE event and how to render it again.
 pub(crate) struct Watched {
     latest: watch::Sender<Arc<str>>,
@@ -73,7 +76,7 @@ impl Watched {
 /// Follows the store's global log for every live view in one [`WebApp`](crate::WebApp).
 pub(crate) struct Hub<S> {
     runtime: Shared<S>,
-    watched: Mutex<HashMap<Key, Weak<Watched>>>,
+    watched: Mutex<HashMap<ViewKey, Weak<Watched>>>,
     started: tokio::sync::OnceCell<bool>,
     shutdown: Shutdown,
 }
@@ -117,13 +120,14 @@ impl<S: Store + 'static> Hub<S> {
         &self,
         aggregate: &'static str,
         id: String,
+        view: &'static str,
         render: Render,
     ) -> (Arc<Watched>, bool) {
         let mut watched = self
             .watched
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let key = (aggregate, id);
+        let key = (aggregate, id, view);
         if let Some(existing) = watched.get(&key).and_then(Weak::upgrade) {
             return (existing, false);
         }
@@ -135,13 +139,18 @@ impl<S: Store + 'static> Hub<S> {
         (entry, true)
     }
 
-    fn live(&self, key: &Key) -> Option<Arc<Watched>> {
+    /// Every open view of one aggregate instance (its main view and any named views).
+    fn live(&self, key: &Key) -> Vec<Arc<Watched>> {
         let mut watched = self
             .watched
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         watched.retain(|_, entry| entry.strong_count() > 0);
-        watched.get(key).and_then(Weak::upgrade)
+        watched
+            .iter()
+            .filter(|((aggregate, id, _), _)| *aggregate == key.0 && *id == key.1)
+            .filter_map(|(_, entry)| entry.upgrade())
+            .collect()
     }
 }
 
@@ -214,11 +223,10 @@ async fn follow<S: Store + 'static>(
             }
         }
         for key in changed {
-            let Some(entry) = hub.live(&key) else {
-                continue;
-            };
-            if let Some(event) = (entry.render)().await {
-                entry.latest.send_replace(Arc::from(event));
+            for entry in hub.live(&key) {
+                if let Some(event) = (entry.render)().await {
+                    entry.latest.send_replace(Arc::from(event));
+                }
             }
         }
     }

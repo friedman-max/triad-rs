@@ -1,0 +1,24 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<section class="tour-step" aria-labelledby="tour-step-1">
+  <div class="tour-step-text">
+    <p class="tour-step-number">
+      Step 1
+    </p>
+    <h2 class="tour-step-title" id="tour-step-1">
+      A form posts a command
+    </h2>
+    <ol class="tour-stages" aria-label="Where this happens in the flow">
+      <li class="tour-stage">
+        Request
+      </li>
+    </ol>
+    <p>
+      Nothing writes state directly: the form's fields become the command's input.
+    </p>
+  </div>
+  <div class="tour-step-code">
+  </div>
+</section>

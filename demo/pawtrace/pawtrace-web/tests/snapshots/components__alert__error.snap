@@ -1,0 +1,19 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="alert tone-bad" role="alert">
+  <span class="alert-icon">
+    <svg class="icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3 2 21h20L12 3zM12 10v5M12 18h.01"/>
+    </svg>
+  </span>
+  <span class="alert-text">
+    <strong>
+      Card declined
+    </strong>
+    <span>
+      Your cart is untouched. Try another card.
+    </span>
+  </span>
+</div>

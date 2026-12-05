@@ -1,0 +1,84 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<section class="tour-step" aria-labelledby="tour-step-2">
+  <div class="tour-step-text">
+    <p class="tour-step-number">
+      Step 2
+    </p>
+    <h2 class="tour-step-title" id="tour-step-2">
+      The cart decides
+    </h2>
+    <ol class="tour-stages" aria-label="Where this happens in the flow">
+      <li class="tour-stage">
+        Command
+      </li>
+      <li class="tour-stage">
+        decide
+      </li>
+      <li class="tour-stage">
+        Event log
+      </li>
+    </ol>
+    <p>
+      <code>
+        Cart.AddItem
+      </code>
+      runs
+      <code>
+        decide
+      </code>
+      against the cart's state, rebuilt from its events. It returns an
+      <code>
+        ItemAdded
+      </code>
+      event or an error, and touches nothing else.
+    </p>
+    <ul class="tour-links">
+      <li>
+        <a class="link" href="/products/SKU-1042" target="_top">
+          Try it on a product page
+        </a>
+      </li>
+    </ul>
+  </div>
+  <div class="tour-step-code">
+    <figure class="code-block">
+      <figcaption class="code-caption">
+        <span class="code-title">
+          Cart.AddItem decides
+        </span>
+        <code class="code-file">
+          demo/pawtrace/pawtrace/src/cart.rs
+        </code>
+      </figcaption>
+      <pre class="code" tabindex="0" aria-label="Cart.AddItem decides">
+        <code>
+          .
+          <span class="hl-f">
+            decide
+          </span>
+          (|cart, input| {
+          <span class="hl-f">
+            open_only
+          </span>
+          (cart)?;
+          <span class="hl-f">
+            Ok
+          </span>
+          (
+          <span class="hl-t">
+            ItemAdded
+          </span>
+          { sku: input.sku.
+          <span class="hl-f">
+            clone
+          </span>
+          (), qty: input.qty })
+})
+        </code>
+      </pre>
+    </figure>
+  </div>
+</section>

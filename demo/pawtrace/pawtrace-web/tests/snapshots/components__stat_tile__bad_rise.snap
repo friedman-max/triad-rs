@@ -1,0 +1,23 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="stat-tile">
+  <p class="stat-label">
+    Refunds this week
+  </p>
+  <p class="stat-value">
+    14
+  </p>
+  <p class="stat-delta tone-bad">
+    <svg class="icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 15l6-6 6 6"/>
+    </svg>
+    <span>
+      +40.0%
+    </span>
+    <span class="stat-period">
+      vs last week
+    </span>
+  </p>
+</div>

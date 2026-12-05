@@ -1,0 +1,9 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<span class="badge-dot tone-ok">
+  <span class="dot" aria-hidden="true">
+  </span>
+  14 available · 8 reserved
+</span>

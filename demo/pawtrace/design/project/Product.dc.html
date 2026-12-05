@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pawtrace — Product detail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#F5F6F8;font-family:Inter,system-ui,sans-serif;color:#14161A}
+a{color:#C2410C;text-underline-offset:3px}a:hover{color:#9A3412}
+:root{--out:cubic-bezier(.16,1,.3,1);--io:cubic-bezier(.645,.045,.355,1)}
+::selection{background:#FDBA74;color:#14161A}
+:focus-visible{outline:2px solid #C2410C;outline-offset:3px}
+*{scrollbar-color:#C9CDD4 transparent}
+.btn{transition:background-color .15s ease,border-color .15s ease,box-shadow .25s var(--out),transform .12s ease-out,color .15s ease}
+.btn:active{transform:scale(.97)}
+.btn-primary:hover{background-color:#9A3412 !important;box-shadow:0 10px 24px -10px rgba(194,65,12,.6)}
+.btn-dark:hover{background-color:#2B2F36 !important}
+.btn-soft:hover{background-color:#F5F6F8 !important}
+.pill{transition:background-color .2s ease,border-color .2s ease,color .2s ease,transform .12s ease-out}
+.pill:hover{border-color:#C2410C !important}
+.pill:active{transform:scale(.96)}
+.thumb{transition:transform .3s var(--out),box-shadow .3s var(--out),outline-color .2s ease}
+.thumb:hover{transform:translateY(-3px);box-shadow:0 12px 20px -12px rgba(20,22,26,.4)}
+.stage{transition:background-color .5s var(--io)}
+@keyframes popA{0%{opacity:0;transform:scale(.8) rotate(-8deg)}100%{opacity:1;transform:none}}
+@keyframes popB{0%{opacity:0;transform:scale(.8) rotate(-8deg)}100%{opacity:1;transform:none}}
+.pop-a{animation:popA .6s var(--out) both}.pop-b{animation:popB .6s var(--out) both}
+@keyframes tickA{0%{transform:translateY(-40%);opacity:0;color:#C2410C}60%{color:#C2410C}100%{transform:none;opacity:1}}
+@keyframes tickB{0%{transform:translateY(-40%);opacity:0;color:#C2410C}60%{color:#C2410C}100%{transform:none;opacity:1}}
+.tick-a{display:inline-block;animation:tickA .7s var(--out) both}.tick-b{display:inline-block;animation:tickB .7s var(--out) both}
+@keyframes rowA{0%{background:rgba(251,146,60,.28);transform:translateX(-12px);opacity:0}30%{transform:none;opacity:1}100%{background:transparent}}
+@keyframes rowB{0%{background:rgba(251,146,60,.28);transform:translateX(-12px);opacity:0}30%{transform:none;opacity:1}100%{background:transparent}}
+.row-a{animation:rowA 1.6s var(--out) both}.row-b{animation:rowB 1.6s var(--out) both}
+@keyframes toastIn{from{opacity:0;transform:translateY(24px) scale(.96)}to{opacity:1;transform:none}}
+.toast{animation:toastIn .45s var(--out) both}
+@keyframes bumpA{0%{transform:scale(1)}40%{transform:scale(1.35)}100%{transform:scale(1)}}
+@keyframes bumpB{0%{transform:scale(1)}40%{transform:scale(1.35)}100%{transform:scale(1)}}
+.bump-a{animation:bumpA .5s var(--out)}.bump-b{animation:bumpB .5s var(--out)}
+@keyframes flowDot{0%{transform:translateX(0);opacity:0}15%{opacity:1}85%{opacity:1}100%{transform:translateX(var(--run));opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.rise{animation:rise .7s var(--out) both}.d1{animation-delay:.1s}.d2{animation-delay:.2s}
+.insp{position:sticky;bottom:0;z-index:20;background:#0E1013;color:#E6E8EB;box-shadow:0 -16px 40px -20px rgba(0,0,0,.5)}
+.insp-toggle{transition:background-color .15s ease}
+.insp-toggle:hover{background-color:#161A20 !important}
+.insp-chev{transition:transform .4s var(--out)}
+.insp-open .insp-chev{transform:rotate(180deg)}
+.insp-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .5s var(--out)}
+.insp-open .insp-body{grid-template-rows:1fr}
+.insp-body>div{min-height:0;overflow:hidden}
+.insp-scroll{max-height:70vh;overflow:auto;visibility:hidden;opacity:0;transform:translateY(16px);transition:opacity .25s ease,transform .5s var(--out),visibility 0s linear .5s;scrollbar-color:#3A424E #0E1013}
+.insp-open .insp-scroll{visibility:visible;opacity:1;transform:none;transition-delay:0s}
+@keyframes newIn{0%{transform:scale(0)}60%{transform:scale(1.2)}100%{transform:none}}
+.new-pill{display:inline-block;animation:newIn .45s var(--out) both}
+@media (prefers-reduced-motion:reduce){.insp-body,.insp-scroll,.insp-chev{transition:none}.new-pill{animation:none}}
+@media (prefers-reduced-motion:reduce){
+@keyframes popA{from{opacity:0}to{opacity:1}}@keyframes popB{from{opacity:0}to{opacity:1}}
+@keyframes tickA{0%{color:#C2410C}100%{color:inherit}}@keyframes tickB{0%{color:#C2410C}100%{color:inherit}}
+@keyframes rowA{0%{background:rgba(251,146,60,.28)}100%{background:transparent}}@keyframes rowB{0%{background:rgba(251,146,60,.28)}100%{background:transparent}}
+@keyframes toastIn{from{opacity:0}to{opacity:1}}@keyframes rise{from{opacity:0}to{opacity:1}}
+@keyframes bumpA{from{opacity:.4}to{opacity:1}}@keyframes bumpB{from{opacity:.4}to{opacity:1}}
+.thumb:hover,.btn:active,.pill:active{transform:none}
+}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F5F6F8; font-family: Inter, system-ui, sans-serif; color: #14161A">
+
+<div style="background: #0E1013; color: #E6E8EB; font-size: 13px">
+<div style="max-width: 1280px; margin: 0 auto; padding: 10px 24px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+<span style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap"><span style="font-family: 'JetBrains Mono', monospace; color: #FB923C; font-weight: 500">triad-rs</span><span>Demo store · event-sourced · CQRS · DDD · Rust end to end</span></span>
+<a href="Console.dc.html" style="color: #FDBA74; font-weight: 600; padding: 6px 0">Open the inspector</a>
+</div>
+</div>
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #E3E5EA">
+<div style="max-width: 1280px; margin: 0 auto; padding: 16px 24px; display: flex; flex-wrap: wrap; gap: 20px; align-items: center">
+<a href="Main.dc.html" style="display: flex; gap: 10px; align-items: center; text-decoration: none; color: #14161A">
+<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#C2410C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="10" r="2"></circle><circle cx="9.5" cy="5.5" r="2"></circle><circle cx="14.5" cy="5.5" r="2"></circle><circle cx="18.5" cy="10" r="2"></circle><path d="M12 12c-3 0-6 3.5-6 6a2.5 2.5 0 0 0 3.5 2.3c.9-.4 1.6-.6 2.5-.6s1.6.2 2.5.6A2.5 2.5 0 0 0 18 18c0-2.5-3-6-6-6z"></path></svg>
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 24px; letter-spacing: -0.02em">Pawtrace</span>
+</a>
+<nav aria-label="Shop by pet" style="display: flex; flex-wrap: wrap; gap: 4px; font-size: 15px; font-weight: 500">
+<a href="Product.dc.html" aria-current="page" style="color: #C2410C; text-decoration: none; padding: 10px 12px">Dogs</a>
+<a href="Product.dc.html" style="color: #14161A; text-decoration: none; padding: 10px 12px">Cats</a>
+<a href="Product.dc.html" style="color: #14161A; text-decoration: none; padding: 10px 12px">Fish</a>
+<a href="Product.dc.html" style="color: #14161A; text-decoration: none; padding: 10px 12px">Birds</a>
+<a href="Product.dc.html" style="color: #14161A; text-decoration: none; padding: 10px 12px">Small pets</a>
+</nav>
+<div style="flex: 1 1 240px; display: flex; gap: 12px; align-items: center; justify-content: flex-end">
+<a class="btn btn-dark" href="Checkout.dc.html" aria-label="Cart, {{ cartCount }} items" style="position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 10px; background: #14161A; color: #FFFFFF">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.5"></circle><circle cx="18" cy="20" r="1.5"></circle><path d="M2 3h3l2.7 12.4a1.5 1.5 0 0 0 1.5 1.1h8.6a1.5 1.5 0 0 0 1.5-1.1L21 7H6"></path></svg>
+<span class="{{ bumpClass }}" style="position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; border-radius: 10px; background: #C2410C; color: #FFFFFF; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums">{{ cartCount }}</span>
+</a>
+</div>
+</div>
+</header>
+
+<main style="max-width: 1280px; margin: 0 auto; padding: 24px 24px 56px; display: flex; flex-direction: column; gap: 40px">
+<nav aria-label="Breadcrumb" style="font-size: 14px; color: #5B6170; display: flex; gap: 8px; flex-wrap: wrap">
+<a href="Main.dc.html">Home</a><span aria-hidden="true">/</span><a href="Main.dc.html">Dogs</a><span aria-hidden="true">/</span><a href="Main.dc.html">Food</a><span aria-hidden="true">/</span><span>Trailhead Salmon Kibble</span>
+</nav>
+
+<div style="display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-start">
+<div style="flex: 1 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<div class="stage" style="aspect-ratio: 1 / 1; max-height: 560px; border-radius: 28px; background: {{ stageTint }}; display: flex; align-items: center; justify-content: center; color: {{ stageInk }}; position: relative; overflow: hidden">
+<span class="{{ popClass }}" style="display: block"><svg role="img" aria-label="Product photo placeholder" width="200" height="200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"><path d="{{ stageIcon }}"></path></svg></span>
+<span style="position: absolute; left: 16px; bottom: 16px; font-size: 13px; color: #14161A; background: #FFFFFF; padding: 6px 10px; border-radius: 8px">[PRODUCT PHOTO {{ imgNo }} of 4]</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{ thumbs }}" as="t" hint-placeholder-count="4">
+<button type="button" class="thumb" onClick="{{ t.pick }}" aria-label="Show photo {{ t.n }}" aria-pressed="{{ t.pressed }}" style="aspect-ratio: 1 / 1; border-radius: 16px; background: {{ t.tint }}; border: 0; cursor: pointer; outline: {{ t.ring }}; outline-offset: 2px"></button>
+</sc-for>
+</div>
+</div>
+
+<div style="flex: 1 1 440px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<div class="rise" style="display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 14px; color: #5B6170; font-weight: 500">Trailhead · Dogs · Food</span>
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 48px; line-height: 1.04; letter-spacing: -0.03em">Trailhead Salmon Kibble</h1>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #4A505C; max-width: 34em">Grain-free adult dry food with wild-caught salmon as the first ingredient. Made in small batches.</p>
+</div>
+
+<div class="rise d1" style="display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap">
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 38px; font-variant-numeric: tabular-nums"><span class="{{ priceClass }}">{{ price }}</span></span>
+<span style="font-size: 13px; color: #5B6170">Price last changed 3 days ago</span>
+</div>
+
+<fieldset class="rise d1" style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+<legend style="font-weight: 600; font-size: 15px; margin-bottom: 10px; padding: 0">Bag size</legend>
+<div style="display: flex; gap: 10px; flex-wrap: wrap">
+<sc-for list="{{ sizes }}" as="s" hint-placeholder-count="3">
+<button type="button" class="pill" onClick="{{ s.pick }}" aria-pressed="{{ s.pressed }}" style="{{ s.style }}">{{ s.label }}</button>
+</sc-for>
+</div>
+</fieldset>
+
+<div class="rise d2" style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center">
+<div style="display: flex; align-items: center; border: 1px solid #D5D8DE; border-radius: 12px; background: #FFFFFF; height: 52px">
+<button type="button" class="btn btn-soft" aria-label="Decrease quantity" onClick="{{ dec }}" style="width: 48px; height: 50px; border: 0; border-radius: 11px 0 0 11px; background: #FFFFFF; font-size: 22px; cursor: pointer; color: #14161A">−</button>
+<span aria-live="polite" style="min-width: 32px; text-align: center; font-weight: 600; font-size: 17px; font-variant-numeric: tabular-nums">{{ qty }}</span>
+<button type="button" class="btn btn-soft" aria-label="Increase quantity" onClick="{{ inc }}" style="width: 48px; height: 50px; border: 0; border-radius: 0 11px 11px 0; background: #FFFFFF; font-size: 22px; cursor: pointer; color: #14161A">+</button>
+</div>
+<button type="button" class="btn btn-primary" onClick="{{ add }}" disabled="{{ soldOut }}" style="flex: 1 1 200px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 52px; padding: 0 24px; border: 0; border-radius: 12px; background: {{ addBg }}; color: #FFFFFF; font: inherit; font-weight: 600; font-size: 16px; cursor: pointer">{{ addLabel }}</button>
+</div>
+<sc-if value="{{ tooMany }}" hint-placeholder-val="{{ false }}">
+<span role="alert" style="font-size: 14px; color: #B42318; margin-top: -12px">Only {{ available }} left. Lower the quantity to add this to your cart.</span>
+</sc-if>
+
+<div class="rise d2" style="background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 1px 2px rgba(20,22,26,.04)">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<span style="display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 15px; color: {{ stockInk }}"><span style="width: 10px; height: 10px; border-radius: 5px; background: {{ stockInk }}"></span>{{ stockLine }}</span>
+<span style="font-size: 12px; color: #5B6170">Updates for every shopper as carts change</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<div style="background: #F5F6F8; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12px; color: #5B6170">On hand</span><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 24px; font-variant-numeric: tabular-nums">22</span></div>
+<div style="background: #F5F6F8; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 2px; overflow: hidden"><span style="font-size: 12px; color: #5B6170">Reserved in carts</span><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 24px; font-variant-numeric: tabular-nums"><span class="{{ tickClass }}">{{ reserved }}</span></span></div>
+<div style="background: #F5F6F8; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 2px; overflow: hidden"><span style="font-size: 12px; color: #5B6170">Available</span><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 24px; color: {{ stockInk }}; font-variant-numeric: tabular-nums"><span class="{{ tickClass }}">{{ available }}</span></span></div>
+</div>
+<span style="font-size: 13px; color: #5B6170">Free delivery over $75 · Arrives Tue, Dec 8 in Vancouver</span>
+</div>
+</div>
+</div>
+
+<section aria-labelledby="det-h" style="display: flex; flex-wrap: wrap; gap: 24px">
+<div style="flex: 2 1 420px; min-width: 0; background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 20px; padding: 26px; display: flex; flex-direction: column; gap: 12px">
+<h2 id="det-h" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 24px; font-weight: 600">About this food</h2>
+<p style="margin: 0; font-size: 15px; line-height: 1.65; color: #4A505C; max-width: 65ch">[PRODUCT DESCRIPTION — ingredients, feeding guide and sourcing notes from the Catalog context.]</p>
+</div>
+<div style="flex: 1 1 280px; min-width: 0; background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 20px; padding: 26px; display: flex; flex-direction: column; gap: 10px; font-size: 14px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 24px; font-weight: 600">Specs</h2>
+<div style="display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid #EEF0F3; padding: 8px 0"><span style="color: #5B6170">SKU</span><span style="font-family: 'JetBrains Mono', monospace">SKU-1042</span></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid #EEF0F3; padding: 8px 0"><span style="color: #5B6170">Life stage</span><span>Adult</span></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; padding: 8px 0"><span style="color: #5B6170">Weight</span><span>{{ sizeLabel }}</span></div>
+</div>
+</section>
+</main>
+
+<sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+<div class="toast" role="status" style="position: fixed; right: 24px; bottom: 72px; z-index: 30; max-width: 380px; background: #14161A; color: #FFFFFF; border-radius: 16px; padding: 16px 18px; display: flex; gap: 14px; align-items: center; box-shadow: 0 24px 48px -16px rgba(20,22,26,.55)">
+<span style="width: 36px; height: 36px; border-radius: 18px; background: #23683F; display: flex; align-items: center; justify-content: center; flex: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600; font-size: 15px">Added {{ lastQty }} × {{ sizeLabel }} bag</span><span style="font-size: 12px; color: #9AA3AF">Open the DDD Event Inspector below to see what happened</span></span>
+<a href="Checkout.dc.html" style="color: #FDBA74; font-weight: 600; font-size: 14px; padding: 10px 4px">View cart</a>
+</div>
+</sc-if>
+
+<div class="insp {{ inspCls }}">
+<div class="insp-body" id="insp-panel" role="region" aria-label="DDD Event Inspector"><div><div class="insp-scroll">
+<div style="max-width: 1280px; margin: 0 auto; padding: 28px 24px 20px; display: flex; flex-direction: column; gap: 24px">
+<section aria-labelledby="hood-h" style="display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: baseline">
+<h2 id="hood-h" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 30px; font-weight: 600; letter-spacing: -0.02em">This page, under the hood</h2>
+<a href="Console.dc.html" style="color: #FDBA74; font-weight: 600; font-size: 14px">Full inspector</a>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px">
+<div style="flex: 1 1 340px; min-width: 0; background: #161A20; border: 1px solid #262C35; border-radius: 18px; padding: 22px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap">
+<h3 style="margin: 0; font-weight: 600; font-size: 18px">How the page is read</h3>
+<span style="font-size: 12px; font-weight: 600; color: #93C5FD; border: 1px solid #1E3A5F; border-radius: 999px; padding: 4px 10px">Query</span>
+</div>
+<code style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #E6E8EB">GetProductDetail { sku: "SKU-1042" }</code>
+<p style="margin: 0; font-size: 14px; line-height: 1.6; color: #9AA3AF">One query, one denormalized read model. Price, stock and copy are already joined when the event lands, so the page never fans out to other contexts.</p>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #9AA3AF">ProductDetailView · InventoryLevels · <span style="color: #4ADE80">0.4 ms</span></span>
+</div>
+<div style="flex: 1 1 340px; min-width: 0; background: #161A20; border: 1px solid {{ cmdBorder }}; border-radius: 18px; padding: 22px; display: flex; flex-direction: column; gap: 12px; transition: border-color .4s ease">
+<div style="display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap">
+<h3 style="margin: 0; font-weight: 600; font-size: 18px">What Add to cart sends</h3>
+<span style="font-size: 12px; font-weight: 600; color: #FDBA74; border: 1px solid #4A2A16; border-radius: 999px; padding: 4px 10px">Command</span>
+</div>
+<code style="font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #E6E8EB">AddItemToCart { sku, qty: {{ qty }} }</code>
+<p style="margin: 0; font-size: 14px; line-height: 1.6; color: #9AA3AF">The Cart aggregate checks its invariants and appends ItemAddedToCart. Inventory reacts with StockReserved, which is why the numbers above move the moment you click.</p>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #9AA3AF">Cart aggregate → Inventory · <span style="color: #4ADE80">1.7 ms</span></span>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<h3 style="margin: 0; font-weight: 600; font-size: 16px">Event stream · inventory-SKU-1042</h3>
+<div style="overflow-x: auto; border: 1px solid #262C35; border-radius: 14px">
+<table style="width: 100%; min-width: 640px; border-collapse: collapse; font-family: 'JetBrains Mono', monospace; font-size: 13px; font-variant-numeric: tabular-nums">
+<thead>
+<tr style="background: #161A20; color: #9AA3AF; text-align: left">
+<th scope="col" style="padding: 10px 14px; font-weight: 500">Version</th>
+<th scope="col" style="padding: 10px 14px; font-weight: 500">Event</th>
+<th scope="col" style="padding: 10px 14px; font-weight: 500">Payload</th>
+<th scope="col" style="padding: 10px 14px; font-weight: 500">Available after</th>
+<th scope="col" style="padding: 10px 14px; font-weight: 500">When</th>
+</tr>
+</thead>
+<tbody>
+<sc-for list="{{ events }}" as="e" hint-placeholder-count="6">
+<tr class="{{ e.cls }}" style="border-top: 1px solid #262C35">
+<td style="padding: 10px 14px; color: #9AA3AF">{{ e.v }}</td>
+<td style="padding: 10px 14px; color: {{ e.color }}">{{ e.name }}</td>
+<td style="padding: 10px 14px; color: #E6E8EB">{{ e.data }}</td>
+<td style="padding: 10px 14px">{{ e.avail }}</td>
+<td style="padding: 10px 14px; color: #9AA3AF">{{ e.t }}</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+</div>
+</div></div></div>
+<button type="button" class="insp-toggle" onClick="{{ toggleInsp }}" aria-expanded="{{ inspExpanded }}" aria-controls="insp-panel" style="display: block; width: 100%; border: 0; border-top: 1px solid #262C35; background: #0E1013; color: #E6E8EB; font: inherit; cursor: pointer; padding: 0; text-align: left">
+<span style="max-width: 1280px; margin: 0 auto; padding: 12px 24px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; font-size: 13px">
+<span style="display: flex; gap: 10px; align-items: center; font-weight: 600; font-size: 14px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FB923C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path></svg>DDD Event Inspector</span>
+<sc-if value="{{ newEv }}" hint-placeholder-val="{{ false }}"><span class="new-pill" style="font-size: 12px; font-weight: 700; color: #0E1013; background: #FB923C; border-radius: 999px; padding: 3px 9px">{{ newCount }} new</span></sc-if>
+<span style="font-family: 'JetBrains Mono', monospace; color: {{ barKindInk }}">{{ barKind }}</span>
+<span style="font-family: 'JetBrains Mono', monospace">{{ barName }}</span>
+<span style="margin-left: auto; display: flex; gap: 14px; align-items: center"><span style="font-family: 'JetBrains Mono', monospace; color: #4ADE80">{{ barMs }}</span><span style="color: #FDBA74; font-weight: 600">{{ inspHint }}</span><svg class="insp-chev" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FDBA74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"></path></svg></span>
+</span>
+</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1900}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { size: 2, qty: 1, img: 0, imgFlip: false, added: 0, adds: 0, lastQty: 0, toast: false, flip: false, priceFlip: false, mine: [] }; }
+  componentWillUnmount() { clearTimeout(this.t); }
+  renderVals() {
+    var self = this, s = this.state;
+    var opts = [ { label: '3 kg', price: 22 }, { label: '6 kg', price: 38 }, { label: '12 kg', price: 64 } ];
+    var cur = opts[s.size];
+    var tints = [ ['#FDE7DA', '#9A3412', 'M6 7h12l1 13H5zM9 7a3 3 0 0 1 6 0'], ['#FBF0D9', '#8A5A00', 'M17 10c.7-.7 1.69 0 2.5 0a2.5 2.5 0 1 0 0-5 .5.5 0 0 1-.5-.5 2.5 2.5 0 1 0-5 0c0 .81.7 1.8 0 2.5l-7 7c-.7.7-1.69 0-2.5 0a2.5 2.5 0 0 0 0 5c.28 0 .5.22.5.5a2.5 2.5 0 1 0 5 0c0-.81-.7-1.8 0-2.5z'], ['#E6F2EA', '#23683F', 'M3 12c3-5 9-6 13-3l5-3v12l-5-3c-4 3-10 2-13-3zM8 11h.01'], ['#E3ECF7', '#1E4E8C', 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z'] ];
+    var on = 'height: 48px; padding: 0 20px; border-radius: 12px; border: 2px solid #C2410C; background: #FDE7DA; color: #9A3412; font: inherit; font-weight: 600; font-size: 15px; cursor: pointer';
+    var off = 'height: 48px; padding: 0 21px; border-radius: 12px; border: 1px solid #D5D8DE; background: #FFFFFF; color: #14161A; font: inherit; font-weight: 500; font-size: 15px; cursor: pointer';
+    var available = 14 - s.added, reserved = 8 + s.added;
+    var tooMany = s.qty > available;
+    var soldOut = available <= 0;
+    var base = [
+      { v: 319, name: 'StockReserved', data: '{ qty: 2, cart: "cart-7f3a" }', avail: '14', t: 'Dec 4 17:05', color: '#FBBF24' },
+      { v: 318, name: 'ReservationExpired', data: '{ qty: 3, cart: "cart-4b2e" }', avail: '16', t: 'Dec 4 17:17', color: '#9AA3AF' },
+      { v: 317, name: 'StockReserved', data: '{ qty: 3, cart: "cart-4b2e" }', avail: '13', t: 'Dec 4 17:02', color: '#FBBF24' },
+      { v: 316, name: 'StockReserved', data: '{ qty: 6, cart: "cart-88aa" }', avail: '16', t: 'Dec 4 16:58', color: '#FBBF24' },
+      { v: 315, name: 'StockCommitted', data: '{ qty: 2, order: "order-10441" }', avail: '22', t: 'Dec 3 18:44', color: '#60A5FA' },
+      { v: 314, name: 'StockReserved', data: '{ qty: 2, cart: "cart-1c09" }', avail: '22', t: 'Dec 3 18:40', color: '#FBBF24' }
+    ];
+    var mine = s.mine.map(function (m, i) { return { v: m.v, name: 'StockReserved', data: '{ qty: ' + m.q + ', cart: "cart-7f3a" }', avail: String(m.a), t: 'just now', color: '#FB923C', cls: i === 0 ? (s.flip ? 'row-a' : 'row-b') : '' }; });
+    var events = mine.concat(base.map(function (e) { e.cls = ''; return e; })).slice(0, 7);
+    var justAdded = s.adds > 0;
+    var seen = s.seen || 0;
+    return {
+      inspCls: s.insp ? 'insp-open' : '',
+      inspExpanded: s.insp ? 'true' : 'false',
+      inspHint: s.insp ? 'Hide' : 'Show',
+      toggleInsp: function () { self.setState({ insp: !self.state.insp, seen: self.state.adds }); },
+      newEv: !s.insp && s.adds > seen,
+      newCount: (s.adds - seen) * 2,
+      sizes: opts.map(function (o, i) { return { label: o.label, pressed: i === s.size ? 'true' : 'false', style: i === s.size ? on : off, pick: function () { self.setState({ size: i, priceFlip: !s.priceFlip }); } }; }),
+      thumbs: tints.map(function (t, i) { return { n: i + 1, tint: t[0], pressed: i === s.img ? 'true' : 'false', ring: i === s.img ? '2px solid #C2410C' : '2px solid transparent', pick: function () { if (i !== s.img) self.setState({ img: i, imgFlip: !s.imgFlip }); } }; }),
+      stageTint: tints[s.img][0], stageInk: tints[s.img][1], stageIcon: tints[s.img][2], imgNo: s.img + 1,
+      popClass: s.imgFlip ? 'pop-a' : 'pop-b',
+      price: '$' + cur.price.toFixed(2),
+      priceClass: s.priceFlip ? 'tick-a' : 'tick-b',
+      sizeLabel: cur.label,
+      qty: s.qty,
+      inc: function () { self.setState({ qty: Math.min(9, s.qty + 1) }); },
+      dec: function () { self.setState({ qty: Math.max(1, s.qty - 1) }); },
+      available: Math.max(0, available), reserved: reserved,
+      tickClass: justAdded ? (s.flip ? 'tick-a' : 'tick-b') : '',
+      stockInk: available > 5 ? '#23683F' : (available > 0 ? '#8A5A00' : '#B42318'),
+      stockLine: available > 0 ? available + ' available to ship today' : 'Out of stock — back soon',
+      tooMany: tooMany && !soldOut,
+      soldOut: soldOut || tooMany,
+      addBg: (soldOut || tooMany) ? '#9AA0AA' : '#C2410C',
+      addLabel: soldOut ? 'Out of stock' : 'Add to cart · $' + (cur.price * s.qty).toFixed(2),
+      add: function () {
+        if (s.qty > 14 - s.added) return;
+        var a = 14 - s.added - s.qty;
+        var m = [{ v: 320 + s.adds, q: s.qty, a: a }].concat(s.mine);
+        self.setState({ added: s.added + s.qty, adds: s.adds + 1, lastQty: s.qty, toast: true, flip: !s.flip, mine: m });
+        clearTimeout(self.t);
+        self.t = setTimeout(function () { self.setState({ toast: false }); }, 4200);
+      },
+      toast: s.toast, lastQty: s.lastQty,
+      cartCount: 2 + s.added,
+      bumpClass: justAdded ? (s.flip ? 'bump-a' : 'bump-b') : '',
+      cmdBorder: s.toast ? '#FB923C' : '#262C35',
+      events: events,
+      barKind: justAdded ? 'COMMAND' : 'QUERY',
+      barKindInk: justAdded ? '#FB923C' : '#60A5FA',
+      barName: justAdded ? 'ordering::AddItemToCart' : 'catalog::GetProductDetail',
+      barDetail: justAdded ? 'Cart cart-7f3a v' + (6 + s.adds) + ' → StockReserved v' + (319 + s.adds) : 'ProductDetailView · InventoryLevels @ pos 1,284,553',
+      barMs: justAdded ? '1.7 ms' : '0.4 ms'
+    };
+  }
+}
+</script>
+</body>
+</html>

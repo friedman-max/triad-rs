@@ -1,0 +1,16 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="field field-invalid">
+  <label class="field-label" for="postal_code">
+    Postal code
+    <span class="field-required" aria-hidden="true">
+      *
+    </span>
+  </label>
+  <input class="input" id="postal_code" name="postal_code" type="text" value="V5K" required aria-invalid="true" aria-describedby="postal_code-error">
+  <p class="field-error" id="postal_code-error" role="alert">
+    Enter a Canadian postal code, like V5K 0A1.
+  </p>
+</div>

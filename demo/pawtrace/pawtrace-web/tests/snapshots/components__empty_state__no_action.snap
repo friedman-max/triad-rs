@@ -1,0 +1,17 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="empty-state">
+  <span class="empty-icon">
+    <svg class="icon" aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 3h10l4 4v14H5zM15 3v4h4M8 12h8M8 16h5"/>
+    </svg>
+  </span>
+  <p class="empty-title">
+    No notes yet
+  </p>
+  <p class="empty-body">
+    Notes you add are kept on the customer's record.
+  </p>
+</div>

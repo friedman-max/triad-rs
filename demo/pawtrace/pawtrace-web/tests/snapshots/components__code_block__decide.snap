@@ -1,0 +1,64 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<figure class="code-block">
+  <figcaption class="code-caption">
+    <span class="code-title">
+      Cart.AddItem decides
+    </span>
+    <code class="code-file">
+      demo/pawtrace/pawtrace/src/cart.rs
+    </code>
+  </figcaption>
+  <pre class="code" tabindex="0" aria-label="Cart.AddItem decides">
+    <code>
+      .
+      <span class="hl-f">
+        decide
+      </span>
+      (|cart, input| {
+      <span class="hl-f">
+        open_only
+      </span>
+      (cart)?;
+      <span class="hl-k">
+        if
+      </span>
+      input.qty ==
+      <span class="hl-n">
+        0
+      </span>
+      {
+      <span class="hl-k">
+        return
+      </span>
+      <span class="hl-f">
+        Err
+      </span>
+      (
+      <span class="hl-t">
+        CartError
+      </span>
+      ::
+      <span class="hl-t">
+        InvalidQuantity
+      </span>
+      );
+    }
+      <span class="hl-f">
+        Ok
+      </span>
+      (
+      <span class="hl-t">
+        ItemAdded
+      </span>
+      { sku: input.sku.
+      <span class="hl-f">
+        clone
+      </span>
+      (), qty: input.qty })
+})
+    </code>
+  </pre>
+</figure>

@@ -1,0 +1,17 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<a class="category-tile" href="/c/small-pets">
+  <span class="category-icon" aria-hidden="true">
+    <svg class="icon" aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 8a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM8 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM16 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM10 13h.01M14 13h.01"/>
+    </svg>
+  </span>
+  <span class="category-label">
+    Small pets
+  </span>
+  <span class="category-count">
+    1 product
+  </span>
+</a>

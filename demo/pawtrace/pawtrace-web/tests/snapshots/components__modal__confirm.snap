@@ -1,0 +1,33 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<button class="btn btn-secondary btn-md" type="button" aria-haspopup="dialog" data-on:click="document.getElementById('cancel-po').showModal()">
+  <span class="btn-label">
+    Cancel PO
+  </span>
+</button>
+<dialog class="modal" id="cancel-po" aria-labelledby="cancel-po-title">
+  <div class="modal-inner">
+    <h2 class="modal-title" id="cancel-po-title">
+      Cancel PO-2306?
+    </h2>
+    <div class="modal-body">
+      <p>
+        The supplier is told by email. This cannot be undone.
+      </p>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary btn-md" type="button" data-on:click="document.getElementById('cancel-po').close()">
+        <span class="btn-label">
+          Cancel
+        </span>
+      </button>
+      <button class="btn btn-primary btn-md" type="button" data-on:click="document.getElementById('cancel-po').close()">
+        <span class="btn-label">
+          Cancel purchase order
+        </span>
+      </button>
+    </div>
+  </div>
+</dialog>

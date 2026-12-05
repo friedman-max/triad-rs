@@ -1,0 +1,21 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<section class="card" aria-labelledby="cash-h">
+  <header class="card-header">
+    <h2 class="card-title" id="cash-h">
+      Cash and tax
+    </h2>
+    <div class="card-header-extra">
+      <span class="card-aside">
+        Posted automatically
+      </span>
+    </div>
+  </header>
+  <div class="card-body">
+    <p class="muted">
+      Pending payout lands Mon, Dec 7.
+    </p>
+  </div>
+</section>

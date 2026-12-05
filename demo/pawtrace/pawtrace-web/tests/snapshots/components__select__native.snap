@@ -1,0 +1,20 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<label class="select-wrap">
+  <span class="field-label">
+    Period
+  </span>
+  <select class="input select" name="period">
+    <option value="mtd" selected>
+      Month to date
+    </option>
+    <option value="7d">
+      Last 7 days
+    </option>
+    <option value="qtd">
+      Quarter to date
+    </option>
+  </select>
+</label>

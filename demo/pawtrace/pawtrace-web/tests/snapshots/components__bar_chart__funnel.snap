@@ -1,0 +1,137 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<figure class="chart chart-bars chart-funnel">
+  <svg class="chart-svg" role="img" aria-label="Checkout funnel, last 7 days" viewBox="0 0 640 144">
+    <g class="chart-bar">
+      <title>
+        Added to cart: 1,240
+      </title>
+      <rect class="chart-hit" x="0" y="0" width="640" height="36">
+      </rect>
+      <text class="chart-label" x="0" y="22.0">
+        Added to cart
+      </text>
+      <path class="chart-mark" style="fill: var(--chart-1)" d="M168.0 8.0 H564.0 Q568.0 8.0 568.0 12.0 V24.0 Q568.0 28.0 564.0 28.0 H168.0 Z">
+      </path>
+      <text class="chart-value" x="576.0" y="22.0">
+        1,240
+      </text>
+    </g>
+    <g class="chart-bar">
+      <title>
+        Started checkout: 610 (49% of the step before)
+      </title>
+      <rect class="chart-hit" x="0" y="36" width="640" height="36">
+      </rect>
+      <text class="chart-label" x="0" y="58.0">
+        Started checkout
+      </text>
+      <path class="chart-mark" style="fill: var(--chart-1)" d="M168.0 44.0 H360.8 Q364.8 44.0 364.8 48.0 V60.0 Q364.8 64.0 360.8 64.0 H168.0 Z">
+      </path>
+      <text class="chart-value" x="372.8" y="58.0">
+        610
+      </text>
+    </g>
+    <g class="chart-bar">
+      <title>
+        Paid: 472 (77% of the step before)
+      </title>
+      <rect class="chart-hit" x="0" y="72" width="640" height="36">
+      </rect>
+      <text class="chart-label" x="0" y="94.0">
+        Paid
+      </text>
+      <path class="chart-mark" style="fill: var(--chart-1)" d="M168.0 80.0 H316.3 Q320.3 80.0 320.3 84.0 V96.0 Q320.3 100.0 316.3 100.0 H168.0 Z">
+      </path>
+      <text class="chart-value" x="328.3" y="94.0">
+        472
+      </text>
+    </g>
+    <g class="chart-bar">
+      <title>
+        Shipped: 455 (96% of the step before)
+      </title>
+      <rect class="chart-hit" x="0" y="108" width="640" height="36">
+      </rect>
+      <text class="chart-label" x="0" y="130.0">
+        Shipped
+      </text>
+      <path class="chart-mark" style="fill: var(--chart-1)" d="M168.0 116.0 H310.8 Q314.8 116.0 314.8 120.0 V132.0 Q314.8 136.0 310.8 136.0 H168.0 Z">
+      </path>
+      <text class="chart-value" x="322.8" y="130.0">
+        455
+      </text>
+    </g>
+  </svg>
+  <details class="chart-table">
+    <summary>
+      Show as a table
+    </summary>
+    <div class="table-scroll">
+      <table class="table table-compact">
+        <caption class="sr-only">
+          Checkout funnel, last 7 days
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">
+            </th>
+            <th class="num" scope="col">
+              Value
+            </th>
+            <th scope="col">
+              Note
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">
+              Added to cart
+            </th>
+            <td class="num">
+              1,240
+            </td>
+            <td>
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Started checkout
+            </th>
+            <td class="num">
+              610
+            </td>
+            <td>
+              49% of the step before
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Paid
+            </th>
+            <td class="num">
+              472
+            </td>
+            <td>
+              77% of the step before
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Shipped
+            </th>
+            <td class="num">
+              455
+            </td>
+            <td>
+              96% of the step before
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+</figure>

@@ -1,0 +1,12 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<label class="checkbox">
+  <input type="checkbox" name="gift" value="true">
+  <span class="checkbox-text">
+    <span>
+      This is a gift
+    </span>
+  </span>
+</label>

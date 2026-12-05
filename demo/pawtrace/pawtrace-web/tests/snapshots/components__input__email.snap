@@ -1,0 +1,5 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<input class="input" id="email" name="email" type="email" placeholder="you@example.com" aria-label="Email">

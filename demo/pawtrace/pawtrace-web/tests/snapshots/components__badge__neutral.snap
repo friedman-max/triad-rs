@@ -1,0 +1,7 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<span class="badge tone-neutral">
+  Inventory
+</span>

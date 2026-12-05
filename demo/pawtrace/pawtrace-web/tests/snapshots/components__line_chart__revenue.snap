@@ -1,0 +1,334 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<figure class="chart">
+  <svg class="chart-svg" role="img" aria-label="Revenue by day" viewBox="0 0 640 240">
+    <g class="chart-grid">
+      <line x1="52" x2="584" y1="212.0" y2="212.0">
+      </line>
+      <text class="chart-tick" x="44" y="216.0" text-anchor="end">
+        $0
+      </text>
+      <line x1="52" x2="584" y1="162.0" y2="162.0">
+      </line>
+      <text class="chart-tick" x="44" y="166.0" text-anchor="end">
+        $1,250
+      </text>
+      <line x1="52" x2="584" y1="112.0" y2="112.0">
+      </line>
+      <text class="chart-tick" x="44" y="116.0" text-anchor="end">
+        $2,500
+      </text>
+      <line x1="52" x2="584" y1="62.0" y2="62.0">
+      </line>
+      <text class="chart-tick" x="44" y="66.0" text-anchor="end">
+        $3,750
+      </text>
+      <line x1="52" x2="584" y1="12.0" y2="12.0">
+      </line>
+      <text class="chart-tick" x="44" y="16.0" text-anchor="end">
+        $5,000
+      </text>
+    </g>
+    <text class="chart-tick" x="92.9" y="232" text-anchor="middle">
+      Nov 2
+    </text>
+    <text class="chart-tick" x="215.7" y="232" text-anchor="middle">
+      Nov 5
+    </text>
+    <text class="chart-tick" x="338.5" y="232" text-anchor="middle">
+      Nov 8
+    </text>
+    <text class="chart-tick" x="461.2" y="232" text-anchor="middle">
+      Nov 11
+    </text>
+    <text class="chart-tick" x="584.0" y="232" text-anchor="middle">
+      Nov 14
+    </text>
+    <path class="chart-area" style="fill: var(--chart-1)" d="M52.0 138.4 L92.9 127.6 L133.8 133.0 L174.8 116.8 L215.7 107.6 L256.6 120.4 L297.5 98.0 L338.5 87.2 L379.4 92.8 L420.3 79.6 L461.2 68.4 L502.2 75.2 L543.1 56.8 L584.0 47.0 L584.0 212.0 L52.0 212.0 Z">
+    </path>
+    <path class="chart-line" style="stroke: var(--chart-1)" d="M52.0 138.4 L92.9 127.6 L133.8 133.0 L174.8 116.8 L215.7 107.6 L256.6 120.4 L297.5 98.0 L338.5 87.2 L379.4 92.8 L420.3 79.6 L461.2 68.4 L502.2 75.2 L543.1 56.8 L584.0 47.0" pathLength="1">
+    </path>
+    <circle class="chart-dot" cx="584.0" cy="47.0" r="4" style="fill: var(--chart-1)">
+    </circle>
+    <text class="chart-end" x="592.0" y="51.0">
+      $4,125
+    </text>
+    <g class="chart-col">
+      <title>
+        Nov 1
+Revenue: $1,840
+      </title>
+      <rect x="52.0" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="52.0" x2="52.0" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 2
+Revenue: $2,110
+      </title>
+      <rect x="72.5" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="92.9" x2="92.9" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 3
+Revenue: $1,975
+      </title>
+      <rect x="113.4" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="133.8" x2="133.8" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 4
+Revenue: $2,380
+      </title>
+      <rect x="154.3" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="174.8" x2="174.8" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 5
+Revenue: $2,610
+      </title>
+      <rect x="195.2" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="215.7" x2="215.7" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 6
+Revenue: $2,290
+      </title>
+      <rect x="236.2" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="256.6" x2="256.6" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 7
+Revenue: $2,850
+      </title>
+      <rect x="277.1" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="297.5" x2="297.5" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 8
+Revenue: $3,120
+      </title>
+      <rect x="318.0" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="338.5" x2="338.5" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 9
+Revenue: $2,980
+      </title>
+      <rect x="358.9" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="379.4" x2="379.4" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 10
+Revenue: $3,310
+      </title>
+      <rect x="399.8" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="420.3" x2="420.3" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 11
+Revenue: $3,590
+      </title>
+      <rect x="440.8" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="461.2" x2="461.2" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 12
+Revenue: $3,420
+      </title>
+      <rect x="481.7" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="502.2" x2="502.2" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 13
+Revenue: $3,880
+      </title>
+      <rect x="522.6" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="543.1" x2="543.1" y1="12" y2="212">
+      </line>
+    </g>
+    <g class="chart-col">
+      <title>
+        Nov 14
+Revenue: $4,125
+      </title>
+      <rect x="563.5" y="12" width="40.9" height="200">
+      </rect>
+      <line x1="584.0" x2="584.0" y1="12" y2="212">
+      </line>
+    </g>
+  </svg>
+  <details class="chart-table">
+    <summary>
+      Show as a table
+    </summary>
+    <div class="table-scroll">
+      <table class="table table-compact">
+        <caption class="sr-only">
+          Revenue by day
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">
+            </th>
+            <th class="num" scope="col">
+              Revenue
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">
+              Nov 1
+            </th>
+            <td class="num">
+              $1,840
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 2
+            </th>
+            <td class="num">
+              $2,110
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 3
+            </th>
+            <td class="num">
+              $1,975
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 4
+            </th>
+            <td class="num">
+              $2,380
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 5
+            </th>
+            <td class="num">
+              $2,610
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 6
+            </th>
+            <td class="num">
+              $2,290
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 7
+            </th>
+            <td class="num">
+              $2,850
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 8
+            </th>
+            <td class="num">
+              $3,120
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 9
+            </th>
+            <td class="num">
+              $2,980
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 10
+            </th>
+            <td class="num">
+              $3,310
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 11
+            </th>
+            <td class="num">
+              $3,590
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 12
+            </th>
+            <td class="num">
+              $3,420
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 13
+            </th>
+            <td class="num">
+              $3,880
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">
+              Nov 14
+            </th>
+            <td class="num">
+              $4,125
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+</figure>

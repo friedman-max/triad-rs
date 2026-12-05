@@ -14,7 +14,9 @@
 //! headers. [`AggregateRoute::authorize`] is where a real auth layer supplies the [`Ctx`].
 
 mod api;
+pub mod code;
 mod endpoint;
+pub mod flow;
 
 pub use api::{Api, QueryRoute};
 pub use endpoint::{Endpoint, EndpointCtx, EndpointResponse, endpoint};

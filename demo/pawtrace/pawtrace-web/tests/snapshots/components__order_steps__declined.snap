@@ -1,0 +1,52 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<ol class="order-steps">
+  <li class="order-step step-done">
+    <span class="step-dot" aria-hidden="true">
+      <svg class="icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 6 9 17l-5-5"/>
+      </svg>
+    </span>
+    <span class="step-label">
+      Placed
+    </span>
+    <span class="sr-only">
+      (done)
+    </span>
+  </li>
+  <li class="order-step step-failed" aria-current="step">
+    <span class="step-dot" aria-hidden="true">
+      <svg class="icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 6 6 18M6 6l12 12"/>
+      </svg>
+    </span>
+    <span class="step-label">
+      Paid
+    </span>
+    <span class="sr-only">
+      (stopped)
+    </span>
+  </li>
+  <li class="order-step step-todo">
+    <span class="step-dot" aria-hidden="true">
+      3
+    </span>
+    <span class="step-label">
+      Shipped
+    </span>
+    <span class="sr-only">
+    </span>
+  </li>
+  <li class="order-step step-todo">
+    <span class="step-dot" aria-hidden="true">
+      4
+    </span>
+    <span class="step-label">
+      Delivered
+    </span>
+    <span class="sr-only">
+    </span>
+  </li>
+</ol>

@@ -1,0 +1,205 @@
+//! The shop, one test per page, over a seeded store. Each page also stays under the weight
+//! budget (HTML + CSS, gzipped).
+
+mod support;
+
+use axum::http::StatusCode;
+use support::{VISITOR, assert_light, get, post, router, seeded, settle};
+
+#[tokio::test]
+async fn every_form_matches_the_model() {
+    pawtrace_web::web(seeded().await).assert_forms();
+}
+
+#[tokio::test]
+async fn home_lists_categories_best_sellers_and_the_catalog() {
+    let app = router(&seeded().await);
+    let (status, html) = get(&app, "/").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Shop by pet"));
+    assert!(html.contains("Best sellers"));
+    assert!(html.contains("Trailhead Salmon Kibble"));
+    assert!(html.contains(r#"href="/c/dog""#));
+    assert_light("/", &html);
+}
+
+#[tokio::test]
+async fn a_category_lists_only_its_products_and_sorts() {
+    let app = router(&seeded().await);
+    let (status, html) = get(&app, "/c/dog?sort=price_asc").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Trailhead Salmon Kibble"));
+    assert!(
+        !html.contains("Feather Wand Teaser"),
+        "a cat toy is not in Dog"
+    );
+    assert!(html.contains(r#"value="price_asc" selected"#));
+    assert_light("/c/dog", &html);
+
+    let (status, _) = get(&app, "/c/dragons").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn search_finds_by_name_and_says_when_nothing_matches() {
+    let app = router(&seeded().await);
+    let (status, html) = get(&app, "/search?q=kibble").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Trailhead Salmon Kibble"));
+    assert!(!html.contains("Feather Wand Teaser"));
+    assert_light("/search", &html);
+
+    let (_, html) = get(&app, "/search?q=zzzz").await;
+    assert!(html.contains("Nothing matches"));
+}
+
+#[tokio::test]
+async fn a_product_shows_stock_and_adds_to_the_visitors_cart() {
+    let app = router(&seeded().await);
+    let (status, html) = get(&app, "/products/SKU-1042").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Trailhead Salmon Kibble"));
+    assert!(html.contains(&format!("/cart/cart_{VISITOR}/commands/AddItem")));
+    assert!(html.contains("Under the hood"));
+    assert_light("/products/SKU-1042", &html);
+
+    let (status, html) = get(&app, "/products/SKU-0000").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(html.contains("Product not found"));
+}
+
+#[tokio::test]
+async fn the_cart_is_empty_then_holds_what_was_added() {
+    let runtime = seeded().await;
+    let app = router(&runtime);
+    let (status, html) = get(&app, "/cart").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Your cart is empty"), "{html}");
+
+    let (status, sse) = post(
+        &app,
+        &format!("/cart/cart_{VISITOR}/commands/AddItem"),
+        "sku=SKU-1042&qty=2&_triad_key=k1&_triad_view=badge",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sse}");
+    settle(&runtime).await;
+    let (_, html) = get(&app, "/cart").await;
+    assert!(html.contains("Trailhead Salmon Kibble"));
+    assert!(html.contains("Check out"));
+    assert_light("/cart", &html);
+}
+
+#[tokio::test]
+async fn checkout_rejects_a_bad_postal_code_then_places_and_pays_the_order() {
+    let runtime = seeded().await;
+    let app = router(&runtime);
+    let cart = format!("/cart/cart_{VISITOR}/commands");
+    post(
+        &app,
+        &format!("{cart}/AddItem"),
+        "sku=SKU-1042&qty=1&_triad_key=a",
+    )
+    .await;
+    settle(&runtime).await;
+
+    let (status, html) = get(&app, "/checkout").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains(r#"name="order_id""#));
+    assert!(html.contains(r#"value="Express""#));
+    assert_light("/checkout", &html);
+
+    let form = |postal: &str, key: &str| {
+        format!(
+            "order_id=ord_test0001&customer_id=cus_{VISITOR}&name=Ada+Lovelace\
+             &email=ada%40example.com&address=1+Main+St&city=Vancouver&postal_code={postal}\
+             &delivery=Express&card_number=4242+4242+4242+4242&_triad_key={key}\
+             &_triad_view=checkout"
+        )
+    };
+    let (_, sse) = post(&app, &format!("{cart}/CheckOut"), &form("12345", "c1")).await;
+    assert!(
+        sse.contains("postal code"),
+        "the rejection is patched in: {sse}"
+    );
+
+    let (status, sse) = post(&app, &format!("{cart}/CheckOut"), &form("V5L+3X2", "c2")).await;
+    assert_eq!(status, StatusCode::OK, "{sse}");
+    settle(&runtime).await;
+
+    let (status, html) = get(&app, "/orders/ord_test0001").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Your order is paid"), "{html}");
+    assert!(html.contains("Card ending 4242"));
+    assert_light("/orders/ord_test0001", &html);
+
+    let (_, html) = get(&app, "/account/orders").await;
+    assert!(html.contains("ord_test0001"));
+    assert_light("/account/orders", &html);
+}
+
+#[tokio::test]
+async fn a_declined_seed_order_shows_why_it_was_cancelled() {
+    let app = router(&seeded().await);
+    let (status, html) = get(&app, "/orders/ord_1010").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Cancelled"));
+    assert!(html.contains("Payment.Declined"));
+}
+
+#[tokio::test]
+async fn order_history_is_empty_for_a_new_visitor() {
+    let app = router(&seeded().await);
+    let (status, html) = get(&app, "/account/orders").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("No orders yet"), "{html}");
+}
+
+#[tokio::test]
+async fn the_guided_tour_follows_each_journey_through_real_code() {
+    let app = router(&seeded().await);
+    let (status, html) = get(&app, "/_triad/tour").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("How Pawtrace works"));
+    assert_light("/_triad/tour", &html);
+
+    for path in pawtrace_web::tour::journey_paths() {
+        let (status, html) = get(&app, &path).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert!(html.contains(r#"class="code-block""#), "{path} shows code");
+        assert!(html.contains(r#"class="flow""#), "{path} draws the flow");
+        assert_light(&path, &html);
+    }
+
+    // The seed has a declined order, so its journey links straight to a trace.
+    let (_, html) = get(&app, "/_triad/tour/declined").await;
+    assert!(html.contains("/_triad#trace="), "{html}");
+    assert!(
+        html.contains(r#"target="_top""#),
+        "links leave the dashboard's frame"
+    );
+
+    // The dev dashboard frames the tour; the shop itself stays unframeable.
+    let policy = |uri| support::header_of(&app, uri, axum::http::header::CONTENT_SECURITY_POLICY);
+    assert!(
+        policy("/_triad/tour/declined")
+            .await
+            .unwrap()
+            .contains("frame-ancestors 'self'")
+    );
+    assert!(
+        policy("/")
+            .await
+            .unwrap()
+            .contains("frame-ancestors 'none'")
+    );
+
+    let (status, _) = get(&app, "/_triad/tour/teleport").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (_, html) = get(&app, "/products/SKU-1042").await;
+    assert!(
+        html.contains(r#"href="/_triad/tour/add-to-cart""#),
+        "the drawer links the tour"
+    );
+}

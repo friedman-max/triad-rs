@@ -84,6 +84,7 @@ type MapIdFn<A> = Arc<dyn Fn(&Ctx, &str) -> Result<<A as Aggregate>::Id, Denied>
 pub struct Feature<A: Aggregate, S> {
     base: String,
     view: ViewFn<A>,
+    views: Vec<(&'static str, ViewFn<A>)>,
     page: Option<PageFn<A>>,
     authorize: AuthorizeFn,
     map_id: MapIdFn<A>,
@@ -101,6 +102,7 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
         Self {
             base: triad_core::openapi::default_base_path(A::NAME),
             view: Arc::new(view),
+            views: Vec::new(),
             page: None,
             authorize: Arc::new(|headers| Ok(triad_http::request_ctx(headers))),
             map_id: Arc::new(|_, raw| {
@@ -112,6 +114,20 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
             examples: Vec::new(),
             _store: PhantomData,
         }
+    }
+
+    /// Another view of the same aggregate, for a different spot on a page: a cart's badge in
+    /// the header as well as the cart itself. Its element id is
+    /// [`named_view_id`](crate::named_view_id); embed it with [`live_view`](crate::live_view),
+    /// which keeps it live at `GET {base}/{id}/live?view={name}`. A form that sends
+    /// [`CommandForm::view`](crate::CommandForm::view) gets this view back as its result.
+    #[must_use]
+    pub fn view<F>(mut self, name: &'static str, view: F) -> Self
+    where
+        F: Fn(View<'_, A>) -> Markup + Send + Sync + 'static,
+    {
+        self.views.push((name, Arc::new(view)));
+        self
     }
 
     /// Mounts the feature under another path. Forms must then use
@@ -163,9 +179,13 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
     }
 
     fn render(view: &ViewFn<A>, id: &A::Id, state: &A, version: u64) -> Markup {
+        Self::render_as(view, "", id, state, version)
+    }
+
+    fn render_as(view: &ViewFn<A>, name: &str, id: &A::Id, state: &A, version: u64) -> Markup {
         let markup = view(View { id, state, version });
         html! {
-            div id=(crate::view_id::<A>(id)) class="triad-view" data-version=(version) { (markup) }
+            div id=(crate::named_view_id::<A>(id, name)) class="triad-view" data-version=(version) { (markup) }
         }
     }
 
@@ -173,6 +193,7 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
         let shared = Arc::new(Mounted {
             base: self.base.clone(),
             view: self.view,
+            views: self.views,
             page: self.page,
             authorize: self.authorize,
             map_id: self.map_id,
@@ -191,7 +212,7 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
                 &format!("{}/{{id}}/live", self.base),
                 get({
                     let m = Arc::clone(&shared);
-                    move |state, path, headers| live_route(m, state, path, headers)
+                    move |state, path, headers, uri| live_route(m, state, path, headers, uri)
                 }),
             )
             .route(
@@ -201,14 +222,28 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
                     move |state, path, headers, body| command_route(m, state, path, headers, body)
                 }),
             );
-        let view = Arc::clone(&shared.view);
+        let mut every: Vec<(&'static str, ViewFn<A>)> = vec![("", Arc::clone(&shared.view))];
+        every.extend(
+            shared
+                .views
+                .iter()
+                .map(|(name, view)| (*name, Arc::clone(view))),
+        );
         let examples = self.examples;
         let check: Check = Box::new(move |catalog: &Catalog| {
             let mut problems = Vec::new();
+            let render_all = |id: &A::Id, state: &A, version: u64| {
+                every
+                    .iter()
+                    .map(|(name, view)| {
+                        Self::render_as(view, name, id, state, version).into_string()
+                    })
+                    .collect::<String>()
+            };
             if examples.is_empty() {
                 let id = example_id::<A>();
                 if let Some(id) = id {
-                    let html = Self::render(&view, &id, &A::initial(), 0).into_string();
+                    let html = render_all(&id, &A::initial(), 0);
                     problems.extend(check_forms(
                         catalog,
                         &format!("{} (initial)", A::NAME),
@@ -219,7 +254,7 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
             for (raw, state) in &examples {
                 match raw.parse::<A::Id>() {
                     Ok(id) => {
-                        let html = Self::render(&view, &id, state, 1).into_string();
+                        let html = render_all(&id, state, 1);
                         problems.extend(check_forms(
                             catalog,
                             &format!("{} example `{raw}`", A::NAME),
@@ -250,6 +285,7 @@ type Check = Box<dyn Fn(&Catalog) -> Vec<FormProblem> + Send + Sync>;
 struct Mounted<A: Aggregate, S> {
     base: String,
     view: ViewFn<A>,
+    views: Vec<(&'static str, ViewFn<A>)>,
     page: Option<PageFn<A>>,
     authorize: AuthorizeFn,
     map_id: MapIdFn<A>,
@@ -260,6 +296,17 @@ struct Mounted<A: Aggregate, S> {
 impl<A: Aggregate, S: Store + 'static> Mounted<A, S> {
     fn live_url(&self, id: &A::Id) -> String {
         format!("{}/{}/live", self.base, path_segment(&id.to_string()))
+    }
+
+    /// The view called `name` (`""` or unknown: `None` for unknown, the main view for `""`).
+    fn pick(&self, name: &str) -> Option<(&'static str, ViewFn<A>)> {
+        if name.is_empty() {
+            return Some(("", Arc::clone(&self.view)));
+        }
+        self.views
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(n, view)| (*n, Arc::clone(view)))
     }
 
     fn identify(&self, headers: &HeaderMap, raw: &str) -> Result<(Ctx, A::Id), Denied> {
@@ -324,14 +371,22 @@ async fn live_route<A: Aggregate, S: Store + 'static>(
     State(runtime): State<Shared<S>>,
     Path(raw): Path<String>,
     headers: HeaderMap,
+    uri: axum::http::Uri,
 ) -> Response {
     let (_ctx, id) = match m.identify(&headers, &raw) {
         Ok(found) => found,
         Err(denied) => return (denied.status, denied.message).into_response(),
     };
+    let wanted = view_param(uri.query());
+    let Some((name, view)) = m.pick(&wanted) else {
+        return (
+            StatusCode::NOT_FOUND,
+            format!("{} has no view `{wanted}`", A::NAME),
+        )
+            .into_response();
+    };
     let render: Render = {
         let runtime = Arc::clone(&runtime);
-        let view = Arc::clone(&m.view);
         let id = id.clone();
         Arc::new(move || {
             let runtime = Arc::clone(&runtime);
@@ -340,8 +395,14 @@ async fn live_route<A: Aggregate, S: Store + 'static>(
             Box::pin(async move {
                 match runtime.load::<A>(&id).await {
                     Ok(loaded) => Some(patch_elements(
-                        &Feature::<A, S>::render(&view, &id, &loaded.state, loaded.version)
-                            .into_string(),
+                        &Feature::<A, S>::render_as(
+                            &view,
+                            name,
+                            &id,
+                            &loaded.state,
+                            loaded.version,
+                        )
+                        .into_string(),
                     )),
                     Err(error) => {
                         tracing::warn!(aggregate = A::NAME, %id, %error, "live view render failed");
@@ -352,7 +413,7 @@ async fn live_route<A: Aggregate, S: Store + 'static>(
         })
     };
     m.hub.start().await;
-    let (entry, new) = m.hub.watch(A::NAME, id.to_string(), render);
+    let (entry, new) = m.hub.watch(A::NAME, id.to_string(), name, render);
     if new && !entry.refresh().await {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
@@ -380,7 +441,7 @@ async fn command_route<A: Aggregate, S: Store + 'static>(
     if ctx.correlation_id.is_none() {
         ctx = ctx.with_correlation_id(trace_id.clone());
     }
-    let form_id = form_dom_id(A::NAME, &id.to_string(), &variant);
+    let mut form_id = form_dom_id(A::NAME, &id.to_string(), &variant);
     let content_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -407,6 +468,17 @@ async fn command_route<A: Aggregate, S: Store + 'static>(
         .iter()
         .find(|(name, _)| name == IDEMPOTENCY_FIELD)
         .map(|(_, value)| value.clone());
+    let instance = pairs
+        .iter()
+        .find(|(name, _)| name == crate::forms::INSTANCE_FIELD)
+        .map(|(_, value)| value.as_str());
+    form_id = crate::forms::instance_dom_id(&form_id, instance);
+    let wanted = pairs
+        .iter()
+        .find(|(name, _)| name == crate::forms::VIEW_FIELD)
+        .map(|(_, value)| value.clone())
+        .unwrap_or_default();
+    let (view_name, result_view) = m.pick(&wanted).unwrap_or_else(|| ("", Arc::clone(&m.view)));
     let Some(model) = runtime.catalog().aggregate(A::NAME) else {
         return sse(&[form_error(
             &form_id,
@@ -437,9 +509,15 @@ async fn command_route<A: Aggregate, S: Store + 'static>(
     {
         Ok(done) => {
             // Replace (not morph) so the submitted form's inputs clear and it gets a new key.
+            // A form outside the view it names keeps its inputs, so it gets a new key here.
             let view =
-                Feature::<A, S>::render(&m.view, &id, &done.state, done.version).into_string();
-            sse(&[PatchElements::new(&view).mode(Mode::Replace).to_event()])
+                Feature::<A, S>::render_as(&result_view, view_name, &id, &done.state, done.version)
+                    .into_string();
+            let mut events = vec![PatchElements::new(&view).mode(Mode::Replace).to_event()];
+            if !view.contains(&format!("id=\"{form_id}\"")) {
+                events.push(patch_elements(&key_input(&form_id).into_string()));
+            }
+            sse(&events)
         }
         Err(ExecError::Domain(error)) => {
             let hint = model
@@ -504,6 +582,14 @@ async fn command_route<A: Aggregate, S: Store + 'static>(
             )
         }
     }
+}
+
+/// The `view` parameter of a live URL's query string; `""` when absent.
+fn view_param(query: Option<&str>) -> String {
+    query
+        .and_then(|q| serde_urlencoded::from_str::<Vec<(String, String)>>(q).ok())
+        .and_then(|pairs| pairs.into_iter().find(|(k, _)| k == "view").map(|(_, v)| v))
+        .unwrap_or_default()
 }
 
 const GENERIC_FORM_ERROR: &str = "This form could not be sent. Reload the page and try again.";
@@ -636,6 +722,9 @@ pub struct WebApp<S> {
     checks: Vec<Check>,
     mounted: Vec<(String, String)>,
     shutdown: Shutdown,
+    assets: Vec<crate::assets::Asset>,
+    #[cfg(debug_assertions)]
+    gallery: Option<crate::gallery::Gallery>,
 }
 
 /// Renders one live query: the element id to patch, the parameters, and the JSON answer
@@ -663,6 +752,9 @@ impl<S: Store + 'static> WebApp<S> {
             checks: Vec::new(),
             mounted: Vec::new(),
             shutdown,
+            assets: Vec::new(),
+            #[cfg(debug_assertions)]
+            gallery: None,
         }
     }
 
@@ -708,6 +800,34 @@ impl<S: Store + 'static> WebApp<S> {
     #[must_use]
     pub fn stylesheet(self, css: &'static str) -> Self {
         crate::assets::set_stylesheet(css);
+        self
+    }
+
+    /// Serves a file from inside the binary at `path`, cached for a year: put a version or hash
+    /// in the path (`/assets/fonts/inter-4.1.woff2`). Use it for fonts, icons and images that
+    /// the stylesheet or the markup points at. Text types are gzipped when the browser accepts
+    /// it; already-compressed types (`font/woff2`, images) are sent as they are.
+    #[must_use]
+    pub fn asset(mut self, path: &str, bytes: &'static [u8], content_type: &'static str) -> Self {
+        self.assets.push(crate::assets::Asset::new(
+            path.to_owned(),
+            bytes,
+            content_type,
+            true,
+        ));
+        self
+    }
+
+    /// The component gallery, at `/_triad/components` in debug builds. Release builds ignore
+    /// it, so the example code is never reached and is left out of the binary. See
+    /// [`gallery`](crate::gallery).
+    #[must_use]
+    #[cfg_attr(not(debug_assertions), allow(unused_mut, unused_variables))]
+    pub fn gallery(mut self, gallery: crate::gallery::Gallery) -> Self {
+        #[cfg(debug_assertions)]
+        {
+            self.gallery = Some(gallery);
+        }
         self
     }
 
@@ -785,13 +905,62 @@ impl<S: Store + 'static> WebApp<S> {
 
     /// The router: features, `/_triad/web/*` assets, and (debug builds) auto-reload.
     pub fn build(self) -> Router {
-        let assets = crate::assets::routes(self.shutdown.subscribe());
+        let mut assets = crate::assets::routes(self.shutdown.subscribe());
+        for asset in self.assets {
+            let asset = std::sync::Arc::new(asset);
+            let path = asset.path.clone();
+            assets = assets.route(
+                &path,
+                axum::routing::get(move |headers: HeaderMap| {
+                    let asset = std::sync::Arc::clone(&asset);
+                    async move { asset.respond(&headers) }
+                }),
+            );
+        }
+        #[cfg(debug_assertions)]
+        if let Some(gallery) = self.gallery {
+            assets = assets.merge(crate::gallery::routes(gallery));
+        }
+        // The dev dashboard reads this to say how commands reach each aggregate: through
+        // these forms, a JSON route, or neither (processes and server code only).
+        #[cfg(debug_assertions)]
+        {
+            let features = serde_json::Value::Array(
+                self.mounted
+                    .iter()
+                    .map(|(aggregate, base)| {
+                        serde_json::json!({
+                            "aggregate": aggregate,
+                            "base": base,
+                            "commands": format!("{base}/{{id}}/commands/{{variant}}"),
+                        })
+                    })
+                    .collect(),
+            )
+            .to_string();
+            assets = assets.route(
+                "/_triad/web/features",
+                axum::routing::get(move || {
+                    let features = features.clone();
+                    async move {
+                        (
+                            [
+                                (axum::http::header::CONTENT_TYPE, "application/json"),
+                                (axum::http::header::CACHE_CONTROL, "no-store"),
+                            ],
+                            features,
+                        )
+                    }
+                }),
+            );
+        }
         let queries = live_query_routes(&self.runtime, &self.query_hub, self.live);
         self.router
             .merge(queries)
             .with_state(self.runtime)
             .merge(self.extra)
             .merge(assets)
+            .layer(axum::middleware::from_fn(crate::compress::layer))
             .layer(axum::middleware::from_fn(crate::security::layer))
     }
 }

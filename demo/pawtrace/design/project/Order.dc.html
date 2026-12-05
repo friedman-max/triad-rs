@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pawtrace — Order 10482</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#F5F6F8;font-family:Inter,system-ui,sans-serif;color:#14161A}
+a{color:#C2410C;text-underline-offset:3px}a:hover{color:#9A3412}
+:root{--out:cubic-bezier(.16,1,.3,1);--io:cubic-bezier(.645,.045,.355,1)}
+::selection{background:#FDBA74;color:#14161A}
+:focus-visible{outline:2px solid #C2410C;outline-offset:3px}
+*{scrollbar-color:#C9CDD4 transparent}
+.btn{transition:background-color .15s ease,border-color .15s ease,transform .12s ease-out,color .15s ease}
+.btn:active{transform:scale(.95)}
+.btn-line:hover{background-color:#1C2128 !important;border-color:#3A424E !important}
+.btn-ghost:hover{background-color:#F5F6F8 !important;border-color:#AEB4BE !important}
+.ev{transition:background-color .35s ease,border-color .35s ease,opacity .35s ease,transform .45s var(--out)}
+.ev:hover{border-color:#3A424E !important;opacity:1 !important}
+.fill{transform-origin:left center;transition:transform .7s var(--out)}
+.val{transition:color .5s ease}
+@keyframes flashA{0%{background:rgba(251,146,60,.22);transform:translateX(-6px)}100%{background:transparent;transform:none}}
+@keyframes flashB{0%{background:rgba(251,146,60,.22);transform:translateX(-6px)}100%{background:transparent;transform:none}}
+.flash-a{animation:flashA .9s var(--out)}.flash-b{animation:flashB .9s var(--out)}
+@keyframes headIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.head-in{animation:headIn .8s var(--out) both}
+@keyframes check{from{stroke-dashoffset:24}to{stroke-dashoffset:0}}
+.check{stroke-dasharray:24;animation:check .6s var(--out) .5s both}
+.insp{position:sticky;bottom:0;z-index:20;background:#0E1013;color:#E6E8EB;box-shadow:0 -16px 40px -20px rgba(0,0,0,.5)}
+.insp-toggle{transition:background-color .15s ease}
+.insp-toggle:hover{background-color:#161A20 !important}
+.insp-chev{transition:transform .4s var(--out)}
+.insp-open .insp-chev{transform:rotate(180deg)}
+.insp-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .5s var(--out)}
+.insp-open .insp-body{grid-template-rows:1fr}
+.insp-body>div{min-height:0;overflow:hidden}
+.insp-scroll{max-height:70vh;overflow:auto;visibility:hidden;opacity:0;transform:translateY(16px);transition:opacity .25s ease,transform .5s var(--out),visibility 0s linear .5s;scrollbar-color:#3A424E #0E1013}
+.insp-open .insp-scroll{visibility:visible;opacity:1;transform:none;transition-delay:0s}
+@media (prefers-reduced-motion:reduce){.insp-body,.insp-scroll,.insp-chev{transition:none}}
+@media (prefers-reduced-motion:reduce){
+@keyframes flashA{0%{background:rgba(251,146,60,.22)}100%{background:transparent}}
+@keyframes flashB{0%{background:rgba(251,146,60,.22)}100%{background:transparent}}
+@keyframes headIn{from{opacity:0}to{opacity:1}}
+.check{animation:none;stroke-dasharray:none}
+.ev,.btn:active{transform:none !important}
+}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F5F6F8; font-family: Inter, system-ui, sans-serif; color: #14161A">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #E3E5EA">
+<div style="max-width: 1280px; margin: 0 auto; padding: 16px 24px; display: flex; flex-wrap: wrap; gap: 20px; align-items: center; justify-content: space-between">
+<a href="Main.dc.html" style="display: flex; gap: 10px; align-items: center; text-decoration: none; color: #14161A">
+<svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#C2410C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="10" r="2"></circle><circle cx="9.5" cy="5.5" r="2"></circle><circle cx="14.5" cy="5.5" r="2"></circle><circle cx="18.5" cy="10" r="2"></circle><path d="M12 12c-3 0-6 3.5-6 6a2.5 2.5 0 0 0 3.5 2.3c.9-.4 1.6-.6 2.5-.6s1.6.2 2.5.6A2.5 2.5 0 0 0 18 18c0-2.5-3-6-6-6z"></path></svg>
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 24px; letter-spacing: -0.02em">Pawtrace</span>
+</a>
+<nav aria-label="Account" style="display: flex; gap: 4px; font-size: 15px; font-weight: 500; flex-wrap: wrap">
+<a href="Main.dc.html" style="color: #14161A; text-decoration: none; padding: 10px 12px">Shop</a>
+<a href="Order.dc.html" aria-current="page" style="color: #C2410C; text-decoration: none; padding: 10px 12px">Orders</a>
+<a href="Console.dc.html" style="color: #14161A; text-decoration: none; padding: 10px 12px">Inspector</a>
+</nav>
+</div>
+</header>
+
+<main style="max-width: 1280px; margin: 0 auto; padding: 32px 24px 48px; display: flex; flex-direction: column; gap: 28px">
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-end">
+<div class="head-in" style="display: flex; gap: 18px; align-items: center">
+<span style="width: 56px; height: 56px; border-radius: 28px; background: #E6F2EA; display: flex; align-items: center; justify-content: center; flex: none"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#23683F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path class="check" d="M5 12l5 5L20 7"></path></svg></span>
+<span style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 44px; letter-spacing: -0.03em; line-height: 1.05">Thanks, Sam. It's on its way.</h1>
+<span style="font-size: 14px; color: #5B6170">Order #10482 · placed Dec 4, 5:06 PM</span>
+</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 8px; padding: 8px 12px">stream order-10482 · 7 events</span>
+</div>
+
+<section aria-label="Order progress" style="background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 18px; padding: 24px">
+<ol style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px">
+<sc-for list="{{ steps }}" as="s" hint-placeholder-count="5">
+<li style="display: flex; flex-direction: column; gap: 10px">
+<span style="display: block; height: 6px; border-radius: 3px; background: #E3E5EA; overflow: hidden"><span class="fill" style="display: block; height: 6px; border-radius: 3px; background: #C2410C; transform: scaleX({{ s.scale }})"></span></span>
+<span style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 15px; color: {{ s.ink }}">{{ s.label }}</span><span style="font-size: 13px; color: #5B6170">{{ s.note }}</span></span>
+</li>
+</sc-for>
+</ol>
+</section>
+
+<section aria-labelledby="items-h" style="display: flex; flex-wrap: wrap; gap: 24px">
+<div style="flex: 2 1 420px; min-width: 0; background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 id="items-h" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">Items</h2>
+<div style="display: flex; gap: 14px; align-items: center"><span style="width: 56px; height: 56px; border-radius: 12px; background: #FDE7DA; flex: none"></span><span style="flex: 1; font-weight: 500">Trailhead Salmon Kibble, 12 kg × 1</span><span style="font-weight: 600">$64.00</span></div>
+<div style="display: flex; gap: 14px; align-items: center"><span style="width: 56px; height: 56px; border-radius: 12px; background: #FBF0D9; flex: none"></span><span style="flex: 1; font-weight: 500">Rope Tug Toy, Heavy-Duty × 1</span><span style="font-weight: 600">$14.50</span></div>
+<div style="border-top: 1px solid #EEF0F3; padding-top: 14px; display: flex; justify-content: space-between; font-weight: 600; font-size: 17px"><span>Total paid</span><span>$82.43</span></div>
+</div>
+<div style="flex: 1 1 280px; min-width: 0; background: #FFFFFF; border: 1px solid #E3E5EA; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 10px; font-size: 15px">
+<span style="font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">Delivery</span>
+<span>Sam Rivera<br>1200 Example Street<br>Vancouver, BC V6B 0A1</span>
+<span style="color: #5B6170">Standard · arrives Tue, Dec 8</span>
+<a class="btn btn-ghost" href="Main.dc.html" style="margin-top: 8px; display: inline-flex; align-items: center; justify-content: center; height: 48px; border-radius: 12px; border: 1px solid #D5D8DE; color: #14161A; text-decoration: none; font-weight: 600">Keep shopping</a>
+</div>
+</section>
+</main>
+
+<div class="insp {{ inspCls }}">
+<div class="insp-body" id="insp-panel" role="region" aria-label="DDD Event Inspector"><div><div class="insp-scroll">
+<div style="max-width: 1280px; margin: 0 auto; padding: 28px 24px 20px; display: flex; flex-direction: column; gap: 24px">
+<section aria-labelledby="replay-h" style="display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 8px; max-width: 720px">
+<h2 id="replay-h" style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 600; letter-spacing: -0.02em">Replay this order to any point</h2>
+<p style="margin: 0; font-size: 15px; line-height: 1.55; color: #9AA3AF">The Order aggregate holds no stored state. Pick an event and triad-rs folds the stream up to that version. The order progress on the page follows along.</p>
+</div>
+<div style="display: flex; gap: 8px">
+<button type="button" class="btn btn-line" onClick="{{ toggle }}" style="display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #262C35; background: #161A20; color: #E6E8EB; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer">
+<sc-if value="{{ playing }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"></path></svg></sc-if>
+<sc-if value="{{ paused }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"></path></svg></sc-if>
+{{ playLabel }}</button>
+<button type="button" class="btn btn-line" onClick="{{ prev }}" aria-label="Previous event" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #262C35; background: #161A20; color: #E6E8EB; font-size: 18px; cursor: pointer">←</button>
+<button type="button" class="btn btn-line" onClick="{{ next }}" aria-label="Next event" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #262C35; background: #161A20; color: #E6E8EB; font-size: 18px; cursor: pointer">→</button>
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+<ol aria-label="Events in order-10482" style="flex: 1 1 420px; min-width: 0; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{ events }}" as="e" hint-placeholder-count="7">
+<li>
+<button type="button" class="ev" onClick="{{ e.pick }}" aria-pressed="{{ e.pressed }}" style="{{ e.style }}">
+<span style="color: #9AA3AF; width: 28px; flex: none">v{{ e.v }}</span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; text-align: left">
+<span style="color: {{ e.color }}">{{ e.name }}</span>
+<span style="color: #9AA3AF; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ e.data }}</span>
+</span>
+<span style="color: #9AA3AF; font-size: 12px; flex: none">{{ e.t }}</span>
+</button>
+</li>
+</sc-for>
+</ol>
+
+<div style="flex: 1 1 360px; min-width: 0; background: #161A20; border: 1px solid #262C35; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap">
+<span style="font-weight: 600; font-size: 16px">Order state at v{{ version }}</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #9AA3AF">fold(events[0..{{ version }}])</span>
+</div>
+<div style="display: flex; flex-direction: column; font-family: 'JetBrains Mono', monospace; font-size: 13px">
+<sc-for list="{{ stateRows }}" as="r" hint-placeholder-count="7">
+<div class="{{ r.cls }}" style="display: flex; justify-content: space-between; gap: 16px; padding: 9px 6px; margin: 0 -6px; border-radius: 6px; border-bottom: 1px solid #262C35">
+<span style="color: #9AA3AF">{{ r.k }}</span>
+<span class="val" style="color: {{ r.ink }}; text-align: right">{{ r.v }}</span>
+</div>
+</sc-for>
+</div>
+<span style="font-size: 13px; color: #9AA3AF; line-height: 1.5">Fields that changed at this version are highlighted in orange.</span>
+</div>
+</div>
+</section>
+</div>
+</div></div></div>
+<button type="button" class="insp-toggle" onClick="{{ toggleInsp }}" aria-expanded="{{ inspExpanded }}" aria-controls="insp-panel" style="display: block; width: 100%; border: 0; border-top: 1px solid #262C35; background: #0E1013; color: #E6E8EB; font: inherit; cursor: pointer; padding: 0; text-align: left">
+<span style="max-width: 1280px; margin: 0 auto; padding: 12px 24px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; font-size: 13px">
+<span style="display: flex; gap: 10px; align-items: center; font-weight: 600; font-size: 14px"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FB923C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path></svg>DDD Event Inspector</span>
+<span style="font-family: 'JetBrains Mono', monospace; color: #60A5FA">REPLAY</span>
+<span style="font-family: 'JetBrains Mono', monospace">ordering::Order @ v{{ version }}</span>
+<span style="color: #9AA3AF">{{ version }} of 7 events folded</span>
+<span style="margin-left: auto; display: flex; gap: 14px; align-items: center"><span style="font-family: 'JetBrains Mono', monospace; color: #4ADE80">0.08 ms</span><span style="color: #FDBA74; font-weight: 600">{{ inspHint }}</span><svg class="insp-chev" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FDBA74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"></path></svg></span>
+</span>
+</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { sel: 0, playing: false, flip: false }; }
+  componentDidMount() { var self = this; this.boot = setTimeout(function () { self.start(true); }, 700); }
+  componentWillUnmount() { clearTimeout(this.boot); clearInterval(this.iv); }
+  start(fromTop) {
+    var self = this;
+    clearInterval(this.iv);
+    this.setState({ playing: true, sel: fromTop || this.state.sel >= 6 ? 0 : this.state.sel, flip: !this.state.flip });
+    this.iv = setInterval(function () {
+      if (self.state.sel >= 6) { clearInterval(self.iv); self.setState({ playing: false }); return; }
+      self.setState({ sel: self.state.sel + 1, flip: !self.state.flip });
+    }, 900);
+  }
+  stop() { clearInterval(this.iv); if (this.state.playing) this.setState({ playing: false }); }
+  go(i) { this.stop(); this.setState({ sel: i, flip: !this.state.flip }); }
+  renderVals() {
+    var self = this;
+    var sel = this.state.sel;
+    var evs = [
+      { name: 'OrderPlaced', data: '{ items: 2, total: 82.43, cart: "cart-7f3a" }', t: '17:06:02', color: '#4ADE80', set: { status: 'Placed', items: '2', total: '$82.43', stock: 'pending', payment: 'pending' } },
+      { name: 'StockCommitted', data: '{ skus: ["SKU-1042", "SKU-0310"] }', t: '17:06:02', color: '#FBBF24', set: { stock: 'committed' } },
+      { name: 'PaymentAuthorized', data: '{ amount: 82.43, card: "•••• 4242" }', t: '17:06:03', color: '#4ADE80', set: { payment: 'authorized $82.43' } },
+      { name: 'OrderConfirmed', data: '{ by: "CheckoutSaga" }', t: '17:06:03', color: '#60A5FA', set: { status: 'Confirmed' } },
+      { name: 'ShipmentRequested', data: '{ warehouse: "YVR-1", service: "standard" }', t: '17:06:04', color: '#C4B5FD', set: { shipment: 'requested · YVR-1' } },
+      { name: 'OrderPacked', data: '{ packer: "station-4", boxes: 1 }', t: '18:41:19', color: '#C4B5FD', set: { status: 'Packed' } },
+      { name: 'ShipmentDispatched', data: '{ carrier: "[CARRIER]", tracking: "[TRACKING #]" }', t: '19:20:47', color: '#FB923C', set: { status: 'Shipped', shipment: 'in transit · [TRACKING #]' } }
+    ];
+    var keys = ['status', 'items', 'total', 'stock', 'payment', 'shipment'];
+    var st = { status: '—', items: '—', total: '—', stock: '—', payment: '—', shipment: '—' };
+    for (var i = 0; i <= sel; i++) { var s = evs[i].set; for (var k in s) st[k] = s[k]; }
+    var changed = evs[sel].set;
+    var on = 'width: 100%; display: flex; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 12px; border: 1px solid #FB923C; background: #22180F; color: #E6E8EB; font-family: \'JetBrains Mono\', monospace; font-size: 13px; cursor: pointer; min-height: 44px';
+    var past = 'width: 100%; display: flex; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 12px; border: 1px solid #262C35; background: #161A20; color: #E6E8EB; font-family: \'JetBrains Mono\', monospace; font-size: 13px; cursor: pointer; min-height: 44px';
+    var future = 'width: 100%; display: flex; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 12px; border: 1px dashed #262C35; background: transparent; color: #E6E8EB; font-family: \'JetBrains Mono\', monospace; font-size: 13px; cursor: pointer; min-height: 44px; opacity: 0.55';
+    var status = st.status;
+    var rank = { 'Placed': 0, 'Confirmed': 1, 'Packed': 2, 'Shipped': 3 }[status];
+    if (rank === undefined) rank = -1;
+    var paid = sel >= 2;
+    var stepDefs = [
+      { label: 'Placed', note: 'Dec 4, 5:06 PM', done: sel >= 0 },
+      { label: 'Paid', note: 'Card •••• 4242', done: paid },
+      { label: 'Packed', note: 'YVR-1 warehouse', done: rank >= 2 },
+      { label: 'Shipped', note: '[CARRIER]', done: rank >= 3 },
+      { label: 'Delivered', note: 'Expected Tue, Dec 8', done: false }
+    ];
+    return {
+      inspCls: this.state.insp ? 'insp-open' : '',
+      inspExpanded: this.state.insp ? 'true' : 'false',
+      inspHint: this.state.insp ? 'Hide' : 'Show',
+      toggleInsp: function () { self.setState({ insp: !self.state.insp }); },
+      version: sel + 1,
+      events: evs.map(function (e, i) { return { v: i + 1, name: e.name, data: e.data, t: e.t, color: e.color, pressed: i === sel ? 'true' : 'false', style: i === sel ? on : (i < sel ? past : future), pick: function () { self.go(i); } }; }),
+      stateRows: keys.map(function (k) { var c = changed[k] !== undefined; return { k: k, v: st[k], ink: c ? '#FB923C' : '#E6E8EB', cls: c ? (self.state.flip ? 'flash-a' : 'flash-b') : '' }; }),
+      steps: stepDefs.map(function (s) { return { label: s.label, note: s.note, scale: s.done ? '1' : '0', ink: s.done ? '#14161A' : '#5B6170' }; }),
+      prev: function () { self.go(Math.max(0, self.state.sel - 1)); },
+      next: function () { self.go(Math.min(evs.length - 1, self.state.sel + 1)); },
+      playing: this.state.playing,
+      paused: !this.state.playing,
+      playLabel: this.state.playing ? 'Pause' : (sel >= 6 ? 'Replay from v1' : 'Play'),
+      toggle: function () { if (self.state.playing) self.stop(); else self.start(false); }
+    };
+  }
+}
+</script>
+</body>
+</html>

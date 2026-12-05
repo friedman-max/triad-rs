@@ -1,0 +1,16 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="field">
+  <label class="field-label" for="card_number">
+    Card number
+    <span class="field-required" aria-hidden="true">
+      *
+    </span>
+  </label>
+  <input class="input" id="card_number" name="card_number" type="text" required autocomplete="cc-number" aria-describedby="card_number-hint">
+  <p class="field-hint" id="card_number-hint">
+    Use 4242 4242 4242 4242, or 4000 0000 0000 0002 to see a decline.
+  </p>
+</div>

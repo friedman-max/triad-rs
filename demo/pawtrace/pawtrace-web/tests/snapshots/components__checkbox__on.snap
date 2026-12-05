@@ -1,0 +1,15 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<label class="checkbox">
+  <input type="checkbox" name="save" value="true" checked>
+  <span class="checkbox-text">
+    <span>
+      Save my details
+    </span>
+    <span class="choice-hint">
+      Next time, checkout is one step.
+    </span>
+  </span>
+</label>

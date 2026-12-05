@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/triad-core", "crates/triad-macros", "crates/triad-cli", "crates/cargo-triad", "examples/bank", "examples/bank-triad", "examples/ledger", "examples/ledger-triad", "examples/dunning", "examples/dunning-triad", "crates/triad-runtime", "crates/triad-store-postgres", "crates/triad-http", "examples/bank-server", "examples/tasks", "examples/tasks-triad", "examples/tasks-server", "crates/triad-web", "examples/bank-web"]
+members = ["crates/triad-core", "crates/triad-macros", "crates/triad-cli", "crates/cargo-triad", "examples/bank", "examples/bank-triad", "examples/ledger", "examples/ledger-triad", "examples/dunning", "examples/dunning-triad", "crates/triad-runtime", "crates/triad-store-postgres", "crates/triad-http", "examples/bank-server", "examples/tasks", "examples/tasks-triad", "examples/tasks-server", "crates/triad-web", "examples/bank-web", "demo/pawtrace/pawtrace", "demo/pawtrace/pawtrace-triad", "demo/pawtrace/pawtrace-web"]
 
 [workspace.package]
 version = "0.2.0"
@@ -29,3 +29,9 @@ missing_docs = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# Optimized, but with debug assertions on, so `/_triad`, the component gallery and the dev
+# notes stay in: for the Pawtrace demo image (demo/pawtrace/docker), never for production.
+[profile.demo]
+inherits = "release"
+debug-assertions = true

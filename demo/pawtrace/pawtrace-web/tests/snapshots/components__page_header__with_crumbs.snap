@@ -1,0 +1,35 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<header class="page-header">
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <ol>
+      <li>
+        <a href="/account">
+          Account
+        </a>
+      </li>
+      <li>
+        <a href="/account/orders">
+          Orders
+        </a>
+      </li>
+      <li>
+        <span aria-current="page">
+          PT-1042
+        </span>
+      </li>
+    </ol>
+  </nav>
+  <div class="page-header-row">
+    <div class="page-header-text">
+      <h1 class="page-title">
+        Order PT-1042
+      </h1>
+      <p class="page-description">
+        Placed Nov 14, paid, packing.
+      </p>
+    </div>
+  </div>
+</header>

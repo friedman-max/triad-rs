@@ -1,0 +1,5 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<input class="input" id="card" name="card" type="text" value="4242 4242 4242 4242" disabled aria-label="Card number">

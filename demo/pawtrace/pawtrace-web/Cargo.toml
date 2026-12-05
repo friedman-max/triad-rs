@@ -1,0 +1,39 @@
+[package]
+name = "pawtrace-web"
+description = "Pawtrace's shop and back office: server-rendered with triad-rs-web (Maud + Datastar)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.triad]
+role = "adapter"
+
+[dependencies]
+pawtrace = { path = "../pawtrace" }
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+triad-core.workspace = true
+triad-runtime.workspace = true
+triad-store-postgres.workspace = true
+triad-http.workspace = true
+triad-web.workspace = true
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "query"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v7"] }
+serde_urlencoded = "0.7"
+maud = "0.27"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+insta = "1"
+flate2 = "1"
+sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
+
+[lints]
+workspace = true

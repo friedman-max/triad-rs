@@ -1,0 +1,9 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<span class="badge-dot tone-warn">
+  <span class="dot" aria-hidden="true">
+  </span>
+  Only 3 left
+</span>

@@ -122,6 +122,38 @@ A block command also has its own JSON route, for example `POST /accounts/{id}/wi
 `.at("/todo")` mounts the feature under another path. Forms then use
 `CommandForm::new::<Task>(id, "Create").at("/todo")`.
 
+## More than one view of an aggregate
+
+A page often shows one aggregate in several places, for example a cart badge in the header
+and the cart itself. `Feature::view(name, f)` adds a named view next to the main one:
+
+```rust
+Feature::new(views::cart)
+    .view("badge", views::badge)
+    .example("empty", Cart::default())
+```
+
+| Piece | What it does |
+|---|---|
+| `live_view::<A>(base, id, view, version, markup)` | Puts a view on a page you render yourself, kept live at `GET {base}/{id}/live?view={name}` |
+| `view_frame::<A>(id, view, version, markup)` | The same frame with no stream. The view changes only when a form asks for it back |
+| `named_view_id::<A>(id, view)` | The frame's element id (`cart-c1--badge`) |
+| `CommandForm::view(name)` | The form gets that named view back instead of the main one. Use it for a form outside the view it changes, such as "Add to cart" on a product page |
+| `CommandForm::instance(name)` | Separates forms for the same command on one page (a "Remove" button on every cart line). Each gets its own element id, error slot and idempotency key |
+
+Each `live_view` keeps one SSE connection open. Over HTTP/1.1 a browser allows six
+connections per site, so a page with many views should use `view_frame` for the views that
+only their own forms change. `demo/pawtrace` follows this rule: the order page keeps the
+order's actions live and renders the rest as frames.
+
+A form can also create a record that is not on the page yet. Give it a fresh id, ask for
+a view (say `created`), and embed an empty `view_frame` of that view for the same id. The
+answer fills the frame in.
+
+A field whose schema is a `oneOf` of string constants becomes a `<select>`. This is how a
+unit enum with doc comments on its variants comes through `schemars`. A `null` member makes
+the choice optional.
+
 ## The app
 
 ```rust
@@ -277,6 +309,83 @@ does not declare is rejected.
   The default reads the unauthenticated `x-actor` header.
 - Templates escape every value. `PreEscaped` is the only way around that; keep it for markup
   you control.
+
+## Component gallery
+
+A component is a plain function from a typed props struct to `Markup`. Its examples sit next to
+it, and a `Gallery` lists the components. Debug builds serve it at `/_triad/components`, and the
+`/_triad` dashboard shows a **Components** tab when it is there. Release builds mount nothing.
+
+```rust
+use triad_web::gallery::{Component, Gallery};
+
+pub fn component() -> Component<BadgeProps> {
+    Component::new("badge", badge)
+        .group("Base")
+        .notes("Short status text. Pair the colour with words.")
+        .example("ok", BadgeProps { label: "In stock".into(), tone: Tone::Ok })
+        .example("warn", BadgeProps { label: "Low stock".into(), tone: Tone::Warn })
+}
+
+WebApp::new(runtime).gallery(Gallery::new().component(component()))
+```
+
+Each component page renders every example in its own `<iframe>`. That gives real media queries
+and no style leaks. The page also has:
+
+- a props panel whose controls come from the props' JSON Schema, so the server renders the
+  component again on every change;
+- light and dark themes, and mobile, tablet and desktop widths;
+- a Rust usage snippet and the notes.
+
+The props derive `Serialize`, `Deserialize`, `JsonSchema`, `Debug` and `Clone`.
+
+The same declarations drive tests:
+
+- `Gallery::examples()` renders every example for `insta` snapshots (`snapshot_name()`,
+  `pretty()`);
+- `Gallery::frame_html(..)` returns the exact document a browser loads, for page-weight and
+  accessibility checks.
+
+`cargo triad add component <name>` writes a component with two examples and a snapshot test
+([cli.md](cli.md#cargo-triad-add-component)).
+
+Fonts and images go through `WebApp::asset(path, bytes, content_type)`, which caches them for a
+year. Put a version in the path. Pages, JSON and problem+json are gzipped when the browser accepts
+it.
+
+## Teaching pages
+
+A page that explains how the app works should show the app's own code, so it cannot drift
+from what runs. `triad_web::teach` does that in three parts:
+
+- `region(src, name)` takes the code between `// region: name` and `// endregion`, the markers
+  rust-analyzer folds on, and removes the indentation they share;
+- `rust(code)` highlights it as `Markup` with `<span class="hl-…">` (keywords `hl-k`, strings
+  `hl-s`, comments `hl-c`, numbers `hl-n`, types `hl-t`, functions `hl-f`, macros `hl-m`,
+  attributes `hl-a`, lifetimes `hl-l`); you style the classes;
+- `flow(id, stages)` draws the request → command → decide → log → processes and projections →
+  queries → live pages diagram with some stages highlighted. Copy `FLOW_CSS` into your stylesheet
+  and set the `--flow-*` colors.
+
+```rust
+use triad_web::teach;
+
+const CART: &str = include_str!("../../domain/src/cart.rs");
+
+let code = teach::region(CART, "add-item").expect("cart.rs marks `add-item`");
+html! {
+    pre { code { (teach::rust(&code)) } }
+    (teach::flow("add-item", &[teach::Stage::Decide, teach::Stage::Log]))
+}
+```
+
+Add a test that every region the page names is found, so moving or renaming the code fails the
+build instead of leaving the page wrong. The dev dashboard shows a **Tour** tab when the app
+serves `/_triad/tour`, in a frame: send `FRAMEABLE_CONTENT_SECURITY_POLICY` on those pages,
+because the default policy forbids framing. Mount them in debug builds only.
+
+Pawtrace's guided tour is the worked example: `demo/pawtrace/pawtrace-web/src/tour.rs`.
 
 ## Writing your own events
 

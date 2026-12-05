@@ -355,12 +355,14 @@ where
     {
         let source = std::panic::Location::caller();
         let start = |name: &str| BehaviorDraft::new(name);
+        // Each scenario's own first line (its `given_events` or `when`), else this call.
         self.behaviors = build(&start)
             .into_iter()
-            .map(StoredBehavior::from)
-            .map(|mut behavior| {
-                behavior.source = source;
-                behavior
+            .map(|behavior| {
+                let own = behavior.source;
+                let mut stored = StoredBehavior::from(behavior);
+                stored.source = own.unwrap_or(source);
+                stored
             })
             .collect();
         self
@@ -370,6 +372,7 @@ where
 /// A behavior before [`.when`](BehaviorDraft::when).
 pub struct BehaviorDraft<A, I> {
     name: String,
+    source: Option<&'static std::panic::Location<'static>>,
     given: Vec<Value>,
     now_ms: Option<i64>,
     actor: Option<String>,
@@ -379,6 +382,7 @@ pub struct BehaviorDraft<A, I> {
 /// A behavior that has a command and is collecting phrases.
 pub struct Behavior<A, I> {
     name: String,
+    source: Option<&'static std::panic::Location<'static>>,
     given: Vec<Value>,
     input: Value,
     phrases: Vec<String>,
@@ -394,6 +398,7 @@ where
     fn new(name: &str) -> Self {
         Self {
             name: name.to_owned(),
+            source: None,
             given: Vec::new(),
             now_ms: None,
             actor: None,
@@ -403,10 +408,12 @@ where
 
     /// Events already in the stream. Mixed payloads each need `.into()` so the list is one event type.
     #[must_use]
+    #[track_caller]
     pub fn given_events(mut self, events: impl IntoIterator<Item = A::Event>) -> Self
     where
         A::Event: Serialize,
     {
+        self.source.get_or_insert(std::panic::Location::caller());
         for event in events {
             match serde_json::to_value(&event) {
                 Ok(value) => self.given.push(value),
@@ -420,14 +427,18 @@ where
 
     /// Clock passed to `decide` for this behavior.
     #[must_use]
+    #[track_caller]
     pub fn at(mut self, now_ms: i64) -> Self {
+        self.source.get_or_insert(std::panic::Location::caller());
         self.now_ms = Some(now_ms);
         self
     }
 
     /// Actor passed to `decide` for this behavior.
     #[must_use]
+    #[track_caller]
     pub fn as_actor(mut self, actor: impl Into<String>) -> Self {
+        self.source.get_or_insert(std::panic::Location::caller());
         self.actor = Some(actor.into());
         self
     }
@@ -435,6 +446,7 @@ where
     /// The command body. The type is this command's input, so another command's body is a
     /// compile error.
     #[must_use]
+    #[track_caller]
     pub fn when(self, input: I) -> Behavior<A, I>
     where
         I: Serialize,
@@ -444,6 +456,7 @@ where
         );
         Behavior {
             name: self.name,
+            source: Some(self.source.unwrap_or(std::panic::Location::caller())),
             given: self.given,
             input,
             phrases: Vec::new(),

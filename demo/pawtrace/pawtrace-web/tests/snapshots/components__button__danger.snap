@@ -1,0 +1,9 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<button class="btn btn-danger btn-md" type="submit">
+  <span class="btn-label">
+    Cancel order
+  </span>
+</button>

@@ -16,19 +16,21 @@ echo "== docker compose config"
 compose=""
 if docker compose version >/dev/null 2>&1; then compose="docker compose"; elif command -v docker-compose >/dev/null; then compose="docker-compose"; fi
 if [ -n "$compose" ]; then
-  (
-    cd examples/docker
-    trap 'rm -f .env.check' EXIT
-    cp .env.example .env.check
-    $compose --env-file .env.check config --quiet
-  )
-  echo "compose config OK"
+  for dir in examples/docker demo/pawtrace/docker; do
+    (
+      cd "$dir"
+      trap 'rm -f .env.check' EXIT
+      cp .env.example .env.check
+      $compose --env-file .env.check config --quiet
+    )
+    echo "compose config OK ($dir)"
+  done
 else
   echo "SKIPPED compose config (no docker compose / docker-compose)"
 fi
 
 echo "== hadolint"
-if command -v hadolint >/dev/null; then hadolint examples/docker/Dockerfile && echo "hadolint OK"; else echo "SKIPPED hadolint (not installed)"; fi
+if command -v hadolint >/dev/null; then hadolint examples/docker/Dockerfile demo/pawtrace/docker/Dockerfile && echo "hadolint OK"; else echo "SKIPPED hadolint (not installed)"; fi
 
 echo "== terraform"
 if command -v terraform >/dev/null; then

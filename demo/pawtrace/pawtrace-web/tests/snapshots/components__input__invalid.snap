@@ -1,0 +1,5 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<input class="input" id="postal_code" name="postal_code" type="text" value="V5K" aria-invalid="true" aria-label="Postal code">

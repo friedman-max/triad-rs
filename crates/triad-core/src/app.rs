@@ -292,6 +292,7 @@ impl App {
     /// Registers a projection block. The row type's [`Projection`] impl comes from
     /// [`crate::bind_projection`]; this installs the block and uses its lifecycle.
     #[must_use]
+    #[track_caller]
     pub fn projection_block<R>(mut self, block: crate::blocks::Projection<R>) -> Self
     where
         R: Projection + crate::blocks::Row + 'static,

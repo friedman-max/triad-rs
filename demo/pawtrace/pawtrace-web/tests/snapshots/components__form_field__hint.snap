@@ -1,0 +1,16 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<div class="field">
+  <label class="field-label" for="email">
+    Email
+    <span class="field-required" aria-hidden="true">
+      *
+    </span>
+  </label>
+  <input class="input" id="email" name="email" type="email" required aria-describedby="email-hint">
+  <p class="field-hint" id="email-hint">
+    We send the receipt here.
+  </p>
+</div>

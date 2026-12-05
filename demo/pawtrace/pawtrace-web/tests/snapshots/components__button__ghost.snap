@@ -1,0 +1,9 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<button class="btn btn-ghost btn-sm" type="submit">
+  <span class="btn-label">
+    Clear filters
+  </span>
+</button>

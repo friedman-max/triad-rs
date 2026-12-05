@@ -5,6 +5,7 @@
 //!
 //! - `new <name>`: scaffold a standalone project ([`scaffold`]);
 //! - `add aggregate <Name>`: generate an aggregate module and register it ([`add`]);
+//! - `add component <name>`: generate a gallery component in the web app ([`add`]);
 //! - `dev`: rerun the gate on every change and keep the server running ([`dev`]);
 //! - `doctor`: check the toolchain and the project wiring ([`project::doctor`]);
 //! - anything else (`describe`, `check`, `query`, ...): find the project's model binary,
@@ -33,6 +34,7 @@ USAGE
                                          create ./<name> (a standalone project)
   cargo triad add aggregate <Name> [--state-stored]
                                          write src/<name>.rs and register it in src/lib.rs
+  cargo triad add component <name>       write src/components/<name>.rs in the web app and list it in gallery()
   cargo triad doctor [--build]              check the toolchain and the project wiring
   cargo triad dev [--no-server] [--strict]  rerun the gate on every change; restart the web app or server
   cargo triad [-p PKG] [--workspace] <command> [args]

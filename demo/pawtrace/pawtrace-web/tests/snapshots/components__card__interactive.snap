@@ -1,0 +1,11 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<section class="card card-lift">
+  <div class="card-body">
+    <p class="muted">
+      Hover me: I lift.
+    </p>
+  </div>
+</section>
