@@ -10,9 +10,12 @@ service? Use `triad-migration`.
 Run these before you say you are done:
 
     cargo fmt --all --check
-    cargo clippy --all-targets -- -D warnings
-    cargo test
+    cargo clippy --all-targets --locked -- -D warnings
+    cargo test --locked
     cargo triad check --strict
+    cargo deny check --locked bans licenses sources
+
+`cargo deny check --locked` is the same check plus RustSec advisories. Run it before merging to the default branch. Commit `Cargo.lock`. `deny.toml` is the policy.
 
 Ask the model, don't grep for it:
 

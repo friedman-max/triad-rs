@@ -44,6 +44,15 @@ jobs:
             ~/.cargo/git
             target
           key: cargo-${{ hashFiles('**/Cargo.lock') }}
+      # The cargo-triad end-to-end test runs `cargo deny` on a generated project
+      # when this binary is on PATH. cargo-deny 0.22.3.
+      - name: Install cargo-deny
+        run: |
+          curl -fsSL -o /tmp/cargo-deny.tar.gz \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          tar -xzf /tmp/cargo-deny.tar.gz -C /tmp
+          sudo install -m 0755 /tmp/cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny /usr/local/bin/cargo-deny
+          cargo-deny --version
       - run: scripts/check.sh
         env:
           # `cargo test` runs the Postgres suite, including migration coexistence and the

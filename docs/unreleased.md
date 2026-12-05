@@ -32,6 +32,7 @@ error: unknown command `add`
 | Command or feature | Notes |
 |---|---|
 | `new --version`, `new --with http\|web`, `add`, `dev`, `--workspace` | `cargo-triad` in this tree. `add` uses `Variants` and `DomainError` |
+| Supply-chain files from `new` | `deny.toml`, `SECURITY.md`, Dependabot and GitHub Actions. Pull requests check licenses, bans and sources. A push to the default branch also checks RustSec advisories. The generated README has the commands |
 | `describe --openapi`, `describe --mermaid`, `check --against`, `mcp` | the per-app `triad` binary |
 | Declared projections and queries | `Lifecycle::Background` and `OnRequest`. `Inline` is refused. A version rebuild returns `503 triad.projection_rebuilding`. In-place table changes need `TRIAD_PROJECTION_AUTO_MIGRATE=1`. `check --against` uses that same switch. Each batch is a `triad.projection` span. `ProjectionRunner::stale_versions` lists leftover versions |
 | Live queries | `QueryDecl::live()` then `WebApp::live_query`. The page is `GET {route}/live`. A wake re-runs the query and pushes SSE. Not a row delta |
@@ -54,7 +55,7 @@ cargo-triad 0.2.0
 <!-- check-cwd: @tmp -->
 ```console
 $ cargo triad new my-app
-Created `my-app` in ./my-app (17 files; triad-core and triad-cli from crates.io =0.2.0).
+Created `my-app` in ./my-app (22 files; triad-core and triad-cli from crates.io =0.2.0).
 
 Next:
   cd my-app

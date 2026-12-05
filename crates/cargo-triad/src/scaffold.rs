@@ -205,6 +205,20 @@ const FILES: &[(&str, &str)] = &[
     ("CLAUDE.md", include_str!("../templates/CLAUDE.md.tmpl")),
     ("README.md", include_str!("../templates/README.md.tmpl")),
     (".gitignore", include_str!("../templates/gitignore.tmpl")),
+    ("deny.toml", include_str!("../templates/deny.toml")),
+    ("SECURITY.md", include_str!("../templates/SECURITY.md")),
+    (
+        ".github/dependabot.yml",
+        include_str!("../templates/github/dependabot.yml"),
+    ),
+    (
+        ".github/workflows/check.yml",
+        include_str!("../templates/github/workflows/check.yml"),
+    ),
+    (
+        ".github/workflows/supply-chain.yml",
+        include_str!("../templates/github/workflows/supply-chain.yml"),
+    ),
 ];
 
 /// Names that would shadow crates the project depends on, or std crates.

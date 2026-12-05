@@ -52,6 +52,8 @@ cargo triad query uncovered_commands
 
 `my-app` also has `tests/spec.rs`, `AGENTS.md`, `CLAUDE.md` and skills in `.claude/skills/`. `cargo triad doctor` checks the toolchain and the wiring.
 
+This page's `cargo triad new` is the published 0.1.0 tool, which does not write supply-chain files. A project from this repository's binary does: `deny.toml`, `SECURITY.md`, Dependabot and GitHub Actions. The generated README has the commands. See [unreleased](unreleased.md).
+
 On this 0.1.0 tool, `cargo triad add aggregate Invoice` exits 2. The first line is:
 
 ```text

@@ -1,0 +1,26 @@
+name: check
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      # v2.1.5 bundles cargo-deny 0.22.2. Advisories run on push to the default
+      # branch (supply-chain.yml), so a new RustSec advisory does not fail this job.
+      - uses: EmbarkStudios/cargo-deny-action@v2.1.5
+        with:
+          arguments: --locked
+          command: check
+          command-arguments: bans licenses sources
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked

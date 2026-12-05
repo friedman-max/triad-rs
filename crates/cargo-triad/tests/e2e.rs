@@ -109,6 +109,11 @@ fn a_new_project_builds_passes_the_gate_and_reports_failures() {
         "CLAUDE.md",
         "README.md",
         ".gitignore",
+        "deny.toml",
+        "SECURITY.md",
+        ".github/dependabot.yml",
+        ".github/workflows/check.yml",
+        ".github/workflows/supply-chain.yml",
         ".claude/skills/using-triad/SKILL.md",
         ".claude/skills/triad-cli/SKILL.md",
     ] {
@@ -146,6 +151,7 @@ fn a_new_project_builds_passes_the_gate_and_reports_failures() {
         .unwrap();
     let (stdout, stderr) = text(&out);
     assert!(out.status.success(), "cargo test failed: {stdout}{stderr}");
+    assert_supply_chain(&project);
 
     // doctor is green on a fresh project.
     let (code, stdout, _) = triad(&project, &["doctor"]);
@@ -628,6 +634,7 @@ fn new_with_postgres_adds_a_server_that_builds() {
     let built = cargo.output().unwrap();
     let (stdout, stderr) = text(&built);
     assert!(built.status.success(), "{stdout}{stderr}");
+    assert_supply_chain(&project);
     // The gate is unaffected by the extra binary.
     let (code, stdout, stderr) = triad(&project, &["check", "--strict"]);
     assert_eq!(
@@ -690,4 +697,40 @@ fn new_with_web_adds_a_web_app_whose_form_check_passes() {
     let (stdout, stderr) = text(&tested);
     assert!(tested.status.success(), "{stdout}{stderr}");
     assert!(stdout.contains("1 passed"), "{stdout}");
+    assert_supply_chain(&project);
+}
+
+/// The files `cargo triad new` writes for the supply-chain check, and the quick
+/// `cargo deny` command once the project has been built (so `Cargo.lock` matches).
+/// Skips the command when `cargo-deny` is not installed. The `check` CI job installs it.
+fn assert_supply_chain(project: &Path) {
+    let security = std::fs::read_to_string(project.join("SECURITY.md")).unwrap();
+    assert!(
+        security.contains("OWNER/REPO"),
+        "SECURITY.md should leave a repository placeholder: {security}"
+    );
+    assert!(
+        !security.contains('@'),
+        "SECURITY.md must not contain an email address"
+    );
+    let bin = std::env::var_os("CARGO_DENY").unwrap_or_else(|| "cargo-deny".into());
+    let version = Command::new(&bin).arg("--version").output();
+    if version
+        .as_ref()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    {
+        let out = Command::new(&bin)
+            .current_dir(project)
+            .args(["--locked", "check", "bans", "licenses", "sources"])
+            .output()
+            .unwrap();
+        let (stdout, stderr) = text(&out);
+        assert!(
+            out.status.success(),
+            "cargo deny check --locked bans licenses sources failed:\n{stdout}{stderr}"
+        );
+    } else {
+        eprintln!("skipped cargo deny check (cargo-deny not installed)");
+    }
 }

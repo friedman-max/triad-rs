@@ -19,6 +19,21 @@ Where things are:
 | `src/bin/triad.rs` | The model binary that `cargo triad` builds and runs |
 | `tests/spec.rs` | Runs the strict gate under `cargo test` |
 | `AGENTS.md`, `CLAUDE.md`, `.claude/skills/` | Instructions and skills for AI coding agents |
+| `deny.toml`, `SECURITY.md`, `.github/` | Supply-chain check, vulnerability policy, Dependabot and GitHub Actions |
+
+Commit `Cargo.lock`. The pull-request workflow checks formatting, clippy, tests and:
+
+```sh
+cargo deny check --locked bans licenses sources
+```
+
+A push to the default branch also checks RustSec advisories:
+
+```sh
+cargo deny check --locked
+```
+
+`SECURITY.md` uses `OWNER/REPO` as a placeholder. An admin turns on private vulnerability reporting in the repository settings. Delete `.github/` if the project is not on GitHub. `deny.toml` still applies locally.
 
 Next: read `src/lib.rs`, then change `Task` into your own aggregate. The triad-rs
 [tutorial](https://github.com/justhamade/triad-rs/blob/main/docs/tutorial.md) explains every part.

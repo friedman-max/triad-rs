@@ -22,7 +22,7 @@ cd my-app && cargo triad check
 
 | Command | What it does |
 |---|---|
-| `cargo triad new NAME [--with http[,postgres][,web]] [source options]` | scaffold a standalone project with a sample aggregate, six scenarios, the model binary, `AGENTS.md`, `CLAUDE.md` and the agent skills; `--with http` adds an HTTP server, `--with web` a server-rendered UI ([web.md](web.md)) |
+| `cargo triad new NAME [--with http[,postgres][,web]] [source options]` | scaffold a standalone project with a sample aggregate, six scenarios, the model binary, `AGENTS.md`, `CLAUDE.md`, the agent skills, and a supply-chain check (`deny.toml`, `SECURITY.md`, Dependabot, GitHub Actions); `--with http` adds an HTTP server, `--with web` a server-rendered UI ([web.md](web.md)) |
 | `cargo triad add aggregate NAME [--state-stored]` | write `src/<name>.rs`, an aggregate that passes the gate, and register it ([below](#cargo-triad-add-aggregate)) |
 | `cargo triad [-p PKG] add component NAME` | write `src/components/<name>.rs` in the web app, with gallery examples and a snapshot test ([below](#cargo-triad-add-component)) |
 | `cargo triad dev [--no-server] [--strict]` | rerun the gate on every change and restart the web app or the server ([below](#cargo-triad-dev)) |
