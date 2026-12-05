@@ -70,7 +70,7 @@ pub fn app() -> App {
 
 The full, compiling version is in `examples/tasks/src/lib.rs`, and `docs/tutorial.md` builds it step by step.
 
-Projections, process managers, command idempotency and durable timers are in `triad-runtime` (`project`, `drive_policy`, `ExecuteOptions::idempotent`, `schedule` / `fire_due`). The HTTP header is `Idempotency-Key`. See `docs/patterns.md` and `examples/dunning`.
+In this repository, projections, process managers, command idempotency and durable timers are in `triad-runtime` (`project`, `drive_policy`, `ExecuteOptions::idempotent`, `schedule` / `fire_due`). The HTTP header is `Idempotency-Key`. See `docs/patterns.md` and `examples/dunning`. Those APIs, `#[derive(Variants, DomainError)]`, `describe --openapi`, `mcp` and `check --against` are unreleased (0.2.0). They are not in the crates.io 0.1.0 crates. `cargo triad add` does not compile against a 0.1.0 pin.
 
 ## Not built yet: do not call or import
 

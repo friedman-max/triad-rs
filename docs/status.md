@@ -48,7 +48,14 @@ Last checked against the code: 2026-12-04.
 - The dev dashboard has no auth and shows every stored event. Mount it only on a developer machine.
 - **Web UI:** forms cannot send nested objects, lists or files (multipart is refused). A store without a global log serves pages and forms but not live updates. Load has not been measured yet.
 - The MCP server offers tools only (no resources or prompts), and runs over stdio only.
-- **0.1.0 is on crates.io** (`cargo install cargo-triad` installs that release). This tree is 0.2.0 and is not published. A `cargo-triad` built from it pins `=0.2.0`, which crates.io cannot resolve until a release; use `--version 0.1.0` or `--git` until then. The packages are `triad-rs-core`, `triad-rs-cli`, `triad-rs-runtime`, `triad-rs-http`, `triad-rs-store-postgres`, `triad-rs-web` and `cargo-triad` (see [publishing.md](publishing.md#crate-names)); `use triad_core` is unchanged. `cargo add triad-core` still fetches an unrelated crate.
+- **0.1.0 is on crates.io. This tree is 0.2.0 and is not published.** Do not `cargo add triad-core`. The packages are `triad-rs-*` and `cargo-triad` ([publishing.md](publishing.md#crate-names)). `triad-rs-macros` and `triad-rs-web` are not published. Which binary you run:
+
+| How you install | What works | What breaks |
+|---|---|---|
+| `cargo install cargo-triad` (0.1.0), then replace the two git lines with `version = "=0.1.0"` | `new`, `doctor`, `describe`, `check`, `query` | `add` exits 2 (unknown command). No `--with`, OpenAPI, `mcp`, derives, projections or queries. `--version` is rejected |
+| `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` and `new --git` the same URL | `add`, `dev`, `--with`, OpenAPI, `mcp`, projections, queries, live queries, projection tracing, and web shutdown. Checked on 2026-12-04 against `main` | The repository is private. `new` with no `--git` pins `=0.2.0`, which crates.io does not have (`check` exits 2) |
+| That git binary with `new --version 0.1.0` | Writes the crates.io pins. `check` passes | `add` writes a file, then the build exits 101 (`Variants` is not in 0.1.0) |
+
 - The domain crate is pure and synchronous by rule (the denylist enforces it inside this repository). All async code lives in adapter crates. A standalone project does not run that denylist; keep the domain crate free of tokio/sqlx/axum yourself.
 
 ## Planned (not built)
@@ -62,7 +69,7 @@ The milestone names come from [DESIGN.md §13](../design/DESIGN.md):
 | Property tests (`triad-test`, proptest state machines) | M1a |
 | `affected` / `path` / `explain_error` queries, generated `AGENTS.md`, `triad test --json`, Gherkin output | M1a |
 | Erased dispatch, store test kit | M1b–M1c |
-| A dev loop that starts Postgres and emulators from code (`cargo triad dev` exists without them), `triad diff`, MCP resources; publishing 0.2.0 to crates.io (needs a decision; [publishing.md](publishing.md)) | M1c |
+| A dev loop that starts Postgres and emulators from code (`cargo triad dev` exists without them), `triad diff`, MCP resources; publishing 0.2.0 (approved, not uploaded; [publishing.md](publishing.md#the-020-release)) | M1c |
 | Persistent snapshots | M1c |
 | Generated docs site (OpenAPI and Mermaid output exist; projections and process managers exist, see [patterns.md](patterns.md)) | M2a |
 | `triad-bus` (broker abstraction), AsyncAPI, SNS fan-out | M2b |

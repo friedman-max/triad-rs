@@ -15,6 +15,7 @@ The skills describe **only what works today**. Planned features are listed as pl
 | `triad-infra` | Runtime, stores, Postgres, outbox, HTTP, bank-server env vars, Ministack, Docker, Terraform. Includes safety rules |
 | `triad-discovery` | A vague idea and no model yet: interview, event storming lite, glossary, aggregates, first scenarios, then `cargo triad new` |
 | `triad-migration` | Moving an existing service over, one bounded context at a time |
+| `triad-web` | A server-rendered UI with triad-rs-web: views, forms that send commands, live pages, the form check |
 | `triad-testing-sim` | Which test layers exist, and what to do until property tests and simulation (planned) exist |
 
 ## Commands
@@ -36,6 +37,6 @@ The skills describe **only what works today**. Planned features are listed as pl
 /plugin install triad-rs@triad-rs
 ```
 
-For plugin development, symlink a local clone instead: `ln -s "$PWD/plugin" ~/.claude/plugins/triad-rs`. The repository is private for now, so Claude Code needs git access to it.
+The marketplace add needs git access, because the repository is private. Without that access the command 404s. For plugin development, symlink a local clone instead: `ln -s "$PWD/plugin" ~/.claude/plugins/triad-rs`. The published CLI is `cargo install cargo-triad` (0.1.0). Unreleased commands (`add`, `dev`, `--with`) need `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` and a project that also depends on that git URL ([docs/unreleased.md](../docs/unreleased.md)).
 
 **Not yet verified in a live Claude Code session.** The structure mirrors the TriadJS plugin, and `scripts/check-docs.sh` checks the frontmatter and links.

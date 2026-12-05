@@ -4,6 +4,6 @@ The library is imported as `triad_cli`. Used by `cargo triad`.
 
 Argument handling for the per-app `triad` binary: `describe`, `check`, `query`. Used by `cargo triad`.
 
-Part of [triad-rs](https://github.com/justhamade/triad-rs), a pre-release Rust framework where one domain model is the spec, the tests and the AI's context. See the [quickstart](https://github.com/justhamade/triad-rs/blob/main/docs/quickstart.md) and [docs/status.md](https://github.com/justhamade/triad-rs/blob/main/docs/status.md) for what works today.
+Part of triad-rs. 0.1.0 of this crate is on crates.io (`describe`, `check`, `query`). This repository is 0.2.0 and is not published; the source repository is private. `describe --openapi`, `describe --mermaid`, `check --against` and `mcp` are unreleased (0.2.0). They are unknown commands on the published crate.
 
 License: MIT.

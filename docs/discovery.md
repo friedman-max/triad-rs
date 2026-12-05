@@ -1,6 +1,6 @@
 # Discovery: from a vague idea to a first model
 
-You have an idea ("a tool library for the neighbourhood") and no model yet. This guide takes you from that to a Triad model that compiles and passes the gate, in the order that works: **events first, then commands, aggregates, rules, and only then code**. It is a tutorial; read it once, then let your agent run it with the [`triad-discovery`](../plugin/skills/triad-discovery/SKILL.md) skill or `/triad-rs:discover`.
+You have an idea ("a tool library for the neighbourhood") and no model yet. This guide takes you from that to a model that compiles and passes the gate: **events first, then commands, aggregates, rules, and only then code**. It is a workshop, not an API reference. The code for projections, policies and timers is [patterns.md](patterns.md). Read this once, then let an agent run it with the [`triad-discovery`](../plugin/skills/triad-discovery/SKILL.md) skill or `/triad-rs:discover`.
 
 - **What works today:** everything that touches `cargo triad` or the model code. The three gate runs in the worked example below were run on 2026-12-03 and are replayed by `crates/cargo-triad/tests/e2e.rs`, using the files in `crates/cargo-triad/tests/fixtures/`.
 - **What is a method, not a tool:** event storming, the glossary and the interview are techniques that you or your agent do on paper or in Markdown. Triad has no discovery command and nothing here generates the model for you. The tooling starts at `cargo triad new`.

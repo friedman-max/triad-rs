@@ -118,7 +118,7 @@ It is deterministic. A location-free copy is committed as `triad.model.json` and
 These live in **adapter crates**, outside the pure core. Adapter crates are marked `[package.metadata.triad] role = "adapter"`, and the denylist in `scripts/check.sh` skips them.
 
 - **`triad-runtime`**: `Runtime::new(&app(), store)` then `execute::<A>(&id, &command, &ctx)`. It loads (replaying or reading the state row), calls `decide`, verifies the result against the declaration and the invariants, and saves with **optimistic concurrency**. The events and an **outbox** row are written atomically.
-- **`Store` port**: `MemoryStore` is built in. `triad-store-postgres` provides `PostgresStore` (three tables, embedded migrations).
+- **`Store` port**: `MemoryStore` is built in. `triad-store-postgres` provides `PostgresStore` with embedded migrations. The tables are `triad_events`, `triad_states`, `triad_outbox`, `triad_log`, `triad_checkpoints`, `triad_idempotency` and `triad_timers`. The published 0.1.0 store had the first three only.
 - **`triad-http`**: `Api::new(runtime).aggregate::<Account>().build()` gives `POST /accounts/{id}/commands`, `GET /accounts/{id}`, `GET /model` and `GET /openapi.json`; `.dev_dashboard()` adds a local dashboard at `/_triad`. The lower-level `aggregate_routes::<A, S>("/accounts")` and `model_routes()` are what `Api` is built from, and `AggregateRoute` adds `authorize` / `map_id` hooks.
 - **Observability**: every command runs in a `triad.command` [tracing](https://docs.rs/tracing) span with `aggregate`, `id`, `command`, `correlation_id`, `version`, `events`, `outcome` and `elapsed_us`. Infrastructure failures are logged at `warn`; domain rejections are ordinary outcomes. Install any `tracing` subscriber (JSON logs, OpenTelemetry) to see them.
 - **State cache**: `Runtime::with_state_cache(capacity)` keeps recently used event-sourced states in memory, so the next command on a stream reads only the events written since (`Store::load_enriched_after`). It is safe with several replicas: a stale entry only means more events to read, and optimistic concurrency still rejects a write based on an old version. Without it, every command replays the whole stream. Persistent snapshots are **planned**. Errors are `application/problem+json` with the code, the **declared HTTP status**, the hint and the serialized domain error (`error`).
@@ -143,7 +143,13 @@ Domain crates (`bank`, `ledger`, `tasks`) may not depend on tokio, async crates,
 
 ## Outbox and delivery — works today (SQS only)
 
-Every saved change writes outbox rows in the same database transaction. A relay (in `bank-server`) publishes pending rows to SQS and marks them published. Delivery is **at-least-once**, so consumers should dedupe carefully: `outbox_id` is unique **within one database** (Postgres `BIGSERIAL`) or **one process** (`MemoryStore` restarts ids at 1). After an in-memory restart, a rebuilt database, or two environments sharing a queue, the same id can name a different event. For event-sourced aggregates, `(aggregate, stream_id, version)` is unique per event and is a safer key across process restarts. Every stored event also has a globally unique UUIDv7 `event_id`, which `read_all` returns on each `LogRecord`. Postgres claims rows with a short lease, so several relays can run at once; a lease can expire mid-batch, so two relays may still send the same row, and SQS standard queues do not preserve order — consumers should order event-sourced messages by `version`. A broker abstraction and SNS/Kafka/NATS are **planned** (M2b).
+Every saved change writes outbox rows in the same database transaction. A relay in `bank-server` publishes pending rows to SQS and marks them published. Delivery is **at-least-once**.
+
+Dedupe with care. `outbox_id` is unique within one database (Postgres `BIGSERIAL`) or one process (`MemoryStore` starts again at 1). After a restart, a rebuilt database, or two environments sharing a queue, the same id can name a different event. For an event-sourced aggregate, `(aggregate, stream_id, version)` is unique per event and is a safer key across restarts. Every stored event also has a UUIDv7 `event_id`. `read_all` returns it on each `LogRecord`.
+
+Postgres claims rows with a short lease, so several relays can run at once. A lease can expire mid-batch, so two relays may still send the same row. SQS standard queues do not preserve order. Consumers should order event-sourced messages by `version`.
+
+A broker abstraction, and SNS, Kafka or NATS, are **planned** (M2b).
 
 ## Planned concepts (not built)
 
@@ -152,7 +158,7 @@ These are described in [DESIGN.md](../design/DESIGN.md); none of them exists yet
 - `#[derive(Model)]` to generate the whole declaration (`#[derive(Variants)]` and `#[derive(DomainError)]` already remove the repeated names);
 - property tests;
 - deterministic simulation;
-- a dev loop that also brings up Postgres and the AWS emulators (`cargo triad dev` reruns the gate and restarts your server today);
-- AsyncAPI generation (OpenAPI works today: `describe --openapi`, `GET /openapi.json`);
+- a dev loop that also brings up Postgres and the AWS emulators (`cargo triad dev` reruns the gate and restarts your server in this tree; the command is unreleased, 0.2.0);
+- AsyncAPI generation (`describe --openapi` and `GET /openapi.json` exist in this tree and are unreleased, 0.2.0);
 - persistent snapshots;
 - IaC generated from the model.

@@ -24,7 +24,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKIP_DIRS = {"target", ".git", ".terraform", "research", "node_modules"}
-CONSOLE_DOCS = ["docs/cli.md", "docs/quickstart.md", "docs/tutorial.md"]
+CONSOLE_DOCS = ["docs/cli.md", "docs/quickstart.md", "docs/tutorial.md", "docs/unreleased.md"]
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 
 

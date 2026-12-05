@@ -16,7 +16,7 @@ Change requested: $ARGUMENTS
    - add the command variant, plus any new event variants and error variants (with `code()` arms);
    - handle the command in `decide` and the new events in `evolve`;
    - run `check --json`. It reports `command_not_declared` and `event_not_declared` with stubs. Complete the declaration with `.doc`, `.emits` and `.errors`, and give every new error an `ErrorDecl` with `.http` and `.hint`.
-3. **New aggregate:** follow `docs/tutorial.md` steps 2–7, then register it in `app()` with the persistence the user asked for. If they did not say, choose `EventSourced` when history matters and `StateStored` otherwise, and state your choice.
+3. **New aggregate:** follow `docs/tutorial.md` steps 2–7, then register it in `app()` with the persistence the user asked for. If they did not say, choose `EventSourced` when history matters and `StateStored` otherwise, and state your choice. `cargo triad add aggregate` is unreleased (0.2.0). Use it only when `cargo triad --version` prints 0.2.0 and the project depends on this git repository, not on `triad-rs-core` 0.1.0 (that pin fails to compile the generated derives). Otherwise write the aggregate by hand.
 4. Write scenarios: a happy path, and one per declared error. Repeat until `check --json --strict` exits 0.
 5. Never rename or remove a stored event, or add a required field, without bumping `EventDecl` version and registering an upcaster. `cargo triad check --against` the previous catalog enforces this.
 6. If the project has a snapshot test, run `TRIAD_UPDATE=1 cargo test -q -p <app> --test snapshot`. In the triad-rs repository finish with `scripts/check.sh` (exit 0). In a standalone project finish with `cargo test` and `cargo triad check --strict`.

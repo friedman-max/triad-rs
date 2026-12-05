@@ -4,7 +4,7 @@ This page is written for **coding agents** (Claude Code, Codex, Cursor and other
 
 Everything here **works today** unless it is marked planned. If a command on this page fails, report it instead of improvising around it.
 
-**Setup.** Do not clone triad-rs to use it. Install the tool once with `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` (private repo: `gh auth setup-git` or `CARGO_NET_GIT_FETCH_WITH_CLI=true` first), then `cargo triad new my-app`. `cargo triad doctor` checks the toolchain and the wiring. The commands below are shown for this repository's `bank` example; in a standalone project drop `-p bank-triad`. See the [quickstart](quickstart.md#1-install). Starting from a vague idea: [discovery.md](discovery.md). Bringing an existing service over: [migration.md](migration.md).
+**Setup.** This page is for a checkout of the repository. Inside the checkout, the commands below use `-p bank-triad` (or `cargo run -q -p bank-triad --`), which is this tree and does not need a crates.io install. To build an app without cloning, follow [quickstart.md](quickstart.md#1-install-and-create-a-project): `cargo install cargo-triad` is 0.1.0, and that release's `new` writes a git dependency you replace with `version = "=0.1.0"`. `add`, `dev`, `--with`, `describe --openapi` and `mcp` are unreleased (0.2.0). They need `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` and libraries from the same git URL. A 0.1.0 pin cannot compile `add`. See [unreleased.md](unreleased.md). `cargo triad doctor` checks the toolchain and the wiring. A vague idea: [discovery.md](discovery.md). An existing service: [migration.md](migration.md).
 
 ## 1. Orient yourself (read these first, in order)
 

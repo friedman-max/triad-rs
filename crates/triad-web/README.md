@@ -24,5 +24,4 @@ let app = WebApp::new(runtime).feature(Feature::new(account)).build();
   view once.
 - Datastar 1.0.4 is vendored (MIT, checksum tested) and served from the binary.
 
-Guide: [docs/web.md](https://github.com/justhamade/triad-rs/blob/main/docs/web.md).
-Decision record: [ADR 0001](https://github.com/justhamade/triad-rs/blob/main/docs/adr/0001-web-adapter-axum-maud-datastar.md).
+Unreleased (0.2.0). This crate is not on crates.io. `cargo triad new --with web` needs `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` and `--git` the same URL for the libraries. A 0.1.0 pin has no `triad-rs-web`. The source repository is private.

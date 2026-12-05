@@ -1,57 +1,78 @@
 # triad-rs documentation
 
-Each page marks every feature as **works today**, **written, not yet run**, or **planned**. The single source for those labels is [status.md](status.md).
+Read in this order when you are new. Each page says whether a feature works today, is written but not yet run, or is planned. Those labels are defined in [status.md](status.md).
 
-## Learn
+crates.io has 0.1.0. This repository is 0.2.0 and is not published. `new`, `doctor`, `describe`, `check` and `query` are in 0.1.0. `add`, `dev`, `new --with`, `describe --openapi`, `describe --mermaid`, `check --against`, `mcp`, declared projections and declared queries are **unreleased (0.2.0)**: on `main`, not on crates.io. `Lifecycle::Inline` is not available. The [quickstart](quickstart.md) is the path that builds from crates.io. Commands that exist only in this tree are [unreleased.md](unreleased.md).
+
+## Getting started
 
 | Page | For | Time |
 |---|---|---|
-| [quickstart.md](quickstart.md) | Install `cargo-triad`, create a project, run the gate, add a command | 10 min |
-| [tutorial.md](tutorial.md) | Build a `Task` aggregate from an empty crate to HTTP + Postgres | 45 min |
-| [discovery.md](discovery.md) | From a vague idea to a first model: event storming lite, glossary, aggregates, first scenarios | 30 min |
-| [migration.md](migration.md) | Bring an existing service over one bounded context at a time | 20 min |
-| [concepts.md](concepts.md) | What aggregates, declarations, scenarios, the gate, the catalog and the runtime are | 15 min |
-| [coming-from.md](coming-from.md) | The same ideas under the names cqrs-es, Encore, Axon, Marten and Decider users know | 10 min |
+| [quickstart.md](quickstart.md) | Install `cargo-triad`, create a project that builds from crates.io, run the gate, add a command | 10 min |
+| [unreleased.md](unreleased.md) | What is on `main` and not on crates.io, and how to install it from git | 5 min |
+| [tutorial.md](tutorial.md) | Build a `Task` aggregate by hand, then HTTP and Postgres | 45 min |
+
+## Concepts
+
+| Page | For | Time |
+|---|---|---|
+| [concepts.md](concepts.md) | Aggregates, declarations, scenarios, the gate, the catalog, the runtime | 15 min |
+| [coming-from.md](coming-from.md) | The same ideas under the names used by cqrs-es, Encore, Axon, Marten and Decider | 10 min |
+| [cqrs-comparison.md](cqrs-comparison.md) | Read models, sagas, outbox and upcasting next to Marten, Wolverine and Axon. Section 3 is design, not code | 15 min |
+
+## Guides
+
+| Page | For |
+|---|---|
+| [discovery.md](discovery.md) | From a vague idea to a first model: event storming lite, glossary, aggregates, first scenarios |
+| [migration.md](migration.md) | An existing service, one bounded context at a time |
+| [patterns.md](patterns.md) | The code for several apps, upcasting, projections, policies, timers, idempotency, auth |
+| [testing.md](testing.md) | Scenarios, invariants, snapshots, runtime, HTTP and Postgres tests |
+| [web.md](web.md) | Server-rendered UI: views, forms that send commands, live pages |
+| [ai-agent-guide.md](ai-agent-guide.md) | How a coding agent should work in this repository |
+| [skills.md](skills.md) | The Claude Code plugin: skills and slash commands |
+
+Discovery chooses the model. Patterns is how you implement the pieces after that. The quickstart scaffolds a project. The tutorial rebuilds one aggregate so you can see each piece.
 
 ## Reference
 
 | Page | Covers |
 |---|---|
-| [cli.md](cli.md) | `cargo triad new`/`add`/`dev`/`doctor`, `describe` (also OpenAPI and Mermaid), `check`, `query`, `mcp`; exit codes; violation kinds. The output shown is CI-checked |
-| [testing.md](testing.md) | Scenarios, invariants, snapshots, runtime/HTTP/Postgres tests, the Ministack smoke test |
-| [patterns.md](patterns.md) | Several apps, event upcasting, commands that need outside data, projections, process managers, idempotency, auth hooks |
-| [cqrs-comparison.md](cqrs-comparison.md) | Read models, sagas, outbox and upcasting next to Marten, Wolverine and Axon: what exists, proposed APIs, roadmap |
-| [web.md](web.md) | Server-rendered UI with triad-rs-web: views, forms that send commands, live pages, the form check, security |
-| [infra.md](infra.md) | Env contract; Postgres, outbox, Ministack, Docker, AWS; security checklist |
-| [faq.md](faq.md) | Common errors and their fixes |
-| [status.md](status.md) | Works today, written-not-yet-run, and planned |
-| [../design/](../design/README.md) | Design history: DESIGN.md (milestones), the review log, research |
-| [publishing.md](publishing.md) | crates.io: 0.1.0 is published; further releases, names, the dry-run workflow |
-| [upgrading.md](upgrading.md) | Breaking changes from 0.1.0 to 0.2.0, and how to move a database |
-| [../CONTRIBUTING.md](../CONTRIBUTING.md) | Working on triad-rs itself: clone, `scripts/check.sh`, the rules |
+| [cli.md](cli.md) | `cargo triad` commands. The output blocks are re-run in CI against this repository's binary |
+| [faq.md](faq.md) | Common errors and the fix |
+| [status.md](status.md) | Works today, written but not yet run, planned |
+| [upgrading.md](upgrading.md) | Breaking changes from 0.1.0 to this tree, including the database |
 
-## AI agents
+## Operations
 
 | Page | Covers |
 |---|---|
-| [ai-agent-guide.md](ai-agent-guide.md) | The full guide for coding agents: orientation, loop, rules, recipes |
-| [skills.md](skills.md) | The Claude Code plugin: skills, slash commands, installation |
-| [../AGENTS.md](../AGENTS.md), [../CLAUDE.md](../CLAUDE.md) | Short versions read automatically by agents |
+| [infra.md](infra.md) | Environment variables, Postgres, the outbox, Ministack, Docker, AWS, the security checklist |
+| [publishing.md](publishing.md) | crates.io names and how a release is cut. Agents do not publish |
 
 ## Examples
 
-| Example | What it shows | Verified |
+| Example | What it shows | How it is checked |
 |---|---|---|
-| [bank](../examples/bank) | Event-sourced aggregate, 12 scenarios, invariants | `cargo test` |
-| [ledger](../examples/ledger) | State-stored aggregate | `cargo test` |
-| [dunning](../examples/dunning) | Projection, policy dispatch and a trial-end timer | `cargo test` |
-| [tasks](../examples/tasks) + [tasks-server](../examples/tasks-server) | The tutorial's result | `cargo test`, manual curl run, PG 17 |
-| [bank-web](../examples/bank-web/README.md) | Live account page with triad-rs-web: forms as commands, `bank::Money` formatting | tests, Chromium smoke (manual) |
-| [bank-server](../examples/bank-server/README.md) | Reference service: Postgres, SQS outbox relay, S3 export, health checks | tests, Ministack smoke, PG 17 |
-| [local-ministack](../examples/local-ministack/README.md) | S3 + SQS emulation scripts | smoke test passed |
-| [docker](../examples/docker/README.md) | Static distroless image, Compose with Postgres + Ministack | config and hadolint only |
-| [aws-deploy](../examples/aws-deploy/README.md) | Terraform: ECS Fargate, private RDS, ALB, SQS, S3, scoped IAM | `validate` and trivy only; never applied |
+| [bank](../examples/bank) | Event-sourced aggregate, invariants | `cargo test` |
+| [ledger](../examples/ledger) | State-stored aggregate, the derives | `cargo test` |
+| [dunning](../examples/dunning) | Projection, policy and a timer | `cargo test` |
+| [tasks](../examples/tasks) + [tasks-server](../examples/tasks-server) | The tutorial's result | `cargo test`, a manual HTTP run, Postgres 17 |
+| [bank-web](../examples/bank-web/README.md) | Live account page | tests, plus a Chromium smoke test run by hand |
+| [bank-server](../examples/bank-server/README.md) | Postgres, SQS relay, S3 export, health checks | tests, Ministack smoke, Postgres 17 |
+| [local-ministack](../examples/local-ministack/README.md) | S3 and SQS on localhost | smoke test, run by hand |
+| [docker](../examples/docker/README.md) | Image and Compose | config and hadolint only. Never started |
+| [aws-deploy](../examples/aws-deploy/README.md) | Terraform for ECS, RDS, ALB, SQS, S3 | `terraform validate` only. Never applied |
 
-## Design
+## Design history
 
-[DESIGN.md](../design/DESIGN.md) holds the full design, the milestones and the decisions. [REVIEW-LOG.md](../design/REVIEW-LOG.md) lists the review findings and how each was handled. Background research is in [research/](../design/research/). Architecture decision records are in [adr/](adr/): [0001](adr/0001-web-adapter-axum-maud-datastar.md) builds the UI on the server (Axum + Maud + Datastar); the result is [web.md](web.md). [0002](adr/0002-ordered-log-without-a-global-lock.md) keeps the event log in order without a global lock. [0003](adr/0003-the-read-side.md) proposes declared projections, a projection runner and declared queries. [0004](adr/0004-migrations.md) sets who migrates what: triad-rs's tables, your tables, projection tables, and why stored events are never rewritten.
+[DESIGN.md](../design/DESIGN.md) is the design, the milestones and the decisions. [REVIEW-LOG.md](../design/REVIEW-LOG.md) is how review findings were handled. Background notes are in [research/](../design/research/).
+
+Architecture decision records in [adr/](adr/):
+
+- [0001](adr/0001-web-adapter-axum-maud-datastar.md) builds the UI on the server. The result is [web.md](web.md), and it works today.
+- [0002](adr/0002-ordered-log-without-a-global-lock.md) is accepted and built. Writers do not take a global log lock. The write benchmark has not been re-run ([bench/README.md](../bench/README.md)).
+- [0003](adr/0003-the-read-side.md) records declared projections, the runner and declared queries. Those are in this repository and unreleased (0.2.0). `Lifecycle::Inline` is refused. Live subscription queries are not built. See [patterns.md](patterns.md).
+- [0004](adr/0004-migrations.md) sets who migrates what: triad-rs's tables, your tables, projection tables, and why stored events are never rewritten.
+
+[CONTRIBUTING.md](../CONTRIBUTING.md) is how to work on triad-rs itself. [AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md) are the short files agents read.

@@ -1,10 +1,20 @@
 # CLI reference
 
-**Works today.** Install once, then use it in any project:
+**Works today in this repository.** The `$ ` blocks on this page are this checkout's `cargo-triad` 0.2.0, re-run by `scripts/check-docs.sh`. They are not what `cargo install cargo-triad` prints. That install is 0.1.0. The quickstart that builds from crates.io is [quickstart.md](quickstart.md#1-install-and-create-a-project).
+
+**Unreleased (0.2.0)** — absent from the crates.io 0.1.0 tool and, where noted, from the 0.1.0 libraries:
+
+| Command | Where it lives | On a 0.1.0-pinned project |
+|---|---|---|
+| `new`, `doctor`, `describe`, `check`, `query` | 0.1.0 and this tree | works, after the [quickstart](quickstart.md#1-install-and-create-a-project) dependency edit |
+| `new --version`, `new --with`, `add`, `dev`, `--workspace` | this tree's `cargo-triad` only | `add` writes a file, then the build fails (no `Variants` derive). The others are unknown or scaffold 0.2.0-only code |
+| `describe --openapi`, `describe --mermaid`, `check --against`, `mcp` | this tree's `triad-rs-cli` only | unknown flag or unknown command |
+
+Use them with both the tool and the libraries from git, as in [unreleased.md](unreleased.md). `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` installs the `cargo-triad` on `main`. The repository is private, so the fetch needs read access.
 
 ```sh
-cargo install cargo-triad        # see the quickstart for the 0.1.0 / 0.2.0 versions
-cargo triad new my-app           # a standalone project
+cargo install cargo-triad        # 0.1.0 today; see the quickstart before you run new
+cargo triad new my-app           # this page's checked output is the 0.2.0 binary
 cd my-app && cargo triad check
 ```
 
@@ -365,6 +375,8 @@ exit 2
 
 ## `describe --openapi` and `describe --mermaid`
 
+Unreleased (0.2.0). On crates.io 0.1.0, `--openapi` is an unknown flag.
+
 `describe --openapi` prints an OpenAPI 3.1 document for the routes `triad-http` serves for this model: `POST /{base}/{id}/commands` with one response per declared HTTP status (the error codes are listed in each description), `GET /{base}/{id}` and `GET /model`. Commands, events, errors, ids and states are components built from the JSON Schemas. A service built with [`triad_http::Api`](../crates/triad-http/src/api.rs) serves the same document at `GET /openapi.json`, with its real base paths. Base paths default to the aggregate name in kebab case, pluralized (`Account` → `/accounts`, `LedgerEntry` → `/ledger-entries`). The bank, ledger and tasks documents pass `openapi-spec-validator`.
 
 `describe --mermaid` prints a [Mermaid](https://mermaid.js.org) flowchart: each command, the events it emits and the errors it can return. GitHub renders it inside a `mermaid` code block.
@@ -389,6 +401,8 @@ Both flags print to stdout and cannot be combined with `--json`. `--openapi` alw
 
 ## `mcp`: the model as tools for an agent
 
+Unreleased (0.2.0). The 0.1.0 model binary has no `mcp` command.
+
 `cargo triad mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout (JSON-RPC 2.0, protocol `2025-06-18`, no async runtime). Its tools run the same code as the commands on this page and return their output as text:
 
 | Tool | Same as |
@@ -408,6 +422,8 @@ A failing gate is a normal answer (`isError: false`, with the failures in the te
 
 ## `cargo triad add aggregate`
 
+Unreleased (0.2.0). `cargo install cargo-triad` (0.1.0) exits 2. The first line of the output is in [unreleased.md](unreleased.md). A git install of the tool still cannot `add` into a project pinned to `triad-rs-core` 0.1.0: the build exits 101 because `Variants` is missing. Both the tool and the libraries have to come from git.
+
 ```sh
 cargo triad add aggregate LineItem            # EventSourced
 cargo triad add aggregate Settings --state-stored
@@ -416,6 +432,8 @@ cargo triad add aggregate Settings --state-stored
 This writes `src/line_item.rs` with a `LineItem` aggregate: a `Create { name }` command, a `Created` event, `line_item.already_exists` (409) and `line_item.invalid_name` (422), and a scenario for each outcome. It uses the `Variants` and `DomainError` derives, so every name and HTTP status is written once. Then it adds `pub mod line_item;` and `.aggregate::<line_item::LineItem>(Persistence::EventSourced)` to `src/lib.rs`. If it cannot tell where those go, it prints them for you to paste. The project passes `cargo triad check --strict` straight away (the end-to-end tests check this). An existing file is never overwritten.
 
 ## `cargo triad dev`
+
+Unreleased (0.2.0). The 0.1.0 tool does not have this command.
 
 ```sh
 cargo triad dev              # gate + server, restarted on every save

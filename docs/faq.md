@@ -5,6 +5,18 @@
 **Is this production-ready?**
 0.1.0 is on crates.io and the API is still 0.x. This repository is 0.2.0 and is not published ([upgrading.md](upgrading.md)). Authentication is a hook you supply. Command idempotency keys exist (`Idempotency-Key`). The Docker and AWS examples have never been started or applied. See [status.md](status.md).
 
+**`cargo triad new` tries to fetch a private git repository**
+You installed 0.1.0 from crates.io. That `new` writes `git = "https://github.com/justhamade/triad-rs"` and rejects `--version` (exit 2). Replace the two dependency lines with `version = "=0.1.0"` as in the [quickstart](quickstart.md#1-install-and-create-a-project). A binary built from this repository accepts `--version 0.1.0` and writes those lines itself. Do not `cargo add triad-core`.
+
+**`cargo triad add` is an unknown command**
+`cargo triad add` is unreleased (0.2.0). On the crates.io 0.1.0 tool the command exits 2. The first line of the output is:
+
+```text
+error: unknown command `add`
+```
+
+Install the tool and the libraries from git: [unreleased.md](unreleased.md). If the project is pinned to `triad-rs-core` 0.1.0, `add` writes `src/invoice.rs` and then the build exits 101 because `Variants` is not in that crate. Do not mix the two.
+
 **How does this relate to TriadJS?**
 It is a sibling, not a port. Both aim for "one model, many outputs" and a shared catalog idea. triad-rs is built around a pure `decide`/`evolve` core; TriadJS is built around HTTP endpoint definitions. See [DESIGN.md §6](../design/DESIGN.md).
 

@@ -49,7 +49,7 @@ Status legend: **has it** (works today, tested), **partial** (exists in a smalle
 
 Declared projections, the runner, queries and live queries are in [status.md](status.md) and [patterns.md](patterns.md). `Lifecycle::Inline` is not one of them. The bullets below are the older `project` / policy / timer behavior, which is still in the runtime.
 
-- **Projection runner.** `project` is a single-step function: read up to `batch` records after the checkpoint, call `apply` for each, write the checkpoint. `apply` is synchronous and infallible (`FnMut(&LogRecord)`), so a projection that writes to a database must buffer and write before the next step, or use `fold_log` and write the result itself. Restart-safe and at-least-once: a crash between `apply` and the checkpoint re-applies the batch. Since the commit-order fix, the runner can trust positions: it never skips a record.
+- **Projection runner.** `project` is a single-step function: read up to `batch` records after the checkpoint, call `apply` for each, write the checkpoint. `apply` is synchronous and infallible (`FnMut(&LogRecord)`), so a projection that writes to a database must buffer and write before the next step, or use `fold_log` and write the result itself. Restart-safe and at-least-once: a crash between `apply` and the checkpoint re-applies the batch. Writers do not take a global log lock. A reader stops at a missing position and skips it only once Postgres can prove no open transaction could fill it.
 - **Policies.** A `Policy` names its source aggregate (`type Source`) and implements `react(&event, &PolicyContext) -> Vec<Intent>` with the decoded event and its metadata, stream id, event id and position. `drive_policy` reads the log after the policy's checkpoint, calls `react` for the source aggregate's events, hands each intent to your `dispatch` callback, and writes the checkpoint after every record that produced an intent (and once at the end of the page). Events are upcast before `react` sees them; a `project` callback gets the same with `decode_record::<A>`. A failing dispatch stops the drive at that record (`DriveError::Dispatch`), so the record is retried next time. Dedupe is your job: pass the source `event_id` as the idempotency key when a duplicate command would do harm (`crates/triad-runtime/tests/dunning.rs` does).
 - **Idempotency.** Successes only; keys do not expire; a domain error is not cached.
 - **Timers.** `schedule` stores a timer with an id and `due_ms` (an existing id is ignored); `fire_due(now_ms)` hands due timers to a callback and completes each one after the callback succeeds. At-least-once.
@@ -60,7 +60,7 @@ Each proposal keeps the triad-rs rules: declared up front, visible in the catalo
 
 ### 3.1 Projections as declared, pure folds (inline, async, live)
 
-Built, as `Projection` with `Lifecycle::Background` and `Lifecycle::OnRequest`. `Lifecycle::Inline` is refused at registration (see the table above). The sketch below is the shape that shipped, except `Inline` / `Async` / `Live` are `Background` and `OnRequest`.
+Built in this repository, unreleased (0.2.0), as `Projection` with `Lifecycle::Background` and `Lifecycle::OnRequest`. `Lifecycle::Inline` is refused at registration. The sample below still says `Inline`, `Async` and `Live`. Those names did not ship. Use `Background` and `OnRequest`. See [patterns.md](patterns.md).
 
 ```rust
 /// One row per key, folded from events. Pure, like `evolve`.

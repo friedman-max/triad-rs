@@ -4,10 +4,12 @@
 > Justin publishes it by hand** ([The 0.2.0 release](#the-020-release)). Agents never run a command
 > marked **(uploads)**.
 
-`cargo install cargo-triad` and `cargo triad new` (which pins `triad-rs-core` / `triad-rs-cli`
-at `=0.1.0`) work without a git URL. **Never run `cargo add triad-core` or `triad-cli`:** those
-names on crates.io belong to an unrelated project (see [Names](#crate-names)). A checkout of
-this repository can be newer than 0.1.0; that code is not published until a release is cut.
+`cargo install cargo-triad` installs **0.1.0**. That binary's `new` still writes a git
+dependency and rejects `--version`. It does not pin `=0.1.0` by itself. A binary built from
+this tree does: the default pin is `=0.2.0` (not on crates.io yet) and `--version 0.1.0` writes
+the crates.io lines. **Never run `cargo add triad-core` or `triad-cli`:** those names on
+crates.io belong to an unrelated project (see [Names](#crate-names)). A checkout of this
+repository is newer than 0.1.0; that code is not published until a release is cut.
 
 ## Blockers that need a decision first
 
@@ -63,8 +65,8 @@ publish: a free name can be taken at any time.
 
 The examples (`bank`, `ledger`, `tasks`, their `*-triad` and `*-server` crates) are `publish = false`.
 Each publishable crate has `description`, `license`, `repository`, `readme`, `keywords`,
-`categories`, `rust-version` and `version` fields on its path dependencies (workspace-level
-`version = "0.1.0"` entries in the root `Cargo.toml`).
+`categories`, `rust-version` and `version` fields on its path dependencies (the workspace
+`version` is `0.2.0`).
 
 ## Order
 
@@ -124,8 +126,10 @@ from the next release:
 
 ## After the 0.1.0 release
 
-`cargo triad new` defaults to a pinned crates.io version, `--version X.Y.Z` writes `=X.Y.Z`, and
-the quickstart installs with `cargo install cargo-triad`. The next release still needs an
+The **source on this branch** defaults `cargo triad new` to a pinned crates.io version, and
+`--version X.Y.Z` writes `=X.Y.Z`. The **published 0.1.0 binary does not**: it still writes a
+git dependency and rejects `--version`. That gap closes when 0.2.0 is published. Until then the
+[quickstart](quickstart.md#1-install-and-create-a-project) is the path that builds. The next release still needs an
 explicit go-ahead; do not publish from a feature branch. Tag a release only when asked, for
 example `git tag v0.1.1 && git push origin v0.1.1`.
 

@@ -9,7 +9,7 @@ This page explains how a triad-rs service runs in each environment. One binary, 
 | Laptop + Ministack | memory or PG | SQS + S3 (emulated) | [examples/local-ministack](../examples/local-ministack/README.md) | works today, verified (Ministack 1.5.46 via pip) |
 | Docker Compose | Postgres container | Ministack container | [examples/docker](../examples/docker/README.md) | **written, not yet run**: hadolint and `compose config` only (no Docker on the build machine) |
 | AWS | RDS PostgreSQL | SQS + S3 | [examples/aws-deploy](../examples/aws-deploy/README.md) (Terraform) | **written, not yet run**: validated; never applied (no AWS account used) |
-| `cargo triad dev` (gate + server restart on save) | your choice | off | [cli.md](cli.md#cargo-triad-dev) | works today; starting Postgres and emulators from code is **planned (M1c/M2b)** |
+| `cargo triad dev` (gate + server restart on save) | your choice | off | [cli.md](cli.md#cargo-triad-dev) | **unreleased (0.2.0)** in this tree; not in crates.io 0.1.0. Starting Postgres and emulators from code is **planned (M1c/M2b)** |
 | IaC generated from the model | — | — | — | **planned (M3)**; today's Terraform is hand-written |
 
 ## The environment contract

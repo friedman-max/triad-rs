@@ -32,14 +32,14 @@ The skills describe **only commands that work today**. Each one lists what is pl
 
 ## Installing
 
-**Claude Code, from this repository** (it is a marketplace, like TriadJS):
+**Claude Code, from this repository** (it is a marketplace):
 
 ```text
 /plugin marketplace add justhamade/triad-rs
 /plugin install triad-rs@triad-rs
 ```
 
-The repository is private, so Claude Code needs git access to it. The plugin is separate from the tool: install the tooling with `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` (see the [quickstart](quickstart.md#1-install)). Projects made by `cargo triad new` also carry copies of the skills in `.claude/skills/`, so the plugin is optional there.
+The repository is private, so that command works only with git access. It 404s for everyone else. The plugin is separate from the tool. Install the published tool with `cargo install cargo-triad` ([quickstart](quickstart.md#1-install-and-create-a-project)). That is 0.1.0 and has no `add`, `dev` or `--with`. Those commands are unreleased (0.2.0): `cargo install --git https://github.com/justhamade/triad-rs cargo-triad`, then `new --git` the same URL. A project pinned to 0.1.0 cannot compile what `add` writes. Projects from `cargo triad new` also copy the skills into `.claude/skills/`, so the plugin is optional there.
 
 **Local clone (plugin development):**
 

@@ -18,12 +18,12 @@ You will build `Task`, a to-do item that can be created, completed and reopened.
 | 9 | An HTTP service |
 | 10 | Postgres persistence |
 
-> **Where do you build it?** Two ways, and the model code is identical in both:
+> **Where do you build it?** Two ways. The model code is the same. If you only want a project that already passes the gate, stop after the [quickstart](quickstart.md). This tutorial writes the aggregate by hand.
 >
-> - **A. Standalone (recommended, works today).** Install the tooling ([quickstart](quickstart.md#1-install)) and run `cargo triad new tasks`. You depend on `triad-core` and `triad-cli` from git like any other crate. Commands in this tutorial are written `cargo triad -p tasks-triad ...`; in a standalone project drop the `-p tasks-triad` part (`cargo triad check --strict`). Steps 9 and 10 use the HTTP and Postgres adapters and are written against the workspace. In a standalone project, `cargo triad new tasks --with postgres` generates the same server in `src/bin/server.rs`.
-> - **B. In a clone of this repository.** What CI checks. The output blocks below are re-run from the clone by `scripts/check-docs.sh`. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+> - **A. Standalone.** Follow the [quickstart install](quickstart.md#1-install-and-create-a-project). The published 0.1.0 `cargo triad new` writes a git dependency; replace it with `version = "=0.1.0"` as that page shows, or use this repository's binary with `cargo triad new tasks --version 0.1.0`. Commands below are written `cargo triad -p tasks-triad ...`. In a standalone project, drop `-p tasks-triad`. Steps 9 and 10 need the HTTP and Postgres crates. On 0.1.0 those crates exist, but `cargo triad new --with postgres` exists only in this tree's binary. A 0.1.0 project does not have `#[derive(Variants, DomainError)]`; this tutorial writes the declaration by hand, which 0.1.0 accepts.
+> - **B. In a clone of this repository.** What CI checks. The `$ ` blocks below are re-run from the clone by `scripts/check-docs.sh`. See [CONTRIBUTING.md](../CONTRIBUTING.md).
 >
-> Checked against the scaffold: the finished `examples/tasks/src/lib.rs` dropped into a fresh `cargo triad new tasks` passes `cargo triad check --strict` with 9 scenarios, so Steps 2 to 7 work in A unchanged. Step 8's model snapshot test is written for the clone (`-p tasks`, `examples/tasks/...`); in a standalone project `tests/spec.rs` (already generated) is the equivalent of its spec test, and the snapshot file is optional there. `cargo triad new` pins the crates.io 0.1.0 releases; you do not need a clone or git credentials.
+> The finished `examples/tasks/src/lib.rs`, dropped into a project from this tree's `cargo triad new tasks`, passes `cargo triad check --strict` with 9 scenarios. Step 8's snapshot test is written for the clone. In a standalone project, the generated `tests/spec.rs` is the spec test, and the snapshot file is optional.
 
 ## Step 1 — create the project
 
@@ -665,11 +665,14 @@ Start a database (with `docker compose up postgres` from [examples/docker](../ex
 DATABASE_URL=postgres://triad:change-me-local-only@localhost:5432/triad cargo run -q -p tasks-server
 ```
 
-Create a task, stop the server, start it again, and `GET` the task: it is still there at the same version. That run was verified against PostgreSQL 17. `migrate()` creates three tables:
+Create a task, stop the server, start it again, and `GET` the task: it is still there at the same version. That run was verified against PostgreSQL 17. `migrate()` creates the store tables. The ones this step uses are:
 
 - `triad_states`: one row per task, because `Task` is state-stored;
-- `triad_events`: used by event-sourced aggregates;
-- `triad_outbox`: every event, written in the same transaction, ready for a relay.
+- `triad_events`: the stream, for event-sourced aggregates;
+- `triad_outbox`: every change, in the same transaction, for a relay;
+- `triad_log`: a global ordered log (state-stored events are in it too).
+
+It also creates `triad_checkpoints`, `triad_idempotency` and `triad_timers` for projections, idempotency keys and timers ([patterns.md](patterns.md)). The published 0.1.0 store created only events, states and the outbox. This repository's store is the longer list. The migration history is in [upgrading.md](upgrading.md#postgres).
 
 ## What you learned, and where to go next
 

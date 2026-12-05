@@ -8,9 +8,9 @@ Create a new triad-rs app for: $ARGUMENTS
 
 ## Steps
 
-1. Check the tooling: `cargo triad --version`. If it is missing, install it with `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` (the repository is private: if Cargo cannot authenticate, ask the user before running `gh auth setup-git`, which edits their global `~/.gitconfig`, or set `CARGO_NET_GIT_FETCH_WITH_CLI=true` for that one command). Do not clone triad-rs to use it. Create the project in a directory the user chose, outside any Cargo workspace (`cargo triad new` refuses to create it inside one).
+1. Check the tooling: `cargo triad --version`. If it is missing and the user wants the published path, install it with `cargo install cargo-triad` (crates.io 0.1.0). Do not clone triad-rs just to use 0.1.0. `add`, `dev` and `--with` are unreleased (0.2.0): install with `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` only when the user can read that private repository and asked for those commands. Create the project outside any Cargo workspace (`cargo triad new` refuses to create it inside one).
 2. Choose a package name `<app>` (lowercase, `-` or `_` allowed) and an aggregate name (PascalCase). If the idea is still vague, load `triad-discovery` and run `/triad-rs:discover` first.
-3. Run `cargo triad new <app>` and `cd <app>`. Then `cargo triad doctor` and `cargo triad check`: the sample `Task` aggregate must pass before you change anything. The project is standalone; it is not a member of any workspace.
+3. Run `cargo triad new <app>` and `cd <app>`. If `cargo triad --version` prints 0.1.0, `new` wrote a git dependency on the private repository and `check` cannot fetch it. Replace the two `git = "https://github.com/justhamade/triad-rs"` lines in `Cargo.toml` with `version = "=0.1.0"` (keep `package = "triad-rs-core"` and `package = "triad-rs-cli"`). A binary built from this repository can skip that edit: `cargo triad new <app> --version 0.1.0`. Then `cargo triad doctor` and `cargo triad check`: the sample `Task` aggregate must pass before you change anything. The project is standalone; it is not a member of any workspace.
 4. Replace the sample `Task` in `src/lib.rs` with the real aggregate, or keep it and add yours beside it:
    - state, command, event and error types;
    - `impl Aggregate`;

@@ -7,6 +7,6 @@ A subscription and the process that counts its failed payments.
 The domain crate has no runtime dependency. The saga, the checkpoint, and the injected clock are `crates/triad-runtime/tests/dunning.rs`. The API is described in [docs/patterns.md](../../docs/patterns.md).
 
 ```sh
-cargo triad -p dunning-triad check --strict
+cargo run -q -p dunning-triad -- check --strict
 cargo test -p dunning -p triad-rs-runtime --test dunning
 ```

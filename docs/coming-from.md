@@ -17,7 +17,7 @@ What triad-rs adds to all of them: the declaration is checked. A command can onl
 | Event store with optimistic concurrency | `Store` (`MemoryStore`, `PostgresStore`) with expected versions | `409 triad.conflict` on a race. `ExecuteOptions::retrying` retries for you |
 | State-stored (non-event-sourced) aggregate | `Persistence::StateStored` in `App::aggregate` | Same `decide`/`evolve` code; one row instead of a stream. Events still go to the log and outbox |
 | Command bus / mediator / gateway | `Runtime::execute::<A>(&id, &cmd, &ctx)` | Typed per aggregate; no message routing by type name |
-| Projection / read model / query handler | `Projection` + `QueryDecl`, run by `ProjectionRunner` | Declared, scenario-checked, inline / background / on request. `project()` remains for a fold that is not a declared row ([patterns.md](patterns.md)) |
+| Projection / read model / query handler | `Projection` + `QueryDecl`, run by `ProjectionRunner` | Unreleased (0.2.0). Background and on request. `Lifecycle::Inline` is refused. A version rebuild makes typed queries return `503 triad.projection_rebuilding`. In-place table changes need `TRIAD_PROJECTION_AUTO_MIGRATE=1`. `project()` remains for a fold that is not a declared row ([patterns.md](patterns.md)) |
 | Process manager / saga | `Policy` + `drive_policy` (react to events, issue commands) | Checkpointed and at-least-once; see [patterns.md](patterns.md) |
 | Deadline / scheduled message | `schedule` / `fire_due` (durable timers on your clock) | |
 | Transactional outbox | Every write adds outbox rows in the same transaction; `pending_outbox` / `mark_published` | At-least-once. One consumer cursor. No inbox |
@@ -25,9 +25,9 @@ What triad-rs adds to all of them: the declaration is checked. A command can onl
 | Snapshots | `Runtime::with_state_cache` (in memory) | Persistent snapshots are **planned** |
 | Idempotent command / dedupe key | `Idempotency-Key` header, `ExecuteOptions::idempotent(key)` | Stored with the commit; replays the committed result |
 | API definitions, service catalog | `App` registry plus `describe --json` / `GET /model` | The registry is a plain function, `app()` |
-| Generated OpenAPI | `describe --openapi`, `GET /openapi.json` from `triad_http::Api` | |
-| Local dev dashboard | `Api::dev_dashboard()` at `/_triad` | Model browser, command forms, stream viewer, log tail. Local only |
-| MCP server for agents | `cargo triad mcp` | Tools only (describe, check, query, openapi, mermaid) |
+| Generated OpenAPI | `describe --openapi`, `GET /openapi.json` from `triad_http::Api` | unreleased (0.2.0). 0.1.0 has no `--openapi` flag and no `Api` |
+| Local dev dashboard | `Api::dev_dashboard()` at `/_triad` | unreleased (0.2.0). Model browser, command forms, stream viewer, log tail. Local only |
+| MCP server for agents | `cargo triad mcp` | unreleased (0.2.0). Tools only (describe, check, query, openapi, mermaid) |
 
 ## From cqrs-es (Rust)
 
@@ -51,14 +51,14 @@ Encore and triad-rs share the idea that the framework parses your code into a mo
 
 | Encore | triad-rs |
 |---|---|
-| `encore run` | `cargo triad dev` (gate plus server restart; it does not start databases) |
-| Local development dashboard, API explorer | `/_triad` (`Api::dev_dashboard`) |
-| Service catalog / architecture diagrams | `describe`, `describe --mermaid` |
-| Generated OpenAPI / clients | `describe --openapi`; no client generation |
-| MCP server | `cargo triad mcp` |
+| `encore run` | `cargo triad dev` (unreleased, 0.2.0: gate plus server restart; it does not start databases) |
+| Local development dashboard, API explorer | `/_triad` (`Api::dev_dashboard`, unreleased, 0.2.0) |
+| Service catalog / architecture diagrams | `describe` (0.1.0). `describe --mermaid` is unreleased (0.2.0) |
+| Generated OpenAPI / clients | `describe --openapi` (unreleased, 0.2.0); no client generation |
+| MCP server | `cargo triad mcp` (unreleased, 0.2.0) |
 | Pub/Sub topics | Outbox plus a relay you run (`examples/bank-server` sends to SQS) |
 | Cron jobs | `schedule` / `fire_due` timers (you call `fire_due` on a loop) |
 
 ## From Axon, Marten or Wolverine
 
-See [cqrs-comparison.md](cqrs-comparison.md). In short: aggregates, given/when/then tests, declared projections (inline, background, on request), queries, process managers, timers, an outbox and upcasting exist. An inbox, sagas with correlation, persistent snapshots, live subscription queries and a broker abstraction do not.
+See [cqrs-comparison.md](cqrs-comparison.md). In short: aggregates, given/when/then tests, declared projections (background and on request; inline is refused), queries, process managers, timers, an outbox and upcasting exist in this repository and are unreleased (0.2.0) where the crates.io 0.1.0 crates do not have them. An inbox, sagas with correlation, persistent snapshots, live subscription queries and a broker abstraction do not. Writers do not take a global log lock ([ADR 0002](adr/0002-ordered-log-without-a-global-lock.md)).
