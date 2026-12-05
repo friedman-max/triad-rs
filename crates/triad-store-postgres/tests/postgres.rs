@@ -1154,3 +1154,41 @@ async fn an_ahead_reader_does_not_forget_a_gap_another_reader_is_waiting_on() {
     tx.rollback().await.unwrap();
     mark_stream_published(&store, &later).await;
 }
+
+/// The transaction holding the hole can have a *newer* transaction id than the one that commits
+/// past it: ids are handed out at a transaction's first write, positions at its last. A snapshot
+/// only lists open transactions below its `xmax` (the newest finished id + 1), so the holder can
+/// be missing from the snapshot the reader notes. Readers must still wait.
+#[tokio::test]
+async fn read_all_waits_on_a_gap_held_by_a_newer_open_transaction() {
+    let Some(store) = store().await else { return };
+    let _log = LOG_HEAD.lock().await;
+
+    // `older` gets its transaction id first, but takes its position last.
+    let mut older = store.pool().begin().await.unwrap();
+    sqlx::query("SELECT pg_current_xact_id()")
+        .execute(&mut *older)
+        .await
+        .unwrap();
+    let mut newer = store.pool().begin().await.unwrap();
+    sqlx::query("SELECT pg_current_xact_id()")
+        .execute(&mut *newer)
+        .await
+        .unwrap();
+
+    let held = unique("newer-gap");
+    let gap = u64::try_from(insert_held_log_row(&mut newer, &held).await).unwrap();
+    let later = unique("older-later");
+    let past = u64::try_from(insert_held_log_row(&mut older, &later).await).unwrap();
+    assert!(past > gap);
+    older.commit().await.unwrap();
+
+    let page = store.read_all(gap - 1, 50).await.unwrap();
+    let skipped = page.iter().any(|record| record.position == past);
+
+    newer.commit().await.unwrap();
+    assert!(
+        !skipped,
+        "reader skipped gap {gap} while the transaction holding it was still open: {page:?}"
+    );
+}

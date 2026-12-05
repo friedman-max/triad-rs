@@ -63,16 +63,24 @@ already does. The lock exists only to keep the shared log in order.
 
 ## How
 
-**How the reader knows a gap is empty.** When the reader first sees a gap, it notes which
-transactions are running right now (Postgres calls this a snapshot). The gap is provably empty
-once every one of those transactions has finished. In SQL terms: the oldest transaction running
-now is newer than all of the ones it noted (`pg_snapshot_xmin(now) >= pg_snapshot_xmax(noted)`).
+**How the reader knows a gap is empty.** When the reader first sees a gap, it asks Postgres for
+a new transaction id. Ids only go up, so this one is newer than every transaction already
+running, including the one that holds the gap. The gap is provably empty once every transaction
+older than that id has finished. In SQL terms: the oldest transaction running now is newer than the
+id it took (`pg_snapshot_xmin(pg_current_snapshot()) > noted`).
 
 **Why that is safe.** The transaction holding the missing number took it before the later event
-committed. So it was already running when the reader looked, and it is on the reader's list.
-That is true only if the writer already had a transaction id before `nextval` drew the position.
+committed, so it already had a transaction id when the reader looked, and that id is older than
+the reader's. That is true only if the writer had its id before `nextval` drew the position.
 `deliver_and_commit` calls `pg_current_xact_id()` first, which assigns one. Any other insert
 into `triad_log` must do the same, or a reader can skip that row.
+
+**Why not just note a snapshot.** The first version of this ADR noted the reader's snapshot and
+waited for `pg_snapshot_xmin(now) >= pg_snapshot_xmax(noted)`. That is not safe. A snapshot's
+`xmax` is the newest *finished* transaction plus one, and the snapshot lists only open
+transactions older than that. The holder of a gap is often newer: a transaction gets its id at its
+first write and its position at its last. Such a holder is missing from the snapshot, the check
+passes while it is still open, and its event is lost. A test now covers that order.
 
 **Where the code goes.** All of it lives inside `PostgresStore`. The store keeps a small in-memory
 list of the gaps it is waiting on. After a restart it simply finds them again. `MemoryStore` needs

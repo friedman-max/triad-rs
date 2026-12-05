@@ -106,7 +106,7 @@ pub struct PostgresStore {
     pub(crate) projection_locks: ProjectionLocks,
 }
 
-/// One missing log position and the snapshot taken when it was first seen.
+/// One missing log position, and a fresh transaction id taken when it was first seen.
 struct OpenGap {
     snapshot: String,
     noted_at: Instant,
@@ -361,28 +361,34 @@ impl PostgresStore {
         Some((position, waited))
     }
 
+    /// A transaction id newer than every transaction running now, as text.
+    ///
+    /// A snapshot is not enough here. Its `xmax` is the newest *finished* id plus one, and it
+    /// lists only open transactions below that, so an open transaction with a newer id (the
+    /// usual case for the holder of a hole: ids are taken at a transaction's first write,
+    /// log positions at its last) is in neither. `pg_current_xact_id()` in its own one-statement
+    /// transaction assigns a fresh id, which is newer than every id already handed out.
     async fn current_snapshot(&self) -> Result<String, StoreError> {
-        let snap: String = sqlx::query_scalar("SELECT pg_current_snapshot()::text")
+        let fence: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
             .fetch_one(&self.pool)
             .await
             .map_err(backend)?;
-        Ok(snap)
+        Ok(fence)
     }
 
-    /// Every transaction that was running in `noted` has finished.
+    /// Every transaction that was running when the hole was first seen has finished.
     ///
-    /// `noted` is `pg_current_snapshot()::text` from the moment the hole was first seen.
-    /// Postgres treats every transaction id below `xmin` as finished, so once the oldest
-    /// transaction still running is at least the noted snapshot's `xmax`, none of the
-    /// transactions in that snapshot are still open.
+    /// `noted` is the fresh id from [`Self::current_snapshot`]. That id has finished, so every
+    /// later snapshot's `xmax` is above it and lists every older open transaction. Once the
+    /// oldest open transaction (`xmin`) is newer than `noted`, every transaction that could
+    /// hold the hole is done.
     async fn snapshot_is_closed(&self, noted: &str) -> Result<bool, StoreError> {
-        let closed: bool = sqlx::query_scalar(
-            "SELECT pg_snapshot_xmin(pg_current_snapshot()) >= pg_snapshot_xmax($1::pg_snapshot)",
-        )
-        .bind(noted)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(backend)?;
+        let closed: bool =
+            sqlx::query_scalar("SELECT pg_snapshot_xmin(pg_current_snapshot()) > $1::xid8")
+                .bind(noted)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(backend)?;
         Ok(closed)
     }
 
