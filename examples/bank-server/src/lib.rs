@@ -294,8 +294,18 @@ pub fn s3_client(config: &aws_config::SdkConfig) -> aws_sdk_s3::Client {
     aws_sdk_s3::Client::from_conf(s3)
 }
 
-async fn healthz() -> Json<Value> {
-    Json(json!({ "status": "ok" }))
+fn healthz() -> triad_http::Endpoint {
+    triad_http::endpoint::<()>("healthz")
+        .get("/healthz")
+        .summary("Liveness check")
+        .handler(|ctx| async move { ctx.respond::<200>().json(json!({ "status": "ok" })) })
+        .behaviors(|scenario| {
+            vec![
+                scenario("The service answers")
+                    .then("response status is 200")
+                    .and(r#"response body has status "ok""#),
+            ]
+        })
 }
 
 async fn readyz(State(state): State<AppState>) -> Result<Json<Value>, Problem> {
@@ -403,7 +413,7 @@ pub fn router(state: AppState) -> Router {
         api
     };
     Router::new()
-        .route("/healthz", get(healthz))
+        .merge(healthz().router::<AppState>())
         .route("/readyz", get(readyz))
         .route("/accounts/{id}/export", post(export))
         .with_state(state)

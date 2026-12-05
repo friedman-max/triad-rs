@@ -54,6 +54,47 @@ type SelectFn = Arc<
         + Sync,
 >;
 
+/// Request headers as a query block's `authorize` sees them. Names are compared
+/// case-insensitively.
+#[derive(Clone, Debug, Default)]
+pub struct HeaderView {
+    pairs: Vec<(String, String)>,
+}
+
+impl HeaderView {
+    /// Headers from `(name, value)` pairs.
+    pub fn new(pairs: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> Self {
+        Self {
+            pairs: pairs
+                .into_iter()
+                .map(|(name, value)| (name.into(), value.into()))
+                .collect(),
+        }
+    }
+
+    /// The first value of `name`, ignoring ASCII case.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.pairs
+            .iter()
+            .find(|(candidate, _)| candidate.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// `authorize` or `scope` refused the request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuthFailure {
+    /// HTTP status.
+    pub status: u16,
+    /// What the caller should see.
+    pub detail: String,
+}
+
+type AuthHook = Arc<dyn Fn(&HeaderView) -> Result<(), AuthFailure> + Send + Sync>;
+type ScopeHook =
+    Arc<dyn Fn(&HeaderView, &mut Map<String, Value>) -> Result<(), AuthFailure> + Send + Sync>;
+
 /// A query declaration: the name, the projection it reads, the parameters, and the function.
 ///
 /// Register it with [`Declaration::query`](crate::Declaration::query) or
@@ -73,6 +114,10 @@ pub struct QueryDecl {
     by_key: Option<&'static str>,
     /// When set, a page can subscribe and be pushed a new answer.
     live: bool,
+    /// Block queries ask the gate for `response status is …` phrases.
+    http_phrases: bool,
+    authorize: Option<AuthHook>,
+    scope: Option<ScopeHook>,
 }
 
 impl Clone for QueryDecl {
@@ -90,6 +135,9 @@ impl Clone for QueryDecl {
             has_select: self.has_select,
             by_key: self.by_key,
             live: self.live,
+            http_phrases: self.http_phrases,
+            authorize: self.authorize.clone(),
+            scope: self.scope.clone(),
         }
     }
 }
@@ -124,7 +172,44 @@ impl QueryDecl {
             has_select: false,
             by_key: None,
             live: false,
+            http_phrases: false,
+            authorize: None,
+            scope: None,
         }
+    }
+
+    /// The gate requires a scenario phrase for each HTTP status this query can return.
+    #[must_use]
+    pub fn http_phrases(mut self) -> Self {
+        self.http_phrases = true;
+        self
+    }
+
+    /// Rejects a request before the query runs. The HTTP adapter maps [`AuthFailure`] to
+    /// problem+json.
+    #[must_use]
+    pub fn authorize(mut self, authorize: AuthHook) -> Self {
+        self.authorize = Some(authorize);
+        self
+    }
+
+    /// Rewrites parameters after [`authorize`](Self::authorize).
+    #[must_use]
+    pub fn scope(mut self, scope: ScopeHook) -> Self {
+        self.scope = Some(scope);
+        self
+    }
+
+    /// The authorize hook, if the block set one.
+    #[must_use]
+    pub fn authorize_hook(&self) -> Option<&AuthHook> {
+        self.authorize.as_ref()
+    }
+
+    /// The scope hook, if the block set one.
+    #[must_use]
+    pub fn scope_hook(&self) -> Option<&ScopeHook> {
+        self.scope.as_ref()
     }
 
     /// Marks the query live: a page can subscribe and be sent a new answer when the rows change.
@@ -332,9 +417,13 @@ impl QueryDecl {
                         .map(|event| event.payload.clone())
                         .collect(),
                     params: scenario.params.clone(),
+                    phrases: scenario.phrases.clone(),
                 })
                 .collect(),
             live: self.live,
+            http_phrases: self.http_phrases,
+            by_key: self.by_key.is_some(),
+            authorized: self.authorize.is_some(),
         }
     }
 }
@@ -360,6 +449,15 @@ pub struct QueryModel {
     /// [`QueryDecl::live`] was set. Absent in a catalog written before live queries means false.
     #[serde(default)]
     pub live: bool,
+    /// The block asked for HTTP status phrases. Absent means a hand-written query.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub http_phrases: bool,
+    /// [`.by_key`](QueryDecl::by_key) was set, so a missing row is 404.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_key: bool,
+    /// [`.authorize`](QueryDecl::authorize) was set, so a refused caller is 401.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub authorized: bool,
 }
 
 /// A query parameter in the catalog.
@@ -384,6 +482,9 @@ pub struct QueryScenarioModel {
     pub given: Vec<Value>,
     /// Parameters.
     pub params: Value,
+    /// Behavior phrases (`response status is 200`, …). Empty for a hand-written scenario.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phrases: Vec<String>,
 }
 
 /// Given these events, the query returns this. Built with [`QueryDecl::scenario`].
@@ -393,6 +494,8 @@ pub struct QueryScenario {
     events: Vec<GivenEvent>,
     params: Value,
     expect: QueryExpect,
+    phrases: Vec<String>,
+    headers: Vec<(String, String)>,
     build_errors: Vec<String>,
 }
 
@@ -404,6 +507,8 @@ impl Clone for QueryScenario {
             events: self.events.clone(),
             params: self.params.clone(),
             expect: self.expect.clone(),
+            phrases: self.phrases.clone(),
+            headers: self.headers.clone(),
             build_errors: self.build_errors.clone(),
         }
     }
@@ -425,8 +530,24 @@ impl QueryScenario {
             events: Vec::new(),
             params: Value::Object(Map::new()),
             expect: QueryExpect::Value(Value::Null),
+            phrases: Vec::new(),
+            headers: Vec::new(),
             build_errors: Vec::new(),
         }
+    }
+
+    /// Phrases checked against the query result and its HTTP mapping.
+    #[must_use]
+    pub fn phrases(mut self, phrases: Vec<String>) -> Self {
+        self.phrases = phrases;
+        self
+    }
+
+    /// Headers the authorize hook sees for this scenario.
+    #[must_use]
+    pub fn headers(mut self, headers: Vec<(String, String)>) -> Self {
+        self.headers = headers;
+        self
     }
 
     /// Appends one event, the same shape as [`crate::ProjectionScenario::given`].
@@ -484,41 +605,104 @@ impl QueryScenario {
 
     fn run(&self, query: &QueryDecl, _runner: &str) -> ScenarioResult {
         let mut failures = self.build_errors.clone();
-        if failures.is_empty() {
+        let wants_unauthorized = self
+            .phrases
+            .iter()
+            .any(|phrase| phrase.contains("response status is 401"));
+        if failures.is_empty() && wants_unauthorized {
+            let headers = HeaderView::new(self.headers.iter().cloned());
+            match query.authorize_hook() {
+                None => failures
+                    .push("scenario expects 401 but the query has no authorize hook".to_owned()),
+                Some(hook) => match hook(&headers) {
+                    Ok(()) => failures
+                        .push("scenario expects 401 but authorize allowed the request".to_owned()),
+                    Err(failure) => {
+                        let body = serde_json::json!({
+                            "status": failure.status,
+                            "code": "triad.unauthorized",
+                            "detail": failure.detail,
+                        });
+                        failures.extend(crate::blocks::check_outcome(
+                            &self.phrases,
+                            &[],
+                            &Value::Null,
+                            None,
+                            Some((failure.status, &body)),
+                        ));
+                    }
+                },
+            }
+        } else if failures.is_empty() {
             let recorded = record_given(&self.events);
             match query.fold(&recorded) {
                 Err(error) => failures.push(error),
                 Ok(rows) => {
                     let params = self.params.as_object().cloned().unwrap_or_default();
-                    match catch_unwind(AssertUnwindSafe(|| query.select_rows(&rows, &params))) {
-                        Err(payload) => failures.push(format!(
-                            "query panicked: {}",
-                            payload
-                                .downcast_ref::<&str>()
-                                .copied()
-                                .unwrap_or("non-string panic")
-                        )),
-                        Ok(Ok(value)) => {
-                            if let QueryExpect::Value(expected) = &self.expect {
-                                if value != *expected {
-                                    failures.push(format!(
-                                        "query returned {}",
-                                        serde_json::to_string(&value)
-                                            .unwrap_or_else(|_| "?".into())
+                    let headers = HeaderView::new(self.headers.iter().cloned());
+                    if let Some(hook) = query.authorize_hook() {
+                        if let Err(failure) = hook(&headers) {
+                            failures.push(format!(
+                                "authorize refused a scenario that expects the query to run: {}",
+                                failure.detail
+                            ));
+                        }
+                    }
+                    if failures.is_empty() {
+                        match catch_unwind(AssertUnwindSafe(|| query.select_rows(&rows, &params))) {
+                            Err(payload) => failures.push(format!(
+                                "query panicked: {}",
+                                payload
+                                    .downcast_ref::<&str>()
+                                    .copied()
+                                    .unwrap_or("non-string panic")
+                            )),
+                            Ok(Ok(value)) => {
+                                if let QueryExpect::Value(expected) = &self.expect {
+                                    if expected != &Value::Null && value != *expected {
+                                        failures.push(format!(
+                                            "query returned {}",
+                                            serde_json::to_string(&value)
+                                                .unwrap_or_else(|_| "?".into())
+                                        ));
+                                    }
+                                } else {
+                                    failures.push(
+                                        "expected not found, but the query returned a result"
+                                            .into(),
+                                    );
+                                }
+                                if !self.phrases.is_empty() && failures.is_empty() {
+                                    failures.extend(crate::blocks::check_outcome(
+                                        &self.phrases,
+                                        &[],
+                                        &Value::Null,
+                                        None,
+                                        Some((200, &value)),
                                     ));
                                 }
-                            } else {
-                                failures.push(
-                                    "expected not found, but the query returned a result".into(),
-                                );
                             }
-                        }
-                        Ok(Err(QueryError::NotFound)) => {
-                            if !matches!(self.expect, QueryExpect::NotFound) {
-                                failures.push("query returned not found".into());
+                            Ok(Err(QueryError::NotFound)) => {
+                                if !matches!(self.expect, QueryExpect::NotFound) {
+                                    failures.push("query returned not found".into());
+                                }
+                                if !self.phrases.is_empty() {
+                                    let body = serde_json::json!({
+                                        "status": 404,
+                                        "code": "triad.not_found",
+                                        "detail": "not found",
+                                    });
+                                    failures.extend(crate::blocks::check_outcome(
+                                        &self.phrases,
+                                        &[],
+                                        &Value::Null,
+                                        None,
+                                        Some((404, &body)),
+                                    ));
+                                }
                             }
+                            Ok(Err(QueryError::Message(message))) => failures.push(message),
                         }
-                        Ok(Err(QueryError::Message(message))) => failures.push(message),
                     }
                 }
             }

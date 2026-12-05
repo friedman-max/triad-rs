@@ -167,6 +167,38 @@ async fn malformed_commands_are_400_with_the_command_list() {
 }
 
 #[tokio::test]
+async fn a_command_block_route_accepts_the_input_body() {
+    let rt = Arc::new(Runtime::new(&bank::app(), MemoryStore::new()));
+    let app = Api::new(rt).aggregate::<Account>().build();
+    let (status, _, body) = send(
+        &app,
+        "POST",
+        "/accounts/acc-w/open",
+        Some(json!({ "owner": "ada", "overdraft_limit_cents": 100 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _, body) = send(
+        &app,
+        "POST",
+        "/accounts/acc-w/withdraw",
+        Some(json!({ "amount_cents": 40 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["state"]["balance_cents"], -40);
+    let (status, _, body) = send(
+        &app,
+        "POST",
+        "/accounts/acc-w/withdraw",
+        Some(json!({ "amount_cents": 100 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["code"], "account.insufficient_funds");
+}
+
+#[tokio::test]
 async fn unknown_aggregates_are_404_and_model_is_served() {
     let app = app();
     let (status, _, body) = send(&app, "GET", "/accounts/never", None).await;

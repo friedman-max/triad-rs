@@ -3,7 +3,7 @@
   "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "bank",
-  "model_hash": "fnv1a64:aa54a9cc3136ce40",
+  "model_hash": "fnv1a64:2ddc514e5397301e",
   "aggregates": [
     {
       "name": "Account",
@@ -66,7 +66,7 @@
           "type": "object"
         },
         "command": {
-          "description": "Commands accepted by [`Account`].",
+          "description": "Commands accepted by [`Account`].\n\n`Variants` adds `AccountCommand::DEPOSIT` and friends, so web forms name commands without typos.\nThe variants stay struct-shaped: that is the JSON the compatibility route and the forms already send.",
           "oneOf": [
             {
               "additionalProperties": false,
@@ -149,7 +149,7 @@
           "title": "AccountCommand"
         },
         "event": {
-          "description": "Events emitted by [`Account`].",
+          "description": "Events emitted by [`crate::Account`].",
           "oneOf": [
             {
               "additionalProperties": false,
@@ -301,10 +301,11 @@
           ],
           "scenarios": [
             "Open a new account",
-            "Lifecycle: open, deposit, then overdraw is rejected",
             "Opening an open account is rejected",
             "Overdraft limit above the maximum is rejected"
-          ]
+          ],
+          "summary": "Open an account",
+          "route": "/accounts/{id}/open"
         },
         {
           "name": "Deposit",
@@ -318,12 +319,13 @@
             "account.balance_limit_exceeded"
           ],
           "scenarios": [
-            "Lifecycle: open, deposit, then overdraw is rejected",
             "Deposit increases the balance",
             "Deposit into an unopened account is rejected",
             "Deposit above the per-operation maximum is rejected",
             "Deposit that would exceed the balance cap is rejected"
-          ]
+          ],
+          "summary": "Deposit funds",
+          "route": "/accounts/{id}/deposit"
         },
         {
           "name": "Withdraw",
@@ -337,12 +339,14 @@
             "account.insufficient_funds"
           ],
           "scenarios": [
-            "Lifecycle: open, deposit, then overdraw is rejected",
             "Withdrawal within the overdraft succeeds",
-            "Withdrawal beyond the overdraft is rejected",
+            "Lifecycle: open, deposit, then overdraw is rejected",
+            "A withdrawal beyond the overdraft is rejected",
             "Withdrawal from an unopened account is rejected",
             "Withdrawal above the per-operation maximum is rejected"
-          ]
+          ],
+          "summary": "Withdraw money",
+          "route": "/accounts/{id}/withdraw"
         }
       ],
       "events": [
@@ -364,19 +368,19 @@
       ],
       "errors": [
         {
-          "code": "account.not_open",
-          "http": 409,
-          "hint": "Send Open first."
-        },
-        {
           "code": "account.already_open",
           "http": 409,
           "hint": "The account exists; do not re-open it."
         },
         {
-          "code": "account.insufficient_funds",
+          "code": "account.amount_too_large",
           "http": 422,
-          "hint": "Retry with an amount <= available_cents in the error."
+          "hint": "Split the amount into smaller operations."
+        },
+        {
+          "code": "account.not_open",
+          "http": 409,
+          "hint": "Send Open first."
         },
         {
           "code": "account.balance_limit_exceeded",
@@ -384,9 +388,9 @@
           "hint": "Deposit a smaller amount."
         },
         {
-          "code": "account.amount_too_large",
+          "code": "account.insufficient_funds",
           "http": 422,
-          "hint": "Split the amount into smaller operations."
+          "hint": "Retry with an amount <= available_cents in the error."
         }
       ],
       "invariants": [
@@ -416,90 +420,15 @@
               },
               "then": [
                 {
-                  "events": [
-                    {
-                      "Opened": {
-                        "overdraft_limit_cents": 100,
-                        "owner": "alice"
-                      }
-                    }
+                  "phrases": [
+                    "command emits Opened",
+                    "event has owner \"alice\"",
+                    "event has overdraft_limit_cents 100",
+                    "state has status \"Open\"",
+                    "state has balance_cents 0",
+                    "state has overdraft_limit_cents 100",
+                    "response status is 200"
                   ]
-                },
-                {
-                  "state_eq": {
-                    "balance_cents": 0,
-                    "overdraft_limit_cents": 100,
-                    "status": "Open"
-                  }
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "name": "Lifecycle: open, deposit, then overdraw is rejected",
-          "source": "",
-          "kind": "command",
-          "given": [],
-          "steps": [
-            {
-              "command": "Open",
-              "when": {
-                "Open": {
-                  "overdraft_limit_cents": 0,
-                  "owner": "alice"
-                }
-              },
-              "then": [
-                {
-                  "events": [
-                    {
-                      "Opened": {
-                        "overdraft_limit_cents": 0,
-                        "owner": "alice"
-                      }
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "command": "Deposit",
-              "when": {
-                "Deposit": {
-                  "amount_cents": 50
-                }
-              },
-              "ctx": {
-                "now_ms": 0,
-                "actor": "alice"
-              },
-              "then": [
-                {
-                  "events": [
-                    {
-                      "Deposited": {
-                        "amount_cents": 50
-                      }
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "command": "Withdraw",
-              "when": {
-                "Withdraw": {
-                  "amount_cents": 51
-                }
-              },
-              "ctx": {
-                "now_ms": 0,
-                "actor": "alice"
-              },
-              "then": [
-                {
-                  "error": "account.insufficient_funds"
                 }
               ]
             }
@@ -528,7 +457,11 @@
               },
               "then": [
                 {
-                  "error": "account.already_open"
+                  "phrases": [
+                    "command is rejected with already_open",
+                    "response status is 409",
+                    "response body has code \"account.already_open\""
+                  ]
                 }
               ]
             }
@@ -550,7 +483,10 @@
               },
               "then": [
                 {
-                  "error": "account.amount_too_large"
+                  "phrases": [
+                    "command is rejected with amount_too_large",
+                    "response status is 422"
+                  ]
                 }
               ]
             }
@@ -578,16 +514,12 @@
               },
               "then": [
                 {
-                  "events": [
-                    {
-                      "Deposited": {
-                        "amount_cents": 50
-                      }
-                    }
+                  "phrases": [
+                    "command emits Deposited",
+                    "event has amount_cents 50",
+                    "state has balance_cents 50",
+                    "response status is 200"
                   ]
-                },
-                {
-                  "state": "balance is 50"
                 }
               ]
             }
@@ -608,7 +540,10 @@
               },
               "then": [
                 {
-                  "error": "account.not_open"
+                  "phrases": [
+                    "command is rejected with not_open",
+                    "response status is 409"
+                  ]
                 }
               ]
             }
@@ -636,7 +571,10 @@
               },
               "then": [
                 {
-                  "error": "account.amount_too_large"
+                  "phrases": [
+                    "command is rejected with amount_too_large",
+                    "response status is 422"
+                  ]
                 }
               ]
             }
@@ -674,7 +612,10 @@
               },
               "then": [
                 {
-                  "error": "account.balance_limit_exceeded"
+                  "phrases": [
+                    "command is rejected with balance_limit_exceeded",
+                    "response status is 422"
+                  ]
                 }
               ]
             }
@@ -707,23 +648,56 @@
               },
               "then": [
                 {
-                  "events": [
-                    {
-                      "Withdrawn": {
-                        "amount_cents": 120
-                      }
-                    }
+                  "phrases": [
+                    "command emits Withdrawn",
+                    "event has amount_cents 120",
+                    "state has balance_cents -70",
+                    "response status is 200"
                   ]
-                },
-                {
-                  "state": "balance is -70"
                 }
               ]
             }
           ]
         },
         {
-          "name": "Withdrawal beyond the overdraft is rejected",
+          "name": "Lifecycle: open, deposit, then overdraw is rejected",
+          "source": "",
+          "kind": "command",
+          "given": [
+            {
+              "Opened": {
+                "overdraft_limit_cents": 0,
+                "owner": "alice"
+              }
+            },
+            {
+              "Deposited": {
+                "amount_cents": 50
+              }
+            }
+          ],
+          "steps": [
+            {
+              "command": "Withdraw",
+              "when": {
+                "Withdraw": {
+                  "amount_cents": 51
+                }
+              },
+              "then": [
+                {
+                  "phrases": [
+                    "command is rejected with insufficient_funds",
+                    "response status is 422",
+                    "response body has code \"account.insufficient_funds\""
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "A withdrawal beyond the overdraft is rejected",
           "source": "",
           "kind": "command",
           "given": [
@@ -744,7 +718,10 @@
               },
               "then": [
                 {
-                  "error": "account.insufficient_funds"
+                  "phrases": [
+                    "command is rejected with insufficient_funds",
+                    "response status is 422"
+                  ]
                 }
               ]
             }
@@ -765,7 +742,10 @@
               },
               "then": [
                 {
-                  "error": "account.not_open"
+                  "phrases": [
+                    "command is rejected with not_open",
+                    "response status is 409"
+                  ]
                 }
               ]
             }
@@ -793,7 +773,10 @@
               },
               "then": [
                 {
-                  "error": "account.amount_too_large"
+                  "phrases": [
+                    "command is rejected with amount_too_large",
+                    "response status is 422"
+                  ]
                 }
               ]
             }
@@ -806,7 +789,13 @@
   "coverage": {
     "commands_with_scenarios": "3/3",
     "uncovered_commands": [],
-    "errors_without_scenario": [],
+    "errors_without_scenario": [
+      "account.already_open",
+      "account.amount_too_large",
+      "account.not_open",
+      "account.balance_limit_exceeded",
+      "account.insufficient_funds"
+    ],
     "undeclared_variants": []
   },
   "projections": [
@@ -967,10 +956,28 @@
           ],
           "params": {
             "id": "acc-1"
-          }
+          },
+          "phrases": [
+            "response status is 200",
+            "response body has balance_cents 500",
+            "response body has overdraft_limit_cents 0"
+          ]
+        },
+        {
+          "name": "an unknown account has no balance",
+          "source": "",
+          "given": [],
+          "params": {
+            "id": "missing"
+          },
+          "phrases": [
+            "response status is 404"
+          ]
         }
       ],
-      "live": true
+      "live": true,
+      "http_phrases": true,
+      "by_key": true
     }
   ]
 }

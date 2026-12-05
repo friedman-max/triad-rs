@@ -108,6 +108,8 @@ impl<A: Spec> Entry<A> {
                 doc: c.doc.to_owned(),
                 emits: c.emits.iter().map(|s| (*s).to_owned()).collect(),
                 errors: c.errors.iter().map(|s| (*s).to_owned()).collect(),
+                summary: c.summary.to_owned(),
+                route: c.route.clone(),
                 scenarios: scenarios
                     .iter()
                     .filter(|s| {
@@ -188,6 +190,7 @@ pub struct App {
     aggregates: Vec<Box<dyn Registered>>,
     projections: Vec<ErasedProjection>,
     queries: Vec<QueryDecl>,
+    processes: Vec<crate::blocks::Process>,
     registration_errors: Vec<String>,
     runner: Option<String>,
 }
@@ -200,6 +203,7 @@ impl App {
             aggregates: Vec::new(),
             projections: Vec::new(),
             queries: Vec::new(),
+            processes: Vec::new(),
             registration_errors: Vec::new(),
             runner: None,
         }
@@ -236,6 +240,7 @@ impl App {
             registered_at: Location::caller(),
             _marker: std::marker::PhantomData,
         }));
+        self.registration_errors.extend(A::registration_notes());
         self
     }
 
@@ -284,12 +289,58 @@ impl App {
         self
     }
 
+    /// Registers a projection block. The row type's [`Projection`] impl comes from
+    /// [`crate::bind_projection`]; this installs the block and uses its lifecycle.
+    #[must_use]
+    pub fn projection_block<R>(mut self, block: crate::blocks::Projection<R>) -> Self
+    where
+        R: Projection + crate::blocks::Row + 'static,
+    {
+        if block.name() != R::NAME {
+            self.registration_errors.push(format!(
+                "projection block `{}` does not match row type `{}`",
+                block.name(),
+                R::NAME
+            ));
+            return self;
+        }
+        if block.version_value() != R::VERSION {
+            self.registration_errors.push(format!(
+                "projection `{}` block version {} does not match Projection::VERSION {}",
+                R::NAME,
+                block.version_value(),
+                R::VERSION
+            ));
+            return self;
+        }
+        let lifecycle = block.lifecycle_value();
+        crate::blocks::install_projection(block);
+        self.projection::<R>(lifecycle)
+    }
+
+    /// Registers a process block. Its behaviors run with the gate.
+    #[must_use]
+    pub fn process(mut self, process: crate::blocks::Process) -> Self {
+        if self
+            .processes
+            .iter()
+            .any(|existing| existing.name() == process.name())
+        {
+            self.registration_errors
+                .push(format!("process `{}` is registered twice", process.name()));
+            return self;
+        }
+        self.processes.push(process);
+        self
+    }
+
     /// Registers a query that is not attached to one aggregate's declaration.
     ///
     /// Queries declared with [`Declaration::query`](crate::Declaration::query) are collected
     /// too. A duplicate name is a registration error.
     #[must_use]
-    pub fn query(mut self, query: QueryDecl) -> Self {
+    pub fn query(mut self, query: impl Into<QueryDecl>) -> Self {
+        let query = query.into();
         if self
             .queries
             .iter()
@@ -359,18 +410,34 @@ impl App {
             .map(|projection| projection.model())
             .collect();
         let queries: Vec<_> = self.queries().iter().map(QueryDecl::model).collect();
+        let processes: Vec<_> = self
+            .processes
+            .iter()
+            .map(crate::blocks::Process::model)
+            .collect();
         Catalog {
             catalog_version: CATALOG_VERSION,
             generator: format!("triad-rs {}", env!("CARGO_PKG_VERSION")),
             language: "rust".to_owned(),
             app: self.name.clone(),
-            model_hash: model_hash(&aggregates, &resources, &projections, &queries),
+            model_hash: if processes.is_empty() {
+                model_hash(&aggregates, &resources, &projections, &queries)
+            } else {
+                crate::catalog::model_hash_with(
+                    &aggregates,
+                    &resources,
+                    &projections,
+                    &queries,
+                    &processes,
+                )
+            },
             coverage: compute_coverage(&aggregates),
             aggregates,
             resources,
             registration_errors: self.registration_errors.clone(),
             projections,
             queries,
+            processes,
         }
     }
 
@@ -389,6 +456,9 @@ impl App {
         }
         for query in self.queries() {
             results.extend(query.run_scenarios(&runner));
+        }
+        for process in &self.processes {
+            results.extend(process.run_scenarios(&runner));
         }
         results
     }

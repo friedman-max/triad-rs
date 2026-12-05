@@ -111,6 +111,10 @@ pub enum ViolationKind {
     QueryNotExecutable,
     /// Two queries share a name.
     DuplicateQuery,
+    /// A routed command or a block query has no scenario for one of its HTTP statuses.
+    StatusUncovered,
+    /// A process block has no behavior.
+    ProcessWithoutScenario,
 }
 
 /// A problem found by [`check`].
@@ -288,6 +292,7 @@ pub fn check(app: &App, options: CheckOptions) -> CheckReport {
     check_duplicate_error_codes(&catalog, &mut violations);
     check_projections(&catalog, &mut violations);
     check_queries(&catalog, &mut violations);
+    check_block_http(&catalog, &mut violations);
 
     let measured = measure(&results);
     check_unexercised(&catalog, &measured, &mut violations);
@@ -712,6 +717,114 @@ fn check_queries(catalog: &Catalog, violations: &mut Vec<Violation>) {
                 ));
             }
         }
+    }
+}
+
+fn check_block_http(catalog: &Catalog, violations: &mut Vec<Violation>) {
+    for aggregate in &catalog.aggregates {
+        for command in &aggregate.commands {
+            if command.route.is_none() {
+                continue;
+            }
+            let mut required = BTreeSet::from([200u16]);
+            for code in &command.errors {
+                let status = aggregate
+                    .errors
+                    .iter()
+                    .find(|error| &error.code == code)
+                    .and_then(|error| error.http)
+                    .unwrap_or(422);
+                required.insert(status);
+            }
+            let phrases = command_phrases(aggregate, &command.name);
+            for status in required {
+                let needle = format!("response status is {status}");
+                if !phrases.iter().any(|phrase| phrase.contains(&needle)) {
+                    violations.push(
+                        Violation::error(
+                            ViolationKind::StatusUncovered,
+                            format!(
+                                "{}.{}: no scenario checks `{needle}`",
+                                aggregate.name, command.name
+                            ),
+                        )
+                        .aggregate(&aggregate.name)
+                        .command(&command.name),
+                    );
+                }
+            }
+        }
+    }
+    for query in &catalog.queries {
+        if !query.http_phrases {
+            continue;
+        }
+        let mut required = BTreeSet::from([200u16]);
+        if query.by_key {
+            required.insert(404);
+        }
+        if query.authorized {
+            required.insert(401);
+        }
+        let phrases: Vec<&str> = query
+            .scenarios
+            .iter()
+            .flat_map(|scenario| scenario.phrases.iter().map(String::as_str))
+            .collect();
+        for status in required {
+            let needle = format!("response status is {status}");
+            if !phrases.iter().any(|phrase| phrase.contains(&needle)) {
+                violations.push(Violation::error(
+                    ViolationKind::StatusUncovered,
+                    format!("query `{}`: no scenario checks `{needle}`", query.name),
+                ));
+            }
+        }
+    }
+    for process in &catalog.processes {
+        if process.scenarios.is_empty() {
+            violations.push(Violation::error(
+                ViolationKind::ProcessWithoutScenario,
+                format!("process `{}` has no behavior", process.name),
+            ));
+        }
+    }
+}
+
+fn command_phrases(aggregate: &AggregateModel, command: &str) -> Vec<String> {
+    let mut phrases = Vec::new();
+    for scenario in &aggregate.scenarios {
+        let touches = scenario
+            .steps
+            .iter()
+            .any(|step| step.command.as_deref() == Some(command));
+        if !touches {
+            continue;
+        }
+        for step in &scenario.steps {
+            collect_phrases(&serde_json::Value::Array(step.then.clone()), &mut phrases);
+        }
+    }
+    phrases
+}
+
+fn collect_phrases(value: &serde_json::Value, out: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Array(items) => {
+            for item in items {
+                collect_phrases(item, out);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            if let Some(serde_json::Value::Array(list)) = map.get("phrases") {
+                for item in list {
+                    if let Some(text) = item.as_str() {
+                        out.push(text.to_owned());
+                    }
+                }
+            }
+        }
+        _ => {}
     }
 }
 

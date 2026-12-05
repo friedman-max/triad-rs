@@ -201,6 +201,12 @@ pub struct CommandDecl {
     pub emits: Vec<&'static str>,
     /// Error codes this command may return.
     pub errors: Vec<&'static str>,
+    /// One-line summary. Empty for a hand-written declaration.
+    #[doc(hidden)]
+    pub summary: &'static str,
+    /// HTTP path of this command's own route (`/accounts/{id}/withdraw`). `None` keeps the
+    /// compatibility route only.
+    pub route: Option<String>,
 }
 
 impl CommandDecl {
@@ -225,6 +231,21 @@ impl CommandDecl {
     /// Declares the error codes this command may return.
     pub fn errors(mut self, codes: impl IntoIterator<Item = &'static str>) -> Self {
         self.errors.extend(codes);
+        self
+    }
+
+    /// Sets the one-line summary. The catalog doc stays [`doc`](Self::doc) when that is set.
+    #[must_use]
+    pub fn summary(mut self, summary: &'static str) -> Self {
+        self.summary = summary;
+        self
+    }
+
+    /// Sets this command's own `POST` route. The generic `POST /{base}/{id}/commands` route
+    /// stays either way.
+    #[must_use]
+    pub fn route(mut self, route: impl Into<String>) -> Self {
+        self.route = Some(route.into());
         self
     }
 }
@@ -496,6 +517,12 @@ pub trait Aggregate:
     /// `Some(triad_core::schema_for::<Self>())` when `Self: JsonSchema`).
     fn state_schema() -> Option<Value> {
         None
+    }
+
+    /// Problems found while a block aggregate was built (duplicate command, route without
+    /// `{id}`). Empty for a hand-written aggregate. `App::aggregate` records them.
+    fn registration_notes() -> Vec<String> {
+        Vec::new()
     }
 
     /// Folds `events` into the initial state, checking invariants before and after each event.

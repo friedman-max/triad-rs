@@ -811,6 +811,7 @@ mod tests {
             registration_errors: vec![],
             projections: vec![],
             queries: vec![],
+            processes: vec![],
         }
     }
 

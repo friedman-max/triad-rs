@@ -12,7 +12,7 @@ Last checked against the code: 2026-12-04.
 
 | Area | What | Where |
 |---|---|---|
-| Domain core | `Aggregate` (`decide`/`evolve`, `declaration`, `invariants`, `replay_checked`), `Spec` scenarios, `App` registry, `Ctx` | `crates/triad-core` (package `triad-rs-core`) |
+| Domain core | `Aggregate` (`decide`/`evolve`, `declaration`, `invariants`, `replay_checked`), `Spec` scenarios, `App` registry, `Ctx`. Self-contained blocks (`triad_core::blocks`: aggregate, command, event, projection, query, process) compile into that declaration. `examples/bank` uses them; the legacy trait stays for the other examples. [ADR 0005](adr/0005-self-contained-ddd-blocks.md) | `crates/triad-core` (package `triad-rs-core`) |
 | Derives | `#[derive(Variants)]` (variant-name constants and docs for command and event enums) and `#[derive(DomainError)]` (`#[triad(code, http, hint)]` per variant), feeding `Declaration::command_docs_of` / `events_of` / `errors_of`. Used by `examples/ledger` | `crates/triad-macros` (package `triad-rs-macros`, re-exported by `triad-core`) |
 | Generated docs | `triad_core::openapi::document` (OpenAPI 3.1; the bank, ledger and tasks documents pass `openapi-spec-validator`) and `triad_core::mermaid::flowchart` | `triad-core` |
 | Catalog | Machine-readable model (`catalog_version` 1), JSON schemas, model hash, sliced queries | `triad-core::catalog` |

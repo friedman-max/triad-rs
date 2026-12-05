@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use triad_core::catalog::Catalog;
 use triad_core::openapi::{self, Options};
+use triad_core::query::HeaderView;
 use triad_core::{Aggregate, Persistence};
 use triad_runtime::{EnrichedEvent, EventMeta, LogRecord, QueryExecError, Store};
 
@@ -63,12 +64,51 @@ impl<S: Store + 'static> Api<S> {
         }
     }
 
+    /// Merges an [`endpoint`](crate::endpoint) (health, export, webhook) into the router.
+    #[must_use]
+    pub fn endpoint(mut self, endpoint: crate::Endpoint) -> Self {
+        self.router = self.router.merge(endpoint.router());
+        self
+    }
+
     /// Mounts a declared query. Nothing is mounted until this is called, even when the catalog
     /// lists the query. The default authorize accepts the request; use
     /// [`QueryRoute::authorize`](QueryRoute::authorize) for a real check.
     #[must_use]
     pub fn query(self, name: impl Into<String>) -> Self {
-        self.query_route(QueryRoute::new(name))
+        let name = name.into();
+        let mut route = QueryRoute::new(name.clone());
+        if let Some(declaration) = self
+            .runtime
+            .queries()
+            .iter()
+            .find(|query| query.name() == name)
+        {
+            if let Some(hook) = declaration.authorize_hook().cloned() {
+                route = route.authorize(move |headers| {
+                    hook(&header_view(headers)).map_err(|failure| {
+                        Problem::new(
+                            StatusCode::from_u16(failure.status)
+                                .unwrap_or(StatusCode::UNAUTHORIZED),
+                            "triad.unauthorized",
+                            failure.detail,
+                        )
+                    })
+                });
+            }
+            if let Some(hook) = declaration.scope_hook().cloned() {
+                route = route.scope(move |headers, params| {
+                    hook(&header_view(headers), params).map_err(|failure| {
+                        Problem::new(
+                            StatusCode::from_u16(failure.status).unwrap_or(StatusCode::BAD_REQUEST),
+                            "triad.unauthorized",
+                            failure.detail,
+                        )
+                    })
+                });
+            }
+        }
+        self.query_route(route)
     }
 
     /// Mounts a query with its own authorize and parameter scope.
@@ -99,8 +139,10 @@ impl<S: Store + 'static> Api<S> {
     /// [`authorize`](AggregateRoute::authorize) or [`map_id`](AggregateRoute::map_id).
     #[must_use]
     pub fn route<A: Aggregate>(mut self, route: AggregateRoute<A, S>) -> Self {
-        self.mounted.push((A::NAME.to_owned(), route.base.clone()));
-        self.router = self.router.merge(route.build());
+        let base = route.base.clone();
+        self.mounted.push((A::NAME.to_owned(), base.clone()));
+        let commands = block_command_paths(self.runtime.catalog(), A::NAME, &base);
+        self.router = self.router.merge(route.command_routes(commands).build());
         self
     }
 
@@ -267,6 +309,35 @@ impl<S> QueryRoute<S> {
     ) -> Result<(), Problem> {
         (self.scope)(headers, params)
     }
+}
+
+fn header_view(headers: &HeaderMap) -> HeaderView {
+    HeaderView::new(headers.iter().filter_map(|(name, value)| {
+        value
+            .to_str()
+            .ok()
+            .map(|text| (name.as_str().to_owned(), text.to_owned()))
+    }))
+}
+
+/// Rebases a block route onto the mount path. `/accounts/{id}/withdraw` mounted at
+/// `/api/accounts` becomes `/api/accounts/{id}/withdraw`.
+fn block_command_paths(catalog: &Catalog, aggregate: &str, base: &str) -> Vec<(String, String)> {
+    let Some(model) = catalog.aggregate(aggregate) else {
+        return Vec::new();
+    };
+    model
+        .commands
+        .iter()
+        .filter_map(|command| {
+            let route = command.route.as_deref()?;
+            let path = match route.split_once("/{id}") {
+                Some((_, suffix)) => format!("{base}/{{id}}{suffix}"),
+                None => route.to_owned(),
+            };
+            Some((command.name.clone(), path))
+        })
+        .collect()
 }
 
 fn query_routes<S: Store + 'static>(

@@ -188,7 +188,7 @@ function show(name) {
     el("h3", {}, "Commands"),
     el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "command"), el("th", {}, "emits / errors"), el("th", {}, "scenarios"), el("th", {}, ""))),
       el("tbody", {}, agg.commands.map((c) => el("tr", {},
-        el("td", {}, el("code", {}, c.name), el("div", { class: "doc" }, c.doc)),
+        el("td", {}, el("code", {}, c.name), c.route ? el("div", {}, el("code", {}, c.route)) : "", el("div", { class: "doc" }, c.doc)),
         el("td", {}, c.emits.map((e) => el("span", { class: "chip ev" }, e)),
           c.errors.map((code) => el("span", { class: "chip err", title: (errors[code] || {}).hint || "" }, code, errors[code] && errors[code].http ? " " + errors[code].http : ""))),
         el("td", {}, String(c.scenarios.length)),
@@ -217,8 +217,19 @@ function compose(agg, name) {
     const headers = { "content-type": "application/json" };
     if (version.value) headers["x-expected-version"] = version.value;
     if (key.value) headers["idempotency-key"] = key.value;
-    const url = `${base}/${encodeURIComponent(id.value)}/commands`;
-    const result = await getJson(url, { method: "POST", headers, body: body.value });
+    let url = `${base}/${encodeURIComponent(id.value)}/commands`;
+    let payload = body.value;
+    const command = agg.commands.find((item) => item.name === name);
+    if (command && command.route && base) {
+      const marker = command.route.indexOf("/{id}");
+      const suffix = marker >= 0 ? command.route.slice(marker) : command.route;
+      url = base + suffix.replaceAll("{id}", encodeURIComponent(id.value));
+      try {
+        const parsed = JSON.parse(body.value);
+        if (parsed && typeof parsed === "object" && name in parsed) payload = JSON.stringify(parsed[name]);
+      } catch (error) { /* keep the textarea text */ }
+    }
+    const result = await getJson(url, { method: "POST", headers, body: payload });
     out.replaceChildren(el("div", { class: "out" + (result.ok ? "" : " bad") },
       el("div", {}, `POST ${url} → ${result.status}`), el("pre", {}, pretty(result.body))));
   };

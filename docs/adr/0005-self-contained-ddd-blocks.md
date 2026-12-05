@@ -1,7 +1,11 @@
 # ADR 0005: Self-contained blocks for aggregates, commands, events, projections, queries and processes
 
-- **Status:** Proposed. A prototype compiles and its tests pass (`/workspace/triad-dx/proto`,
-  crates `triad-blocks` and `bank`). Not in the repository, and not published.
+- **Status:** Accepted. Implemented in this repository (not published). The builders live in
+  `triad_core::blocks` (`aggregate`, `command`, `event`, `projection`, `query`, `process`) and
+  `triad_http::endpoint`. `examples/bank` and `examples/bank-web` are written with them.
+  `triad test` runs the same gate as `check`. The legacy `Aggregate` trait stays for ledger,
+  tasks and dunning. Notes on where the code differs from the prototype are in
+  [ai-agent-guide.md](../ai-agent-guide.md#self-contained-blocks).
 - **Date:** 2026-12-04
 - **Replaces:** the first draft of this ADR, a generic `endpoint(..)` for every route.
 

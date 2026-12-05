@@ -215,6 +215,11 @@ impl<S: Store> Runtime<S> {
         &self.catalog
     }
 
+    /// Declared queries, in registration order.
+    pub fn queries(&self) -> &[QueryDecl] {
+        &self.queries
+    }
+
     /// The underlying store (for outbox relays and health checks).
     pub fn store(&self) -> &S {
         &self.store

@@ -1,9 +1,18 @@
-//! The `Account` aggregate: decide / evolve, declarations, invariants and scenarios.
+//! The `Account` aggregate: state, errors, `evolve`, invariants and the command list.
+//!
+//! Each command's rule and behaviors live in [`crate::commands`].
 
-use std::num::NonZeroU64;
+pub use crate::commands::{AccountCommand, Deposit, Open, Withdraw};
+pub use crate::events::{AccountEvent, Deposited, Opened, Withdrawn};
 
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use triad_core::blocks::{Aggregate as BlockAggregate, AggregateBlock, aggregate};
 use triad_core::prelude::*;
+
+use crate::commands::{deposit, open, withdraw};
+use crate::events::AccountEvent as Event;
 
 /// Largest single amount accepted, in cents.
 pub const MAX_AMOUNT_CENTS: u64 = 1_000_000;
@@ -29,51 +38,6 @@ pub struct Account {
     pub balance_cents: i64,
     /// How far below zero the balance may go, in cents.
     pub overdraft_limit_cents: u64,
-}
-
-/// Commands accepted by [`Account`].
-// `Variants` adds `AccountCommand::DEPOSIT` and friends, so web forms name commands without typos.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema, Variants)]
-pub enum AccountCommand {
-    /// Open the account with an overdraft limit.
-    Open {
-        /// Owner reference.
-        owner: String,
-        /// Allowed overdraft in cents.
-        overdraft_limit_cents: u64,
-    },
-    /// Deposit funds.
-    Deposit {
-        /// Strictly positive amount in cents.
-        amount_cents: NonZeroU64,
-    },
-    /// Withdraw funds.
-    Withdraw {
-        /// Strictly positive amount in cents.
-        amount_cents: NonZeroU64,
-    },
-}
-
-/// Events emitted by [`Account`].
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub enum AccountEvent {
-    /// The account was opened.
-    Opened {
-        /// Owner reference.
-        owner: String,
-        /// Allowed overdraft in cents.
-        overdraft_limit_cents: u64,
-    },
-    /// Funds were deposited.
-    Deposited {
-        /// Amount in cents.
-        amount_cents: NonZeroU64,
-    },
-    /// Funds were withdrawn.
-    Withdrawn {
-        /// Amount in cents.
-        amount_cents: NonZeroU64,
-    },
 }
 
 /// Domain errors for [`Account`].
@@ -113,13 +77,6 @@ impl DomainError for AccountError {
     }
 }
 
-fn amount_i64(amount: NonZeroU64) -> Result<i64, AccountError> {
-    if amount.get() > MAX_AMOUNT_CENTS {
-        return Err(AccountError::AmountTooLarge);
-    }
-    i64::try_from(amount.get()).map_err(|_| AccountError::AmountTooLarge)
-}
-
 impl Account {
     /// The balance as money (`$12.34`).
     #[must_use]
@@ -138,286 +95,59 @@ impl Account {
     pub fn is_open(&self) -> bool {
         self.status == Status::Open
     }
+
+    pub(crate) fn overdraft_limit_i64(&self) -> i64 {
+        i64::try_from(self.overdraft_limit_cents).unwrap_or(i64::MAX)
+    }
 }
 
-impl Aggregate for Account {
+impl BlockAggregate for Account {
     const NAME: &'static str = "Account";
-    /// Account ids are minted at the edge (UUIDv7 in M1); a plain string is enough here.
     type Id = String;
-    type Command = AccountCommand;
     type Event = AccountEvent;
     type Error = AccountError;
 
     fn initial() -> Self {
         Self::default()
     }
+}
 
-    fn decide(
-        &self,
-        command: &AccountCommand,
-        _ctx: &Ctx,
-    ) -> Result<Vec<AccountEvent>, AccountError> {
-        use AccountCommand as C;
-        use AccountEvent as E;
-        match (self.status, command) {
-            (
-                Status::New,
-                C::Open {
-                    owner,
-                    overdraft_limit_cents,
-                },
-            ) => {
-                if *overdraft_limit_cents > MAX_AMOUNT_CENTS {
-                    return Err(AccountError::AmountTooLarge);
-                }
-                Ok(vec![E::Opened {
-                    owner: owner.clone(),
-                    overdraft_limit_cents: *overdraft_limit_cents,
-                }])
-            }
-            (Status::Open, C::Open { .. }) => Err(AccountError::AlreadyOpen),
-            (Status::New, _) => Err(AccountError::NotOpen),
-            (Status::Open, C::Deposit { amount_cents }) => {
-                let amount = amount_i64(*amount_cents)?;
-                if self.balance_cents.saturating_add(amount) > MAX_BALANCE_CENTS {
-                    return Err(AccountError::BalanceLimitExceeded);
-                }
-                Ok(vec![E::Deposited {
-                    amount_cents: *amount_cents,
-                }])
-            }
-            (Status::Open, C::Withdraw { amount_cents }) => {
-                let amount = amount_i64(*amount_cents)?;
-                let available = self
-                    .balance_cents
-                    .saturating_add(self.overdraft_limit_i64());
-                if amount > available {
-                    return Err(AccountError::InsufficientFunds {
-                        requested_cents: amount_cents.get(),
-                        available_cents: available,
-                    });
-                }
-                Ok(vec![E::Withdrawn {
-                    amount_cents: *amount_cents,
-                }])
-            }
-        }
-    }
-
-    fn evolve(&mut self, event: &AccountEvent) {
-        match event {
-            AccountEvent::Opened {
+/// The state rules and the commands. Tests and `app` share this block.
+pub fn account() -> AggregateBlock<Account> {
+    aggregate::<Account>()
+        .doc("A customer's bank account. The balance may go negative down to the overdraft limit.")
+        .evolve(|account, event| match event {
+            Event::Opened {
                 overdraft_limit_cents,
                 ..
             } => {
-                self.status = Status::Open;
-                self.overdraft_limit_cents = *overdraft_limit_cents;
+                account.status = Status::Open;
+                account.overdraft_limit_cents = *overdraft_limit_cents;
             }
-            AccountEvent::Deposited { amount_cents } => {
-                self.balance_cents = self
+            Event::Deposited { amount_cents } => {
+                account.balance_cents = account
                     .balance_cents
                     .saturating_add_unsigned(amount_cents.get());
             }
-            AccountEvent::Withdrawn { amount_cents } => {
-                self.balance_cents = self
+            Event::Withdrawn { amount_cents } => {
+                account.balance_cents = account
                     .balance_cents
                     .saturating_sub_unsigned(amount_cents.get());
             }
-        }
-    }
-
-    fn declaration() -> Declaration {
-        Declaration::new()
-            .doc("A customer's bank account. The balance may go negative down to the overdraft limit.")
-            .command(
-                CommandDecl::new("Open")
-                    .doc("Open the account with an overdraft limit.")
-                    .emits(["Opened"])
-                    .errors(["account.already_open", "account.amount_too_large"]),
-            )
-            .command(
-                CommandDecl::new("Deposit")
-                    .doc("Deposit funds into an open account.")
-                    .emits(["Deposited"])
-                    .errors([
-                        "account.not_open",
-                        "account.amount_too_large",
-                        "account.balance_limit_exceeded",
-                    ]),
-            )
-            .command(
-                CommandDecl::new("Withdraw")
-                    .doc("Withdraw funds; rejected if the balance would drop below minus the overdraft limit.")
-                    .emits(["Withdrawn"])
-                    .errors([
-                        "account.not_open",
-                        "account.amount_too_large",
-                        "account.insufficient_funds",
-                    ]),
-            )
-            .event(EventDecl::new("Opened").doc("The account was opened."))
-            .event(EventDecl::new("Deposited").doc("Funds were deposited."))
-            .event(EventDecl::new("Withdrawn").doc("Funds were withdrawn."))
-            .error(ErrorDecl::new("account.not_open").http(409).hint("Send Open first."))
-            .error(ErrorDecl::new("account.already_open").http(409).hint("The account exists; do not re-open it."))
-            .error(
-                ErrorDecl::new("account.insufficient_funds")
-                    .http(422)
-                    .hint("Retry with an amount <= available_cents in the error."),
-            )
-            .error(ErrorDecl::new("account.balance_limit_exceeded").http(422).hint("Deposit a smaller amount."))
-            .error(ErrorDecl::new("account.amount_too_large").http(422).hint("Split the amount into smaller operations."))
-            .query(crate::balance_query())
-    }
-
-    fn state_schema() -> Option<serde_json::Value> {
-        Some(triad_core::schema_for::<Self>())
-    }
-
-    fn invariants() -> Vec<Invariant<Self>> {
-        vec![
-            Invariant::new(
-                "balance_within_overdraft",
-                "Balance never drops below minus the overdraft limit.",
-                |s| s.balance_cents >= -s.overdraft_limit_i64(),
-            ),
-            Invariant::new(
-                "balance_within_cap",
-                "Balance never exceeds the maximum balance.",
-                |s| s.balance_cents <= MAX_BALANCE_CENTS,
-            ),
-        ]
-    }
+        })
+        .invariant(
+            "balance_within_overdraft",
+            "Balance never drops below minus the overdraft limit.",
+            |account| account.balance_cents >= -account.overdraft_limit_i64(),
+        )
+        .invariant(
+            "balance_within_cap",
+            "Balance never exceeds the maximum balance.",
+            |account| account.balance_cents <= MAX_BALANCE_CENTS,
+        )
+        .command(open())
+        .command(deposit())
+        .command(withdraw())
 }
 
-impl Account {
-    fn overdraft_limit_i64(&self) -> i64 {
-        i64::try_from(self.overdraft_limit_cents).unwrap_or(i64::MAX)
-    }
-}
-
-fn nz(value: u64) -> NonZeroU64 {
-    NonZeroU64::new(value).expect("scenario amounts are non-zero")
-}
-
-fn opened(limit: u64) -> AccountEvent {
-    AccountEvent::Opened {
-        owner: "alice".into(),
-        overdraft_limit_cents: limit,
-    }
-}
-
-impl Spec for Account {
-    fn scenarios() -> Vec<Scenario<Self>> {
-        use AccountCommand as C;
-        use AccountEvent as E;
-        vec![
-            Self::scenario("Open a new account")
-                .when(C::Open {
-                    owner: "alice".into(),
-                    overdraft_limit_cents: 100,
-                })
-                .then_events([opened(100)])
-                .then_state_eq(&Account {
-                    status: Status::Open,
-                    balance_cents: 0,
-                    overdraft_limit_cents: 100,
-                }),
-            Self::scenario("Lifecycle: open, deposit, then overdraw is rejected")
-                .when(C::Open {
-                    owner: "alice".into(),
-                    overdraft_limit_cents: 0,
-                })
-                .then_events([opened(0)])
-                .as_actor("alice")
-                .when(C::Deposit {
-                    amount_cents: nz(50),
-                })
-                .then_events([E::Deposited {
-                    amount_cents: nz(50),
-                }])
-                .when(C::Withdraw {
-                    amount_cents: nz(51),
-                })
-                .then_error("account.insufficient_funds"),
-            Self::scenario("Opening an open account is rejected")
-                .given([opened(0)])
-                .when(C::Open {
-                    owner: "alice".into(),
-                    overdraft_limit_cents: 0,
-                })
-                .then_error("account.already_open"),
-            Self::scenario("Overdraft limit above the maximum is rejected")
-                .when(C::Open {
-                    owner: "alice".into(),
-                    overdraft_limit_cents: MAX_AMOUNT_CENTS + 1,
-                })
-                .then_error("account.amount_too_large"),
-            Self::scenario("Deposit increases the balance")
-                .given([opened(0)])
-                .when(C::Deposit {
-                    amount_cents: nz(50),
-                })
-                .then_events([E::Deposited {
-                    amount_cents: nz(50),
-                }])
-                .then_state("balance is 50", |s| s.balance_cents == 50),
-            Self::scenario("Deposit into an unopened account is rejected")
-                .when(C::Deposit {
-                    amount_cents: nz(50),
-                })
-                .then_error("account.not_open"),
-            Self::scenario("Deposit above the per-operation maximum is rejected")
-                .given([opened(0)])
-                .when(C::Deposit {
-                    amount_cents: nz(MAX_AMOUNT_CENTS + 1),
-                })
-                .then_error("account.amount_too_large"),
-            Self::scenario("Deposit that would exceed the balance cap is rejected")
-                .given([
-                    opened(0),
-                    E::Deposited {
-                        amount_cents: nz(MAX_AMOUNT_CENTS),
-                    },
-                    E::Deposited {
-                        amount_cents: nz(MAX_AMOUNT_CENTS),
-                    },
-                ])
-                .when(C::Deposit {
-                    amount_cents: nz(1),
-                })
-                .then_error("account.balance_limit_exceeded"),
-            Self::scenario("Withdrawal within the overdraft succeeds")
-                .given([
-                    opened(100),
-                    E::Deposited {
-                        amount_cents: nz(50),
-                    },
-                ])
-                .when(C::Withdraw {
-                    amount_cents: nz(120),
-                })
-                .then_events([E::Withdrawn {
-                    amount_cents: nz(120),
-                }])
-                .then_state("balance is -70", |s| s.balance_cents == -70),
-            Self::scenario("Withdrawal beyond the overdraft is rejected")
-                .given([opened(100)])
-                .when(C::Withdraw {
-                    amount_cents: nz(101),
-                })
-                .then_error("account.insufficient_funds"),
-            Self::scenario("Withdrawal from an unopened account is rejected")
-                .when(C::Withdraw {
-                    amount_cents: nz(1),
-                })
-                .then_error("account.not_open"),
-            Self::scenario("Withdrawal above the per-operation maximum is rejected")
-                .given([opened(0)])
-                .when(C::Withdraw {
-                    amount_cents: nz(MAX_AMOUNT_CENTS + 1),
-                })
-                .then_error("account.amount_too_large"),
-        ]
-    }
-}
+triad_core::bind_aggregate!(Account, AccountCommand, account);

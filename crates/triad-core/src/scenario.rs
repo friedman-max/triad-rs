@@ -22,6 +22,11 @@ enum Expect<A: Aggregate> {
         label: String,
         holds: Box<dyn Fn(&A) -> bool + Send + Sync>,
     },
+    /// Block behavior phrases. `rejections` is `(code, http status, hint)`.
+    Phrases {
+        phrases: Vec<String>,
+        rejections: Vec<(String, u16, String)>,
+    },
 }
 
 struct Step<A: Aggregate> {
@@ -133,6 +138,31 @@ impl<A: Aggregate> Scenario<A> {
     #[must_use]
     pub fn then_error(self, code: impl Into<String>) -> Self {
         self.expect("then_error", Expect::Error(code.into()))
+    }
+
+    /// Checks a block behavior's phrases against `decide`, the state and the declared HTTP mapping.
+    #[must_use]
+    pub(crate) fn then_phrases(
+        self,
+        phrases: Vec<String>,
+        rejections: Vec<(String, u16, String)>,
+    ) -> Self {
+        self.expect(
+            "then_phrases",
+            Expect::Phrases {
+                phrases,
+                rejections,
+            },
+        )
+    }
+
+    /// Replaces the recorded call site. Block behaviors use the `.behaviors` line, because the
+    /// phrase list is built inside a closure and `Location::caller` would otherwise name the
+    /// framework.
+    #[must_use]
+    pub(crate) fn with_source(mut self, source: &'static Location<'static>) -> Self {
+        self.source = source;
+        self
     }
 
     /// Expects the state after the step to equal `expected` (compared as JSON; the expected
@@ -504,6 +534,28 @@ impl<A: Aggregate> Scenario<A> {
                         "state expectation needs success, got error `{code}`"
                     ));
                 }
+                (
+                    Expect::Phrases {
+                        phrases,
+                        rejections,
+                    },
+                    outcome,
+                ) => {
+                    let (events, error) = match outcome {
+                        Ok(events) => (events.iter().map(to_json).collect::<Vec<_>>(), None),
+                        Err(code) => (Vec::new(), Some(code)),
+                    };
+                    let state = to_json(state_after);
+                    let (status, body) =
+                        crate::blocks::response_for(&events, &state, error, rejections);
+                    failures.extend(crate::blocks::check_outcome(
+                        phrases,
+                        &events,
+                        &state,
+                        error,
+                        Some((status, &body)),
+                    ));
+                }
                 _ => {}
             }
         }
@@ -535,7 +587,10 @@ fn outcome_json<A: Aggregate>(outcome: &Result<Vec<A::Event>, A::Error>) -> Valu
 impl<A: Aggregate> Expect<A> {
     /// Events / no events / error: the expectations that assert the outcome itself.
     fn is_outcome(&self) -> bool {
-        matches!(self, Self::Events(_) | Self::NoEvents | Self::Error(_))
+        matches!(
+            self,
+            Self::Events(_) | Self::NoEvents | Self::Error(_) | Self::Phrases { .. }
+        )
     }
 
     fn to_json(&self) -> Value {
@@ -547,6 +602,7 @@ impl<A: Aggregate> Expect<A> {
             Self::Error(code) => json!({ "error": code }),
             Self::StateEq(state) => json!({ "state_eq": state }),
             Self::State { label, .. } => json!({ "state": label }),
+            Self::Phrases { phrases, .. } => json!({ "phrases": phrases }),
         }
     }
 }

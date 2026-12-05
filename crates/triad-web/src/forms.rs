@@ -721,6 +721,8 @@ mod tests {
             emits: Vec::new(),
             errors: Vec::new(),
             scenarios: Vec::new(),
+            summary: String::new(),
+            route: None,
         });
         model.schemas.as_mut().unwrap().command = serde_json::json!({
             "oneOf": [{

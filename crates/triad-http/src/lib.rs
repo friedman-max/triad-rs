@@ -14,8 +14,10 @@
 //! headers. [`AggregateRoute::authorize`] is where a real auth layer supplies the [`Ctx`].
 
 mod api;
+mod endpoint;
 
 pub use api::{Api, QueryRoute};
+pub use endpoint::{Endpoint, EndpointCtx, EndpointResponse, endpoint};
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -267,6 +269,8 @@ pub struct AggregateRoute<A: Aggregate, S> {
     base: String,
     authorize: Authorize,
     map_id: MapId<A>,
+    /// `(command name, absolute path)` for each block route, already rebased onto [`base`](Self::base).
+    commands: Vec<(String, String)>,
     _store: PhantomData<S>,
 }
 
@@ -282,8 +286,19 @@ where
             base: base.trim_end_matches('/').to_owned(),
             authorize: Arc::new(|headers| Ok(request_ctx(headers))),
             map_id: Arc::new(|_ctx, raw| parse_id::<A>(raw)),
+            commands: Vec::new(),
             _store: PhantomData,
         }
+    }
+
+    /// Mounts each command block's own `POST` route (for example `/accounts/{id}/withdraw`).
+    ///
+    /// The body is the command input, not the externally tagged envelope. The generic
+    /// `POST {base}/{id}/commands` route stays.
+    #[must_use]
+    pub fn command_routes(mut self, commands: Vec<(String, String)>) -> Self {
+        self.commands = commands;
+        self
     }
 
     /// Replaces context construction. Return a [`Problem`] to reject the request before `decide`.
@@ -311,37 +326,91 @@ where
     pub fn build(self) -> Router<Shared<S>> {
         let authorize = self.authorize;
         let map_id = self.map_id;
-        Router::new()
-            .route(
-                &format!("{}/{{id}}/commands", self.base),
-                post({
-                    let authorize = Arc::clone(&authorize);
-                    let map_id = Arc::clone(&map_id);
-                    move |state, path, headers, body| {
+        let mut router =
+            Router::new()
+                .route(
+                    &format!("{}/{{id}}/commands", self.base),
+                    post({
                         let authorize = Arc::clone(&authorize);
                         let map_id = Arc::clone(&map_id);
-                        async move {
-                            execute_hooked::<A, S>(state, path, headers, body, authorize, map_id)
+                        move |state, path, headers, body| {
+                            let authorize = Arc::clone(&authorize);
+                            let map_id = Arc::clone(&map_id);
+                            async move {
+                                execute_hooked::<A, S>(
+                                    state, path, headers, body, authorize, map_id,
+                                )
                                 .await
+                            }
                         }
-                    }
-                }),
-            )
-            .route(
-                &format!("{}/{{id}}", self.base),
-                get({
-                    let authorize = Arc::clone(&authorize);
-                    let map_id = Arc::clone(&map_id);
-                    move |state, path, headers| {
+                    }),
+                )
+                .route(
+                    &format!("{}/{{id}}", self.base),
+                    get({
                         let authorize = Arc::clone(&authorize);
                         let map_id = Arc::clone(&map_id);
-                        async move {
-                            load_hooked::<A, S>(state, path, headers, authorize, map_id).await
+                        move |state, path, headers| {
+                            let authorize = Arc::clone(&authorize);
+                            let map_id = Arc::clone(&map_id);
+                            async move {
+                                load_hooked::<A, S>(state, path, headers, authorize, map_id).await
+                            }
                         }
+                    }),
+                );
+        for (name, path) in self.commands {
+            let authorize = Arc::clone(&authorize);
+            let map_id = Arc::clone(&map_id);
+            router = router.route(
+                &path,
+                post(move |state, raw, headers, body| {
+                    let authorize = Arc::clone(&authorize);
+                    let map_id = Arc::clone(&map_id);
+                    let name = name.clone();
+                    async move {
+                        execute_named::<A, S>(state, raw, headers, body, authorize, map_id, name)
+                            .await
                     }
                 }),
-            )
+            );
+        }
+        router
     }
+}
+
+async fn execute_named<A, S>(
+    state: State<Shared<S>>,
+    raw: Path<String>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+    authorize: Authorize,
+    map_id: MapId<A>,
+    name: String,
+) -> Result<Json<Value>, Problem>
+where
+    A: Aggregate,
+    S: Store + 'static,
+{
+    let inner: Value = if body.is_empty() {
+        Value::Object(serde_json::Map::new())
+    } else {
+        serde_json::from_slice(&body).map_err(|error| {
+            problem(
+                StatusCode::BAD_REQUEST,
+                "triad.invalid_command",
+                format!("{name} body is not JSON: {error}"),
+            )
+        })?
+    };
+    let tagged = serde_json::to_vec(&json!({ name: inner })).map_err(|error| {
+        problem(
+            StatusCode::BAD_REQUEST,
+            "triad.invalid_command",
+            error.to_string(),
+        )
+    })?;
+    execute_hooked::<A, S>(state, raw, headers, tagged.into(), authorize, map_id).await
 }
 
 async fn execute_hooked<A, S>(

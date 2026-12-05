@@ -46,6 +46,9 @@ pub struct Catalog {
     /// Declared queries. Empty is omitted so a catalog with none keeps its model hash.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queries: Vec<QueryModel>,
+    /// Process blocks. Empty is omitted so a catalog with none keeps its model hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub processes: Vec<crate::blocks::ProcessModel>,
 }
 
 /// One aggregate.
@@ -127,6 +130,12 @@ pub struct CommandModel {
     pub errors: Vec<String>,
     /// Names of scenarios that exercise this command.
     pub scenarios: Vec<String>,
+    /// One-line summary from a command block. Absent on a hand-written declaration.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    /// This command's own route. Absent when only the compatibility route exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
 }
 
 /// An upcaster step recorded in the catalog (the function itself stays in the domain crate).
@@ -451,6 +460,16 @@ pub(crate) fn model_hash(
     projections: &[ProjectionModel],
     queries: &[QueryModel],
 ) -> String {
+    model_hash_with(aggregates, resources, projections, queries, &[])
+}
+
+pub(crate) fn model_hash_with(
+    aggregates: &[AggregateModel],
+    resources: &[Value],
+    projections: &[ProjectionModel],
+    queries: &[QueryModel],
+    processes: &[crate::blocks::ProcessModel],
+) -> String {
     let blanked: Vec<AggregateModel> = aggregates
         .iter()
         .map(|aggregate| {
@@ -478,11 +497,15 @@ pub(crate) fn model_hash(
     }
     // Round-trip through `Value` and write it with recursively sorted keys, so the hash does not
     // depend on map ordering even if another crate enables serde_json's `preserve_order`.
-    // An empty read side is left out so existing catalogs keep their hash.
-    let value = if projections.is_empty() && queries.is_empty() {
+    // An empty read side is left out so existing catalogs keep their hash. Processes are included
+    // only when the app has one, so a projection-only catalog keeps the previous tuple shape.
+    let value = if projections.is_empty() && queries.is_empty() && processes.is_empty() {
         serde_json::to_value((blanked, resources)).unwrap_or_default()
-    } else {
+    } else if processes.is_empty() {
         serde_json::to_value((blanked, resources, projections, queries)).unwrap_or_default()
+    } else {
+        serde_json::to_value((blanked, resources, projections, queries, processes))
+            .unwrap_or_default()
     };
     fnv1a_canonical(&value)
 }

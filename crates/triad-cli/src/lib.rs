@@ -27,6 +27,10 @@ triad <command>
                                    --no-locations gives the committable form)
   describe --openapi               OpenAPI 3.1 document of the triad-http routes (JSON)
   describe --mermaid               Mermaid flowchart: commands, events, errors
+  test [--json] [--strict] [--all-results]
+                                   run every scenario, including block behaviors
+                                   (same gate as check; command routes are checked
+                                   against the status their rejection declares)
   check [--json] [--strict] [--all-results] [--against FILE] [--no-auto-migrate]
                                    run scenarios + coverage gate (exit 1 on failure);
                                    --against compares stored events to a committed catalog
@@ -91,7 +95,7 @@ pub fn execute(app: &App, args: &[String]) -> Result<Output, String> {
     let (command, rest) = args.split_first().ok_or("missing command")?;
     match command.as_str() {
         "describe" => describe(app, rest),
-        "check" => run_check(app, rest),
+        "check" | "test" => run_check(app, rest),
         "query" => query(app, rest),
         "mcp" => {
             Err("`mcp` talks MCP over stdin/stdout; run it through `triad_cli::run`".to_owned())

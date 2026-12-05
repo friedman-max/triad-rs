@@ -173,6 +173,44 @@ pub fn document(catalog: &Catalog, options: &Options) -> Value {
                 }
             }),
         );
+        if let Some(schema) = schemas.get(&format!("{name}Command")).cloned() {
+            for command in &aggregate.commands {
+                let Some(route) = command.route.as_deref() else {
+                    continue;
+                };
+                let path = match route.split_once("/{id}") {
+                    Some((_, suffix)) => format!("{base}/{{id}}{suffix}"),
+                    None => route.to_owned(),
+                };
+                let input = variant_input(&schema, &command.name)
+                    .unwrap_or_else(|| json!({ "type": "object" }));
+                let summary = if command.summary.is_empty() {
+                    command.doc.clone()
+                } else {
+                    command.summary.clone()
+                };
+                paths.insert(
+                    path,
+                    json!({
+                        "post": {
+                            "tags": [name],
+                            "operationId": format!("{}{name}", command.name),
+                            "summary": summary,
+                            "parameters": [
+                                id_param,
+                                header("x-expected-version", "Run only if the aggregate is still at this version.", json!({"type": "integer", "minimum": 0})),
+                                header("idempotency-key", "Run the command at most once per key.", json!({"type": "string"})),
+                            ],
+                            "requestBody": {
+                                "required": true,
+                                "content": { "application/json": { "schema": input } }
+                            },
+                            "responses": command_responses(aggregate, &event, &state, &error),
+                        }
+                    }),
+                );
+            }
+        }
     }
     paths.insert(
         "/model".to_owned(),
@@ -238,6 +276,21 @@ pub fn document(catalog: &Catalog, options: &Options) -> Value {
         );
     }
     doc
+}
+
+fn variant_input(schema: &Value, variant: &str) -> Option<Value> {
+    let mut candidates = vec![schema];
+    for key in ["oneOf", "anyOf"] {
+        if let Some(entries) = schema.get(key).and_then(Value::as_array) {
+            candidates.extend(entries);
+        }
+    }
+    for entry in candidates {
+        if let Some(payload) = entry.get("properties").and_then(|props| props.get(variant)) {
+            return Some(payload.clone());
+        }
+    }
+    None
 }
 
 fn header(name: &str, description: &str, schema: Value) -> Value {

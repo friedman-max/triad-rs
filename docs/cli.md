@@ -123,7 +123,7 @@ The human summary:
 
 ```console
 $ cargo triad -p bank-triad describe
-bank (fnv1a64:aa54a9cc3136ce40)
+bank (fnv1a64:2ddc514e5397301e)
 - Account [event_sourced]: A customer's bank account. The balance may go negative down to the overdraft limit.
     commands: Open, Deposit, Withdraw
     events:   Opened, Deposited, Withdrawn
@@ -147,17 +147,17 @@ $ cargo triad -p bank-triad describe --json --no-schemas --aggregate Account | h
   "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "bank",
-  "model_hash": "fnv1a64:aa54a9cc3136ce40",
+  "model_hash": "fnv1a64:2ddc514e5397301e",
   "aggregates": [
     {
       "name": "Account",
       "doc": "A customer's bank account. The balance may go negative down to the overdraft limit.",
       "persistence": "event_sourced",
-      "registered_at": "examples/bank/src/lib.rs:17",
+      "registered_at": "examples/bank/src/lib.rs:25",
       "rust_types": {
         "state": "bank::account::Account",
-        "command": "bank::account::AccountCommand",
-        "event": "bank::account::AccountEvent",
+        "command": "bank::commands::AccountCommand",
+        "event": "bank::events::AccountEvent",
         "error": "bank::account::AccountError"
       },
       "commands": [
@@ -177,6 +177,10 @@ triad <command>
                                    --no-locations gives the committable form)
   describe --openapi               OpenAPI 3.1 document of the triad-http routes (JSON)
   describe --mermaid               Mermaid flowchart: commands, events, errors
+  test [--json] [--strict] [--all-results]
+                                   run every scenario, including block behaviors
+                                   (same gate as check; command routes are checked
+                                   against the status their rejection declares)
   check [--json] [--strict] [--all-results] [--against FILE] [--no-auto-migrate]
                                    run scenarios + coverage gate (exit 1 on failure);
                                    --against compares stored events to a committed catalog
@@ -204,7 +208,7 @@ check [--json] [--strict] [--all-results]
 
 ```console
 $ cargo triad -p bank-triad check --strict
-15 scenarios, 0 failed, PASS
+16 scenarios, 0 failed, PASS
 ```
 
 Modes:
@@ -218,9 +222,9 @@ Modes:
 ```console
 $ cargo triad -p bank-triad check --json | head -12
 {
-  "model_hash": "fnv1a64:aa54a9cc3136ce40",
+  "model_hash": "fnv1a64:2ddc514e5397301e",
   "passed": true,
-  "scenarios_run": 15,
+  "scenarios_run": 16,
   "scenarios_failed": 0,
   "violations": [],
   "measured": {
@@ -314,7 +318,7 @@ $ cargo triad -p bank-triad query scenarios_for Account.Open | head -30
 [
   {
     "name": "Open a new account",
-    "source": "examples/bank/src/account.rs:315",
+    "source": "examples/bank/src/commands.rs:90",
     "kind": "command",
     "given": [],
     "steps": [
@@ -328,19 +332,19 @@ $ cargo triad -p bank-triad query scenarios_for Account.Open | head -30
         },
         "then": [
           {
-            "events": [
-              {
-                "Opened": {
-                  "overdraft_limit_cents": 100,
-                  "owner": "alice"
-                }
-              }
+            "phrases": [
+              "command emits Opened",
+              "event has owner \"alice\"",
+              "event has overdraft_limit_cents 100",
+              "state has status \"Open\"",
+              "state has balance_cents 0",
+              "state has overdraft_limit_cents 100",
+              "response status is 200"
             ]
-          },
-          {
-            "state_eq": {
-              "balance_cents": 0,
-              "overdraft_limit_cents": 100,
+          }
+        ]
+      }
+    ]
 ```
 
 ```console
@@ -354,6 +358,10 @@ triad <command>
                                    --no-locations gives the committable form)
   describe --openapi               OpenAPI 3.1 document of the triad-http routes (JSON)
   describe --mermaid               Mermaid flowchart: commands, events, errors
+  test [--json] [--strict] [--all-results]
+                                   run every scenario, including block behaviors
+                                   (same gate as check; command routes are checked
+                                   against the status their rejection declares)
   check [--json] [--strict] [--all-results] [--against FILE] [--no-auto-migrate]
                                    run scenarios + coverage gate (exit 1 on failure);
                                    --against compares stored events to a committed catalog

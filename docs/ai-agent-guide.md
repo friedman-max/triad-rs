@@ -82,6 +82,42 @@ Follow [tutorial.md](tutorial.md) steps 1–8. In short:
 - register it in `app()` with `.aggregate::<X>(Persistence::…)`;
 - add `tests/spec.rs` (`assert_passes`) and the snapshot test.
 
+### Self-contained blocks
+
+ADR 0005 is implemented. A command is one block: route, summary, input, emitted event, rejections, `decide`, and behaviors. `evolve` stays on the aggregate. Bank is the example (`examples/bank/src/commands.rs`).
+
+```rust
+command::<Account>("Withdraw")
+    .post("/accounts/{id}/withdraw")
+    .summary("Withdraw money")
+    .input::<Withdraw>()
+    .emits::<Withdrawn>()
+    .rejects(AccountError::NotOpen, 409, "Send Open first.")
+    .decide(|account, input| { /* Ok(one event) or Err(a declared error) */ })
+    .behaviors(|scenario| vec![
+        scenario("rejected when closed")
+            .when(Withdraw { amount_cents: cents(1) })
+            .then("command is rejected with not_open")
+            .and("response status is 409"),
+    ])
+```
+
+Register with `bind_aggregate!(Account, AccountCommand, account)` and `App::aggregate::<Account>(...)`. That macro implements the legacy `Aggregate` + `Spec` traits, so the runtime, HTTP and the web UI keep one path. `App::projection_block(account_balance())` installs a projection block (`bind_projection!` implements `Projection`). `App::query(balance())` takes the query block. `App::process(...)` registers a process. Odd routes use `triad_http::endpoint` (bank-server's `/healthz`).
+
+`triad test` is `check`: it runs every behavior. Phrases are the table in ADR 0005 (`command emits`, `command is rejected with`, `event has`, `state has`, `response status is`, `response body has`, `response body is empty`, `sends …`, `sends no commands`). A routed command must mention every status it can return (200 and each rejection's status). A block query must mention 200, plus 404 when it is `by_key`, plus 401 when it has `authorize`.
+
+Where the code differs from the prototype in the ADR:
+
+- Command names are the serde wire names (`Withdraw`), which are PascalCase. `"withdraw"` fails the existing name gate and would rename `Account.Withdraw`.
+- One `.emits` makes `decide` return that event. A second `.emits` makes `decide` return `Vec<Event>`, checked at run time like undeclared behaviour. `.decide_with_ctx` passes `Ctx`.
+- `events!` / `commands!` build externally tagged newtype enums (same JSON as a struct variant). Bank keeps struct variants so `AccountEvent::Opened { owner, .. }` across the workspace still matches. Stored JSON is unchanged.
+- The legacy trait is not deprecated yet. Ledger, tasks and dunning still use it. Deprecate it once they move.
+- `App::projection::<T>(lifecycle)` keeps its name. A block uses `App::projection_block`.
+- Query `authorize` takes `HeaderView` and returns `blocks::Problem`, not axum types, so the domain crate stays free of HTTP crates. `Api::query` maps that to problem+json.
+- Command success is HTTP 200. The generic `POST /{base}/{id}/commands` route stays.
+- AsyncAPI is still planned. Blocks feed the OpenAPI document, the catalog, the gate, projections, live queries and the dev dashboard.
+- Bank has no process. A process would add a stored event. `crates/triad-core/tests/blocks.rs` covers one.
+
 ### Expose an aggregate over HTTP (adapter crate)
 
 ```rust

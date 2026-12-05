@@ -4,6 +4,8 @@ Install the published tool, create a project that builds from crates.io, run the
 
 This page is crates.io **0.1.0** from start to finish. Commands that exist only in this repository are [unreleased.md](unreleased.md).
 
+Self-contained blocks (one command, its route, its rule and its scenarios in one place) are in this repository, not in 0.1.0. See [ADR 0005](adr/0005-self-contained-ddd-blocks.md) and [the agent guide](ai-agent-guide.md#self-contained-blocks). `examples/bank` is written that way. `triad test` runs those scenarios.
+
 ## 0. Prerequisites
 
 - Rust stable, installed with [rustup](https://rustup.rs). MSRV is 1.85.

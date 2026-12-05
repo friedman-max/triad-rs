@@ -122,6 +122,7 @@ extern crate self as triad_core;
 
 pub mod aggregate;
 pub mod app;
+pub mod blocks;
 pub mod catalog;
 pub mod check;
 pub mod evolution;

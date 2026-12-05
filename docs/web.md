@@ -117,6 +117,8 @@ pub fn feature<S: Store + 'static>() -> Feature<Task, S> {
 | `GET /tasks/{id}/live` | SSE. It sends the view again after every change to this task |
 | `POST /tasks/{id}/commands/{Variant}` | Decodes the form, runs the command, patches the page |
 
+A block command also has its own JSON route, for example `POST /accounts/{id}/withdraw`, whose body is the command struct rather than `{"Withdraw": {..}}`. The form above does not use that route: it still posts the fields to `POST /accounts/{id}/commands/Withdraw`. Both call the same `decide`. The generic `POST /accounts/{id}/commands` route stays for clients that send the tagged envelope.
+
 `.at("/todo")` mounts the feature under another path. Forms then use
 `CommandForm::new::<Task>(id, "Create").at("/todo")`.
 

@@ -38,6 +38,7 @@ error: unknown command `add`
 | Web shutdown | `WebApp::shutdown_handle` and `triad_web::shutdown_signal`. The first Ctrl-C closes live streams so `serve` can return. A second signal exits. Default grace is 25 seconds |
 | The event log | No global lock. A reader waits at a gap and skips it only when Postgres can prove the position is empty. The write benchmark has not been re-run since the lock was removed |
 | `triad-rs-web` | not published. `new --with web --git` the URL above |
+| Self-contained blocks | `triad_core::blocks`: aggregate, command, event, projection, query, process. `triad_http::endpoint` for health and other odd routes. `examples/bank` is written this way. `triad test` runs the behaviors (same gate as `check`). [ADR 0005](adr/0005-self-contained-ddd-blocks.md) |
 
 `cargo triad new my-api --with http --git https://github.com/justhamade/triad-rs` writes `src/bin/server.rs`. The published `triad-rs-http` 0.1.0 has `aggregate_routes`, not `Api`.
 
