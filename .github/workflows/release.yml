@@ -33,11 +33,11 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -59,7 +59,7 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       # `--workspace` orders the crates by their dependencies (triad-core, triad-cli,
       # triad-runtime, triad-http, triad-store-postgres; cargo-triad has no path dependencies).
@@ -88,7 +88,7 @@ jobs:
   #     contents: read
   #     id-token: write   # OIDC token for crates.io Trusted Publishing. Job permissions replace the workflow's.
   #   steps:
-  #     - uses: actions/checkout@v4
+  #     - uses: actions/checkout@v7
   #     - uses: dtolnay/rust-toolchain@stable
   #     - uses: rust-lang/crates-io-auth-action@v1
   #       id: auth

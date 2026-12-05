@@ -33,11 +33,11 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -54,8 +54,8 @@ jobs:
     # bank-server is excluded: it depends on the AWS SDK, which needs Rust 1.88 (its own rust-version).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.85.0
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.120.0
       # rust-toolchain.toml says `stable`; a toolchain file outranks `rustup default`, so pin it
       # explicitly and print the version that actually runs.
       - run: rustc --version
@@ -69,9 +69,9 @@ jobs:
     # output, plugin frontmatter, shellcheck, compose config, hadolint, terraform validate.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_wrapper: false
       - name: Install hadolint
@@ -107,9 +107,9 @@ jobs:
         ports:
           - 4566:4566
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -136,7 +136,7 @@ jobs:
     name: cargo-deny
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # v2.1.5 bundles cargo-deny 0.22.2. arguments replaces the action's
       # default `--all-features`, so CI checks the committed lockfile.
       - uses: EmbarkStudios/cargo-deny-action@v2.1.5
