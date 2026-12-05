@@ -390,11 +390,14 @@ impl<S: Store> Runtime<S> {
         ctx: &Ctx,
         options: ExecuteOptions,
     ) -> Result<Executed<A>, ExecError<A::Error>> {
+        // One serialization for the span and the declaration lookup. `execute_once` used to
+        // call `variant_name` again.
+        let command_name = variant_name(command).unwrap_or_default();
         let span = tracing::info_span!(
             "triad.command",
             aggregate = A::NAME,
             id = %id,
-            command = %variant_name(command).unwrap_or_default(),
+            command = %command_name,
             correlation_id = ctx.correlation_id.as_deref(),
             version = tracing::field::Empty,
             events = tracing::field::Empty,
@@ -403,7 +406,7 @@ impl<S: Store> Runtime<S> {
         );
         let started = std::time::Instant::now();
         let result = self
-            .execute_attempts::<A>(id, command, ctx, options)
+            .execute_attempts::<A>(id, command, ctx, options, &command_name)
             .instrument(span.clone())
             .await;
         let elapsed = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
@@ -431,6 +434,7 @@ impl<S: Store> Runtime<S> {
         command: &A::Command,
         ctx: &Ctx,
         options: ExecuteOptions,
+        command_name: &str,
     ) -> Result<Executed<A>, ExecError<A::Error>> {
         let attempts = options
             .retry
@@ -453,6 +457,7 @@ impl<S: Store> Runtime<S> {
                     ctx,
                     options.expected_version,
                     options.idempotency_key.as_deref(),
+                    command_name,
                 )
                 .await
             {
@@ -481,9 +486,9 @@ impl<S: Store> Runtime<S> {
         ctx: &Ctx,
         expected_version: Option<u64>,
         idempotency_key: Option<&str>,
+        command_name: &str,
     ) -> Result<Executed<A>, ExecError<A::Error>> {
         let model = self.model::<A>()?;
-        let command_name = variant_name(command).unwrap_or_default();
         // The fingerprint is only needed to detect a reused idempotency key.
         let fingerprint = match idempotency_key {
             Some(_) => serde_json::to_string(command)

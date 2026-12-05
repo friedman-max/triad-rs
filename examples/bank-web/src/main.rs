@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use triad_runtime::{MemoryStore, Runtime};
+use triad_web::shutdown_signal;
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
@@ -19,9 +20,9 @@ async fn main() -> std::io::Result<()> {
         .unwrap_or(3000_u16);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     tracing::info!("bank-web on http://127.0.0.1:{port} (in-memory store)");
-    axum::serve(listener, bank_web::router(runtime))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
+    let web = bank_web::app(runtime);
+    let shutdown = web.shutdown_handle();
+    axum::serve(listener, web.build())
+        .with_graceful_shutdown(shutdown_signal(shutdown))
         .await
 }

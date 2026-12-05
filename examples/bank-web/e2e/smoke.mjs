@@ -11,7 +11,12 @@ const browser = await chromium.launch();
 const errors = [];
 const open = async () => {
   const page = await (await browser.newContext()).newPage();
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const text = m.text();
+    if (text.includes("favicon")) return;
+    errors.push(text);
+  });
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(`${base}/accounts/${id}`);
   return page;
@@ -32,9 +37,15 @@ try {
   await a.locator("form[data-triad-command='Account.Deposit'] input[name=amount_cents]").fill("1234");
   await a.click("button:has-text('Deposit')");
   await expectText(b, ".amount", "$12.34");
-  const cleared = await a
-    .locator("form[data-triad-command='Account.Deposit'] input[name=amount_cents]")
-    .inputValue();
+  const deposit = a.locator(
+    "form[data-triad-command='Account.Deposit'] input[name=amount_cents]",
+  );
+  const deadline = Date.now() + 5000;
+  let cleared = await deposit.inputValue();
+  while (cleared !== "" && Date.now() < deadline) {
+    await a.waitForTimeout(50);
+    cleared = await deposit.inputValue();
+  }
   if (cleared !== "") throw new Error(`deposit input not cleared: ${cleared}`);
 
   await b.locator("form[data-triad-command='Account.Withdraw'] input[name=amount_cents]").fill("999999");

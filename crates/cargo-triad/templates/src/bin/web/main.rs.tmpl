@@ -57,11 +57,15 @@ async fn main() -> std::io::Result<()> {
     let runtime = Arc::new(Runtime::new(&{{ident}}::app(), MemoryStore::new()));
     // The dashboard is unauthenticated: keep it for local development only.
     let api = Api::new(runtime.clone()).aggregate_at::<Task>("/api/tasks").dev_dashboard();
-    let app = web(runtime).merge(api.build()).build();
+    let web = web(runtime).merge(api.build());
+    // Live views are SSE connections. Without this, Ctrl-C waits forever while a tab is open.
+    let shutdown = web.shutdown_handle();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
     println!("store: in-memory (data is lost on restart)");
     println!("listening on http://127.0.0.1:3000 (dashboard: http://127.0.0.1:3000/_triad)");
-    axum::serve(listener, app).await
+    axum::serve(listener, web.build())
+        .with_graceful_shutdown(triad_web::shutdown_signal(shutdown))
+        .await
 }
 
 #[cfg(test)]

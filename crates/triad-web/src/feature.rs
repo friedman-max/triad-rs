@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use maud::{Markup, html};
@@ -15,6 +15,7 @@ use triad_core::{Aggregate, Ctx};
 use triad_http::Shared;
 use triad_runtime::{ExecError, ExecuteOptions, RetryPolicy, Store};
 
+use crate::Shutdown;
 use crate::forms::{
     FormProblem, IDEMPOTENCY_FIELD, check_forms, decode_command, dev_note, form_dom_id, key_input,
     path_segment,
@@ -166,7 +167,7 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
         }
     }
 
-    fn mount(self, hub: Arc<Hub<S>>) -> (Router<Shared<S>>, Check) {
+    fn mount(self, hub: Arc<Hub<S>>, shutdown: Shutdown) -> (Router<Shared<S>>, Check) {
         let shared = Arc::new(Mounted {
             base: self.base.clone(),
             view: self.view,
@@ -174,6 +175,7 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
             authorize: self.authorize,
             map_id: self.map_id,
             hub,
+            shutdown,
         });
         let router = Router::new()
             .route(
@@ -250,6 +252,7 @@ struct Mounted<A: Aggregate, S> {
     authorize: AuthorizeFn,
     map_id: MapIdFn<A>,
     hub: Arc<Hub<S>>,
+    shutdown: Shutdown,
 }
 
 impl<A: Aggregate, S: Store + 'static> Mounted<A, S> {
@@ -278,11 +281,22 @@ async fn page_route<A: Aggregate, S: Store + 'static>(
     let loaded = match runtime.load::<A>(&id).await {
         Ok(loaded) => loaded,
         Err(error) => {
-            tracing::error!(aggregate = A::NAME, %id, code = error.code(), %error, "page load failed");
-            return error_page(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "This page could not be loaded. Try again shortly.",
-                &error.to_string(),
+            let trace_id = request_trace_id(&headers);
+            tracing::error!(
+                aggregate = A::NAME,
+                %id,
+                code = error.code(),
+                %error,
+                %trace_id,
+                "page load failed"
+            );
+            return with_trace(
+                error_page(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "This page could not be loaded. Try again shortly.",
+                    &format!("{error} ({trace_id})"),
+                ),
+                &trace_id,
             );
         }
     };
@@ -340,7 +354,7 @@ async fn live_route<A: Aggregate, S: Store + 'static>(
     if new && !entry.refresh().await {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
-    crate::live::stream(entry, &headers)
+    crate::live::stream(entry, &headers, m.shutdown.subscribe())
 }
 
 async fn command_route<A: Aggregate, S: Store + 'static>(
@@ -350,11 +364,20 @@ async fn command_route<A: Aggregate, S: Store + 'static>(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
+    let trace_id = request_trace_id(&headers);
     let fallback_form_id = form_dom_id(A::NAME, &raw, &variant);
-    let (ctx, id) = match m.identify(&headers, &raw) {
+    let (mut ctx, id) = match m.identify(&headers, &raw) {
         Ok(found) => found,
-        Err(denied) => return sse(&[form_error(&fallback_form_id, &denied.message, "")]),
+        Err(denied) => {
+            return traced(
+                &[form_error(&fallback_form_id, &denied.message, "")],
+                &trace_id,
+            );
+        }
     };
+    if ctx.correlation_id.is_none() {
+        ctx = ctx.with_correlation_id(trace_id.clone());
+    }
     let form_id = form_dom_id(A::NAME, &id.to_string(), &variant);
     let content_type = headers
         .get(header::CONTENT_TYPE)
@@ -431,23 +454,100 @@ async fn command_route<A: Aggregate, S: Store + 'static>(
             };
             sse(&[form_error(&form_id, &error.to_string(), &dev)])
         }
-        Err(ExecError::Conflict) => sse(&[form_error(
-            &form_id,
-            "Someone changed this at the same moment. Check the values and send it again.",
-            "triad.conflict after retries",
-        )]),
+        Err(ExecError::Conflict) => {
+            // The retries lost. Show the state that was saved. That discards what the user
+            // just typed. If this command's form is no longer on that screen, the message
+            // goes on the view; a patch aimed at the old form would have nowhere to land.
+            let mut events = Vec::new();
+            if let Ok(loaded) = runtime.load::<A>(&id).await {
+                let mut view = Feature::<A, S>::render(&m.view, &id, &loaded.state, loaded.version)
+                    .into_string();
+                let form_here = view.contains(&format!("id=\"{form_id}\""));
+                if !form_here {
+                    view = insert_notice(&view, CONFLICT_MESSAGE);
+                }
+                events.push(PatchElements::new(&view).mode(Mode::Replace).to_event());
+                if form_here {
+                    events.push(form_error(
+                        &form_id,
+                        CONFLICT_MESSAGE,
+                        "triad.conflict after retries",
+                    ));
+                }
+            } else {
+                events.push(form_error(
+                    &form_id,
+                    CONFLICT_MESSAGE,
+                    "triad.conflict after retries",
+                ));
+            }
+            traced(&events, &trace_id)
+        }
         Err(error) => {
-            tracing::error!(aggregate = A::NAME, %id, code = error.code(), %error, "command failed");
-            sse(&[form_error(
-                &form_id,
-                "Something went wrong. Try again.",
-                &format!("{}: {error}", error.code()),
-            )])
+            tracing::error!(
+                aggregate = A::NAME,
+                %id,
+                code = error.code(),
+                %error,
+                %trace_id,
+                "command failed"
+            );
+            traced(
+                &[form_error(
+                    &form_id,
+                    "Something went wrong. Try again.",
+                    &format!("{}: {error} ({trace_id})", error.code()),
+                )],
+                &trace_id,
+            )
         }
     }
 }
 
 const GENERIC_FORM_ERROR: &str = "This form could not be sent. Reload the page and try again.";
+
+const CONFLICT_MESSAGE: &str =
+    "Someone changed this at the same moment. Check the values and send it again.";
+
+/// `x-request-id` when the caller sent one, otherwise a fresh id.
+///
+/// At most 128 visible ASCII characters. Control characters are dropped, so a header cannot
+/// break the log line or the response.
+fn request_trace_id(headers: &HeaderMap) -> String {
+    let raw = headers
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_graphic() || *c == ' ')
+        .take(128)
+        .collect();
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() {
+        uuid::Uuid::now_v7().to_string()
+    } else {
+        cleaned.to_owned()
+    }
+}
+
+/// Puts `message` inside the view element, for a conflict whose form is no longer rendered.
+fn insert_notice(view: &str, message: &str) -> String {
+    let notice = html! {
+        p class="triad-error" role="alert" { (message) }
+    }
+    .into_string();
+    match view.find('>') {
+        Some(end) => {
+            let mut out = String::with_capacity(view.len() + notice.len());
+            out.push_str(&view[..=end]);
+            out.push_str(&notice);
+            out.push_str(&view[end + 1..]);
+            out
+        }
+        None => notice + view,
+    }
+}
 
 /// Patches a form's error slot (and gives it a fresh idempotency key, so a corrected form is a
 /// new command). `dev` is shown in debug builds only.
@@ -465,16 +565,31 @@ fn form_error(form_id: &str, message: &str, dev: &str) -> String {
 }
 
 fn sse(events: &[String]) -> Response {
-    let body: String = events.concat();
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "text/event-stream"),
-            (header::CACHE_CONTROL, "no-cache"),
-        ],
-        body,
+    traced(events, "")
+}
+
+fn traced(events: &[String], trace_id: &str) -> Response {
+    with_trace(
+        (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "text/event-stream"),
+                (header::CACHE_CONTROL, "no-cache"),
+            ],
+            events.concat(),
+        )
+            .into_response(),
+        trace_id,
     )
-        .into_response()
+}
+
+fn with_trace(mut response: Response, trace_id: &str) -> Response {
+    if !trace_id.is_empty() {
+        if let Ok(value) = HeaderValue::from_str(trace_id) {
+            response.headers_mut().insert("x-request-id", value);
+        }
+    }
+    response
 }
 
 fn error_page(status: StatusCode, message: &str, dev: &str) -> Response {
@@ -516,12 +631,14 @@ pub struct WebApp<S> {
     extra: Router,
     checks: Vec<Check>,
     mounted: Vec<(String, String)>,
+    shutdown: Shutdown,
 }
 
 impl<S: Store + 'static> WebApp<S> {
     /// An app over the shared runtime (the same `Arc` you pass to `triad-http`, if any).
     pub fn new(runtime: Shared<S>) -> Self {
-        let hub = Hub::new(Arc::clone(&runtime));
+        let shutdown = Shutdown::new();
+        let hub = Hub::new(Arc::clone(&runtime), shutdown.clone());
         Self {
             runtime,
             hub,
@@ -529,6 +646,7 @@ impl<S: Store + 'static> WebApp<S> {
             extra: Router::new(),
             checks: Vec::new(),
             mounted: Vec::new(),
+            shutdown,
         }
     }
 
@@ -537,7 +655,7 @@ impl<S: Store + 'static> WebApp<S> {
     pub fn feature<A: Aggregate>(mut self, feature: Feature<A, S>) -> Self {
         self.mounted
             .push((A::NAME.to_owned(), feature.base.clone()));
-        let (router, check) = feature.mount(Arc::clone(&self.hub));
+        let (router, check) = feature.mount(Arc::clone(&self.hub), self.shutdown.clone());
         self.router = self.router.merge(router);
         self.checks.push(check);
         self
@@ -599,9 +717,33 @@ impl<S: Store + 'static> WebApp<S> {
         }
     }
 
+    /// The signal live streams watch. Pass it to [`shutdown_signal`](crate::shutdown_signal)
+    /// before [`build`](Self::build); both share this value, so either order works.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use bank::Account;
+    /// use triad_runtime::{MemoryStore, Runtime};
+    /// use triad_web::maud::html;
+    /// use triad_web::{Feature, WebApp};
+    ///
+    /// let runtime = Arc::new(Runtime::new(&bank::app(), MemoryStore::new()));
+    /// let web = WebApp::new(runtime).feature(Feature::<Account, _>::new(|view| {
+    ///     html! { p { (view.state.balance_cents) } }
+    /// }));
+    /// let shutdown = web.shutdown_handle();
+    /// assert!(!shutdown.is_triggered());
+    /// let _router: axum::Router = web.build();
+    /// ```
+    #[must_use]
+    pub fn shutdown_handle(&self) -> Shutdown {
+        self.shutdown.clone()
+    }
+
     /// The router: features, `/_triad/web/*` assets, and (debug builds) auto-reload.
     pub fn build(self) -> Router {
-        let assets = crate::assets::routes();
+        let assets = crate::assets::routes(self.shutdown.subscribe());
         self.router
             .with_state(self.runtime)
             .merge(self.extra)

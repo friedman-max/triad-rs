@@ -713,6 +713,51 @@ mod tests {
     }
 
     #[test]
+    fn booleans_default_to_false_and_empty_optionals_are_null() {
+        let mut model = model();
+        model.commands.push(triad_core::catalog::CommandModel {
+            name: "Flag".into(),
+            doc: String::new(),
+            emits: Vec::new(),
+            errors: Vec::new(),
+            scenarios: Vec::new(),
+        });
+        model.schemas.as_mut().unwrap().command = serde_json::json!({
+            "oneOf": [{
+                "type": "object",
+                "properties": {
+                    "Flag": {
+                        "type": "object",
+                        "properties": {
+                            "notify": { "type": "boolean" },
+                            "note": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+                        },
+                        "required": ["notify"]
+                    }
+                },
+                "required": ["Flag"]
+            }]
+        });
+        let missing = decode_command(&model, "Flag", &pairs(&[("note", "  ")])).unwrap();
+        assert_eq!(
+            missing,
+            serde_json::json!({ "Flag": { "notify": false, "note": null } })
+        );
+        let set = decode_command(
+            &model,
+            "Flag",
+            &pairs(&[("notify", "on"), ("note", "later")]),
+        )
+        .unwrap();
+        assert_eq!(
+            set,
+            serde_json::json!({ "Flag": { "notify": true, "note": "later" } })
+        );
+        let bad = decode_command(&model, "Flag", &pairs(&[("notify", "maybe")])).unwrap_err();
+        assert!(bad.detail.contains("true or false"), "{}", bad.detail);
+    }
+
+    #[test]
     fn mistakes_name_the_field_and_suggest_a_fix() {
         let error =
             decode_command(&model(), "Deposit", &pairs(&[("amount_cent", "5")])).unwrap_err();

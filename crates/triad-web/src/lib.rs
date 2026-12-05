@@ -26,9 +26,12 @@
 //!
 //! # async fn run() -> std::io::Result<()> {
 //! let runtime = Arc::new(Runtime::new(&bank::app(), MemoryStore::new()));
-//! let app = WebApp::new(runtime).feature(Feature::new(account)).build();
+//! let web = WebApp::new(runtime).feature(Feature::new(account));
+//! let shutdown = web.shutdown_handle();
 //! let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
-//! axum::serve(listener, app).await
+//! axum::serve(listener, web.build())
+//!     .with_graceful_shutdown(triad_web::shutdown_signal(shutdown))
+//!     .await
 //! # }
 //! ```
 //!
@@ -50,6 +53,7 @@ mod forms;
 mod live;
 mod page;
 mod security;
+mod shutdown;
 
 pub mod assets;
 pub mod sse;
@@ -63,6 +67,7 @@ pub use forms::{
 };
 pub use page::page;
 pub use security::CONTENT_SECURITY_POLICY;
+pub use shutdown::{SHUTDOWN_GRACE, Shutdown, shutdown_signal, shutdown_signal_for};
 
 /// Everything a feature module usually needs: `use triad_web::prelude::*;`.
 ///

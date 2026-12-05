@@ -22,6 +22,9 @@ pub fn page(title: &str, body: Markup) -> Markup {
             head {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
+                // An empty icon, so the browser does not request /favicon.ico. A real icon is
+                // a route the app mounts itself; triad-rs-web does not register that path.
+                link rel="icon" href="data:,";
                 title { (title) }
                 link rel="stylesheet" href=(BASE_CSS_PATH);
                 @if let Some(path) = stylesheet_path() {

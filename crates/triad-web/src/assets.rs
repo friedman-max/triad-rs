@@ -7,6 +7,7 @@ use axum::Router;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use tokio::sync::watch;
 
 /// The Datastar release committed in `assets/` (MIT, see `assets/LICENSE-datastar.md`).
 pub const DATASTAR_VERSION: &str = "1.0.4";
@@ -106,8 +107,8 @@ static DATASTAR: OnceLock<Asset> = OnceLock::new();
 static BASE: OnceLock<Asset> = OnceLock::new();
 static RELOAD: OnceLock<Asset> = OnceLock::new();
 
-/// The `/_triad/web/*` routes.
-pub(crate) fn routes() -> Router {
+/// The `/_triad/web/*` routes. `shutdown` ends the dev reload stream.
+pub(crate) fn routes(shutdown: watch::Receiver<bool>) -> Router {
     let mut router = Router::new()
         .route(
             DATASTAR_PATH,
@@ -161,30 +162,54 @@ pub(crate) fn routes() -> Router {
                         .respond(&headers)
                 }),
             )
-            .route(RELOAD_STREAM_PATH, get(reload_stream));
+            .route(
+                RELOAD_STREAM_PATH,
+                get(move || {
+                    let shutdown = shutdown.clone();
+                    async move { reload_stream(shutdown).await }
+                }),
+            );
+    } else {
+        // Release builds do not serve the reload stream; keep the signal so the signature
+        // matches debug builds.
+        drop(shutdown);
     }
     router
 }
 
-/// Sends this process's build id, then keeps the connection open. After a restart the browser
-/// reconnects, sees a new id and reloads (see `assets/reload.js`).
-async fn reload_stream() -> Response {
+/// Sends this process's build id, then keeps the connection open until `shutdown`. After a
+/// restart the browser reconnects, sees a new id and reloads (see `assets/reload.js`).
+async fn reload_stream(shutdown: watch::Receiver<bool>) -> Response {
     static BUILD: OnceLock<String> = OnceLock::new();
     let build = BUILD.get_or_init(|| uuid::Uuid::now_v7().to_string());
     let first = format!("retry: 500\ndata: {build}\n\n");
-    let body = futures_util::stream::unfold(Some(first), |next| async move {
-        let text = match next {
-            Some(text) => text,
-            None => {
-                tokio::time::sleep(crate::live::KEEP_ALIVE_EVERY).await;
-                crate::sse::KEEP_ALIVE.to_owned()
+    let body =
+        futures_util::stream::unfold((Some(first), shutdown), |(next, mut shutdown)| async move {
+            if *shutdown.borrow() {
+                return None;
             }
-        };
-        Some((
-            Ok::<_, std::convert::Infallible>(axum::body::Bytes::from(text)),
-            None,
-        ))
-    });
+            let text = match next {
+                Some(text) => text,
+                None => {
+                    tokio::select! {
+                        biased;
+                        changed = shutdown.changed() => {
+                            if changed.is_err() || *shutdown.borrow_and_update() {
+                                return None;
+                            }
+                            crate::sse::KEEP_ALIVE.to_owned()
+                        }
+                        () = tokio::time::sleep(crate::live::KEEP_ALIVE_EVERY) => {
+                            crate::sse::KEEP_ALIVE.to_owned()
+                        }
+                    }
+                }
+            };
+            Some((
+                Ok::<_, std::convert::Infallible>(axum::body::Bytes::from(text)),
+                (None, shutdown),
+            ))
+        });
     (
         StatusCode::OK,
         [

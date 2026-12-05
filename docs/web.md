@@ -202,8 +202,27 @@ live view. That connection is:
 
 Datastar reconnects after a drop, and the first event after a reconnect is the current view.
 
+That connection does not end while the tab is open. `axum::serve` waits for every connection
+on shutdown, so a future that only listens for Ctrl-C never finishes, and a second Ctrl-C
+does nothing because the first one already fired. Take `WebApp::shutdown_handle` and pass
+`triad_web::shutdown_signal` to `with_graceful_shutdown` (as `examples/bank-web` and
+`cargo triad new --with web` do). The first Ctrl-C or SIGTERM closes every live stream,
+including the dev reload stream, and `serve` then returns. The process exits 0 once `main`
+returns.
+
+`shutdown_signal` may still end the process itself. A second Ctrl-C or SIGTERM exits
+immediately (status 130 after SIGINT, 143 after SIGTERM). If connections or later cleanup
+are still running when the grace elapses, it exits with the code of the first signal. The
+grace starts when that signal arrives, so work `main` does after `serve` returns (flushing
+a relay, closing a pool) counts against the same budget. The default is 25 seconds
+(`shutdown_signal_for` takes another duration). On Windows only Ctrl-C is handled.
+
 A store with no global log (`read_all` not implemented) serves pages and forms, but they are
 not live. A warning is logged.
+
+A lost `triad.conflict` replaces the view with the state that was saved. The values just
+typed are discarded. If that state still shows the form, the message goes in the form's
+error slot. If the form is gone, the message is placed at the top of the view.
 
 ## Security
 

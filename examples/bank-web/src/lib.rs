@@ -26,12 +26,20 @@ pub fn web<S: Store + 'static>(runtime: Shared<S>) -> WebApp<S> {
         .merge(layout::routes())
 }
 
-/// Everything the server serves: the UI, plus the JSON API under `/api` and, in debug builds,
-/// the triad dev dashboard at `/_triad`.
-pub fn router<S: Store + 'static>(runtime: Shared<S>) -> Router {
+/// The UI plus the JSON API under `/api` and, in debug builds, the dev dashboard at `/_triad`.
+///
+/// [`WebApp::shutdown_handle`](triad_web::WebApp::shutdown_handle) is the signal `main` passes
+/// to `with_graceful_shutdown`, so an open live view does not keep the process running.
+pub fn app<S: Store + 'static>(runtime: Shared<S>) -> WebApp<S> {
     let mut api = Api::new(runtime.clone()).aggregate_at::<bank::Account>("/api/accounts");
     if cfg!(debug_assertions) {
         api = api.dev_dashboard();
     }
-    web(runtime).merge(api.build()).build()
+    web(runtime).merge(api.build())
+}
+
+/// Everything the server serves. Tests use this; `main` uses [`app`] so it can shut the live
+/// streams down.
+pub fn router<S: Store + 'static>(runtime: Shared<S>) -> Router {
+    app(runtime).build()
 }
