@@ -39,7 +39,7 @@ bank = { path = "../../examples/bank" }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "io-util"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-sha2 = "0.10"
+sha2 = "0.11"
 
 [lints]
 workspace = true
