@@ -617,6 +617,61 @@ async fn a_get_query_fails_closed_while_a_new_version_is_rebuilding() {
 }
 
 #[tokio::test]
+async fn projections_endpoint_lists_position_lag_and_stale_versions() {
+    let store = Arc::new(MemoryStore::new());
+    store
+        .append_events("Item", "a", 0, &[noted()])
+        .await
+        .unwrap();
+    ProjectionRunner::new(&shape_app(1), Arc::clone(&store))
+        .catch_up()
+        .await
+        .unwrap();
+    ProjectionRunner::new(&shape_app(2), Arc::clone(&store))
+        .catch_up()
+        .await
+        .unwrap();
+    let runtime = Arc::new(Runtime::new(&shape_app(2), store));
+    let app = Api::new(runtime).dev_dashboard().build();
+    let (status, _, body) = send(&app, "GET", "/_triad/projections", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let rows = body.as_array().expect("a list");
+    assert!(rows.len() >= 2, "{body}");
+    let current = rows
+        .iter()
+        .find(|row| row["name"] == "HttpShape" && row["version"] == 2)
+        .expect("version 2");
+    assert_eq!(current["active"], true);
+    assert!(current["position"].as_u64().unwrap() >= 1);
+    assert_eq!(current["lag"], 0);
+    assert!(!current["holder"].as_str().unwrap().is_empty());
+    assert!(current["set_aside"].as_array().unwrap().is_empty());
+    assert!(!current["storage"].as_str().unwrap().is_empty());
+    let stale = current["stale_versions"].as_array().unwrap();
+    assert!(
+        stale.iter().any(|version| version.as_u64() == Some(1)),
+        "{body}"
+    );
+    let previous = rows
+        .iter()
+        .find(|row| row["name"] == "HttpShape" && row["version"] == 1)
+        .expect("version 1");
+    assert!(
+        previous["stale_versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|version| version.as_u64() != Some(2)),
+        "a newer rebuild is not leftover: {body}"
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row["name"] == "HttpShape" && row["version"] == 1 && row["active"] == false),
+        "{body}"
+    );
+}
+
+#[tokio::test]
 async fn a_mounted_query_uses_its_authorize_and_scope_hooks() {
     let store = Arc::new(MemoryStore::new());
     store

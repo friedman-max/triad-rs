@@ -1,6 +1,6 @@
 # ADR 0003: The read side: declared projections, a projection runner, and queries
 
-- **Status:** Accepted. Steps 1–3 (declared projections, the runner, changing a projection, declared queries) are in this repository and covered by tests. Live queries (#25) are not built. Not published.
+- **Status:** Accepted. Steps 1–3 are in this repository and covered by tests, including live queries (`QueryDecl::live`, a triad-web SSE route, the bank-web balance). `Lifecycle::Inline` stays refused: the fold is not inside the append transaction. Not published.
 - **Date:** 2026-12-04
 - **Background:** [cqrs-comparison.md](../cqrs-comparison.md) compares triad-rs with Marten, Wolverine and Axon in detail.
 
@@ -108,9 +108,11 @@ versions for side-by-side rebuilds.
 **3. Declared queries.** A query names the projection it reads and its parameters. It is in the
 catalog, the model OpenAPI document and the dashboard, and the gate asks for a scenario, whether
 or not HTTP serves it. Mounting the GET is explicit (`Api::query` / `Api::query_route`), with
-its own authorize and parameter-scope hooks, and `.by_key` reads one row. A query can also be
-**live**: the page gets an update whenever the answer changes, which is what `triad-rs-web`'s
-live pages need. That part is not built.
+its own authorize and parameter-scope hooks, and `.by_key` reads one row. A query marked
+[`QueryDecl::live`](../../crates/triad-core/src/query.rs) is pushed to a page over SSE: the
+server wakes on `Store::changes` (including a projection commit), re-runs the query, and sends
+the answer with the triad-web writer. The wake carries no row, so a missed wake still leaves
+the next answer current. `examples/bank-web` shows the account balance this way.
 
 **Later, when an app needs them:**
 

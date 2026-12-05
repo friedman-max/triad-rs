@@ -67,3 +67,49 @@ fn commands_are_traced_with_their_outcome() {
         "domain errors are not warnings: {output}"
     );
 }
+
+#[test]
+fn a_projection_batch_is_traced_with_its_positions() {
+    let buffer = Buffer::default();
+    let writer = buffer.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_span_events(FmtSpan::CLOSE)
+        .with_ansi(false)
+        .finish();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    tracing::subscriber::with_default(subscriber, || {
+        runtime.block_on(async {
+            use std::sync::Arc;
+            use triad_runtime::ProjectionRunner;
+            let store = Arc::new(MemoryStore::new());
+            let rt = Runtime::new(&bank::app(), Arc::clone(&store));
+            let id = "acc-span".to_owned();
+            rt.execute::<Account>(
+                &id,
+                &AccountCommand::Open {
+                    owner: "ada".into(),
+                    overdraft_limit_cents: 0,
+                },
+                &Ctx::default(),
+            )
+            .await
+            .unwrap();
+            ProjectionRunner::new(&bank::app(), store)
+                .catch_up()
+                .await
+                .unwrap();
+        });
+    });
+    let output = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+    assert!(output.contains("triad.projection"), "{output}");
+    assert!(output.contains("projection=\"AccountBalance\""), "{output}");
+    assert!(output.contains("version=1"), "{output}");
+    assert!(output.contains("from=0"), "{output}");
+    assert!(output.contains("to=1"), "{output}");
+    assert!(output.contains("applied=1"), "{output}");
+    assert!(output.contains("set_aside=0"), "{output}");
+    assert!(output.contains("outcome=\"applied\""), "{output}");
+}

@@ -239,8 +239,9 @@ pub trait Store: Send + Sync {
     /// with others, or (in Postgres) arrive before an earlier transaction commits. Without a
     /// signal, poll `read_all`.
     ///
-    /// [`MemoryStore`](crate::MemoryStore) signals after every write that adds log records;
-    /// `PostgresStore` uses `LISTEN`/`NOTIFY`.
+    /// [`MemoryStore`](crate::MemoryStore) signals after every write that adds log records
+    /// and again after a projection batch commits. `PostgresStore` uses `LISTEN`/`NOTIFY`;
+    /// a projection commit notifies on that same channel. The value is a wake-up, not a row.
     fn changes(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
         None
     }

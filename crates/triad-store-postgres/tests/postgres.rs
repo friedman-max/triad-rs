@@ -845,6 +845,36 @@ async fn changes_wake_after_a_commit_and_readers_catch_up_with_read_all() {
     );
 }
 
+#[tokio::test]
+async fn listen_connection_reconnects_and_wakes_after_a_drop() {
+    let Some(store) = store().await else { return };
+    let _log = LOG_HEAD.lock().await;
+    let mut changes = store.changes().expect("PostgresStore signals changes");
+    tokio::time::timeout(std::time::Duration::from_secs(5), changes.changed())
+        .await
+        .expect("listener connects")
+        .unwrap();
+    changes.borrow_and_update();
+    let killed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ( \
+            SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+            WHERE datname = current_database() AND pid <> pg_backend_pid() \
+              AND query ILIKE 'LISTEN%' \
+         ) t",
+    )
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    assert!(
+        killed >= 1,
+        "the LISTEN backend should have been terminated"
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(10), changes.changed())
+        .await
+        .expect("a wake-up after the LISTEN connection was re-established")
+        .unwrap();
+}
+
 /// Polls `read_all` until `ready` or five seconds pass. A missing position is not the end of the log.
 async fn read_until(
     store: &PostgresStore,

@@ -148,8 +148,8 @@ pub use evolution::{
 };
 pub use projection::{
     ColumnChange, ColumnDef, ErasedProjection, GivenEvent, Lifecycle, Projection, ProjectionModel,
-    ProjectionScenario, ProjectionStorage, RecordedEvent, fold_projection, projection_changes,
-    record_given,
+    ProjectionScenario, ProjectionStorage, RecordedEvent, fold_projection,
+    projection_auto_migrate_enabled, projection_changes, record_given,
 };
 pub use query::{QueryDecl, QueryError, QueryModel, QueryScenario};
 pub use scenario::Scenario;

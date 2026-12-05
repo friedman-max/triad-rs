@@ -168,9 +168,10 @@ A declared query does not decode the old JSON as the new row type: `GET` returns
 shape. The old table is left for you to drop. `ProjectionRunner::stale_versions` lists the
 versions still stored.
 
-With way 1 left off (the default), `check --against --no-auto-migrate` prints the SQL it would
-run, and the runner refuses to start that projection until the table matches or you bump
-`VERSION`.
+With way 1 left off (the default, unless `TRIAD_PROJECTION_AUTO_MIGRATE=1`), `check --against`
+prints the SQL it would run and says the projection will not start. `--no-auto-migrate` forces
+that message even when the variable is set. The runner refuses to start until the table matches
+or you bump `VERSION`.
 
 ## Queries
 

@@ -596,6 +596,7 @@ dependencies = [
  "bank",
  "http-body-util",
  "maud",
+ "serde_json",
  "tokio",
  "tower",
  "tracing",

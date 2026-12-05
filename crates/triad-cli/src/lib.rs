@@ -32,7 +32,9 @@ triad <command>
                                    --against compares stored events to a committed catalog
                                    (triad.model.json) and fails on a breaking change;
                                    a changed projection row warns, and says way 1 or way 2;
-                                   --no-auto-migrate includes the SQL way 1 would run;
+                                   way 1 is off unless TRIAD_PROJECTION_AUTO_MIGRATE=1 (the
+                                   runner's default); --no-auto-migrate forces it off and
+                                   includes the SQL way 1 would run;
                                    --json lists only failing scenarios unless --all-results
   query list_aggregates            compact aggregate list (JSON)
   query list_projections           declared projections (JSON)
@@ -267,8 +269,9 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
     if !catalog.queries.is_empty() {
         out.push_str("queries:\n");
         for query in &catalog.queries {
+            let live = if query.live { " live" } else { "" };
             out.push_str(&format!(
-                "- {} {} reads {}\n",
+                "- {} {} reads {}{live}\n",
                 query.name, query.route, query.projection
             ));
         }
@@ -277,6 +280,17 @@ fn describe(app: &App, args: &[String]) -> Result<Output, String> {
         stdout: out,
         exit: 0,
     })
+}
+
+fn way1_note(force_off: bool, env_value: Option<&str>, from_env: bool) -> String {
+    if force_off {
+        return "--no-auto-migrate".to_owned();
+    }
+    match env_value {
+        None => "TRIAD_PROJECTION_AUTO_MIGRATE unset".to_owned(),
+        Some(value) if from_env => format!("TRIAD_PROJECTION_AUTO_MIGRATE={value}"),
+        Some(value) => format!("TRIAD_PROJECTION_AUTO_MIGRATE={value} is not on"),
+    }
 }
 
 fn run_check(app: &App, args: &[String]) -> Result<Output, String> {
@@ -304,11 +318,20 @@ fn run_check(app: &App, args: &[String]) -> Result<Output, String> {
             .map_err(|err| format!("--against {path} is not a triad catalog: {err}"))?;
         let breaking = triad_core::breaking_event_changes(&previous, &app.catalog());
         report.violations.extend(breaking);
-        report.violations.extend(triad_core::projection_changes(
-            &previous,
-            &app.catalog(),
-            !parsed.flag("--no-auto-migrate"),
-        ));
+        let force_off = parsed.flag("--no-auto-migrate");
+        let env_value = std::env::var("TRIAD_PROJECTION_AUTO_MIGRATE").ok();
+        let from_env = triad_core::projection_auto_migrate_enabled(env_value.as_deref());
+        let mut changes =
+            triad_core::projection_changes(&previous, &app.catalog(), !force_off && from_env);
+        let note = way1_note(force_off, env_value.as_deref(), from_env);
+        for violation in &mut changes {
+            if violation.kind == triad_core::ViolationKind::ProjectionRowChanged
+                && violation.message.contains("Way 1")
+            {
+                violation.message.push_str(&format!(" ({note})"));
+            }
+        }
+        report.violations.extend(changes);
         let strict = parsed.flag("--strict");
         let failed = report.violations.iter().any(|violation| {
             violation.severity == triad_core::Severity::Error

@@ -3,7 +3,7 @@
   "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "bank",
-  "model_hash": "fnv1a64:66cbdb429f5df47c",
+  "model_hash": "fnv1a64:aa54a9cc3136ce40",
   "aggregates": [
     {
       "name": "Account",
@@ -969,7 +969,8 @@
             "id": "acc-1"
           }
         }
-      ]
+      ],
+      "live": true
     }
   ]
 }

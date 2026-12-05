@@ -1,12 +1,13 @@
 //! The bank web app over an in-memory store.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt as _;
 use tower::ServiceExt as _;
-use triad_runtime::{MemoryStore, Runtime};
+use triad_runtime::{MemoryStore, ProjectionRunner, Runtime};
 
 fn runtime() -> Arc<Runtime<MemoryStore>> {
     Arc::new(Runtime::new(&bank::app(), MemoryStore::new()))
@@ -36,7 +37,9 @@ fn every_form_matches_the_catalog() {
 
 #[tokio::test]
 async fn open_deposit_and_withdraw_from_the_page() {
-    let app = bank_web::router(runtime());
+    let store = Arc::new(MemoryStore::new());
+    let app = bank_web::router(Arc::new(Runtime::new(&bank::app(), Arc::clone(&store))));
+    let runner = ProjectionRunner::new(&bank::app(), store);
     let (status, html) = send(
         &app,
         Request::get("/accounts/a1").body(Body::empty()).unwrap(),
@@ -44,6 +47,10 @@ async fn open_deposit_and_withdraw_from_the_page() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("Open account"), "{html}");
+    assert!(
+        html.contains("/accounts/a1/balance/live"),
+        "the page subscribes to the live balance query: {html}"
+    );
 
     let (_, sse) = send(
         &app,
@@ -53,20 +60,28 @@ async fn open_deposit_and_withdraw_from_the_page() {
         ),
     )
     .await;
-    assert!(sse.contains("$0.00"), "{sse}");
+    assert!(sse.contains("Account.Deposit"), "{sse}");
+    runner.catch_up().await.unwrap();
+    let balance = live_balance(&app).await;
+    assert!(balance.contains("$0.00"), "{balance}");
     let (_, sse) = send(
         &app,
         form("/accounts/a1/commands/Deposit", "amount_cents=1234"),
     )
     .await;
-    assert!(sse.contains("$12.34"), "{sse}");
-    let (_, sse) = send(
+    assert!(sse.contains("data-version=\"2\""), "{sse}");
+    runner.catch_up().await.unwrap();
+    let balance = live_balance(&app).await;
+    assert!(balance.contains("$12.34"), "{balance}");
+    let _ = send(
         &app,
         form("/accounts/a1/commands/Withdraw", "amount_cents=1500"),
     )
     .await;
-    assert!(sse.contains("-$2.66"), "{sse}");
-    assert!(sse.contains("amount negative"), "{sse}");
+    runner.catch_up().await.unwrap();
+    let balance = live_balance(&app).await;
+    assert!(balance.contains("-$2.66"), "{balance}");
+    assert!(balance.contains("amount negative"), "{balance}");
 
     let (_, sse) = send(
         &app,
@@ -75,6 +90,26 @@ async fn open_deposit_and_withdraw_from_the_page() {
     .await;
     assert!(sse.contains("account-a1-withdraw-error"), "{sse}");
     assert!(sse.contains("account.insufficient_funds"), "{sse}");
+}
+
+async fn live_balance(app: &axum::Router) -> String {
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/accounts/a1/balance/live")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut body = response.into_body();
+    let frame = tokio::time::timeout(Duration::from_secs(2), body.frame())
+        .await
+        .expect("a live-query frame")
+        .expect("the stream is open")
+        .expect("no body error");
+    String::from_utf8_lossy(frame.data_ref().expect("a data frame")).into_owned()
 }
 
 #[tokio::test]

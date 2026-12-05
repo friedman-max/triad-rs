@@ -416,6 +416,15 @@ pub fn looks_like_rename(changes: &[ColumnChange]) -> bool {
             .any(|change| matches!(change, ColumnChange::Add(_)))
 }
 
+/// `true` when the value of `TRIAD_PROJECTION_AUTO_MIGRATE` turns way 1 on.
+///
+/// `1`, `true`, `on`, and `yes` are on. Unset and anything else are off. The caller reads the
+/// environment; this crate does not.
+#[must_use]
+pub fn projection_auto_migrate_enabled(value: Option<&str>) -> bool {
+    matches!(value, Some("1" | "true" | "on" | "yes"))
+}
+
 /// Warnings (and, when way 1 is off, the SQL it would run) for projections whose row schema
 /// changed relative to `previous`.
 ///
@@ -950,6 +959,163 @@ mod tests {
         assert_eq!(
             columns.iter().find(|c| c.name == "label").unwrap().sql_type,
             "text"
+        );
+    }
+
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+    struct DocA {
+        n: i64,
+    }
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+    struct DocB {
+        n: i64,
+        extra: i64,
+    }
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+    struct DocC {
+        n: i64,
+        extra: i64,
+    }
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+    struct Named {
+        label: String,
+    }
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+    struct Renamed {
+        title: String,
+    }
+
+    impl Projection for DocA {
+        const NAME: &'static str = "Shape";
+        fn reads() -> &'static [&'static str] {
+            &["Item.Added"]
+        }
+        fn key(record: &RecordedEvent) -> Option<String> {
+            Some(record.stream_id.clone())
+        }
+        fn apply(row: Option<Self>, _: &RecordedEvent) -> Result<Option<Self>, String> {
+            Ok(row.or(Some(Self { n: 1 })))
+        }
+        fn scenarios() -> Vec<ProjectionScenario<Self>> {
+            Vec::new()
+        }
+    }
+    impl Projection for DocB {
+        const NAME: &'static str = "Shape";
+        fn reads() -> &'static [&'static str] {
+            &["Item.Added"]
+        }
+        fn key(record: &RecordedEvent) -> Option<String> {
+            Some(record.stream_id.clone())
+        }
+        fn apply(row: Option<Self>, _: &RecordedEvent) -> Result<Option<Self>, String> {
+            Ok(row.or(Some(Self { n: 1, extra: 0 })))
+        }
+        fn scenarios() -> Vec<ProjectionScenario<Self>> {
+            Vec::new()
+        }
+    }
+    impl Projection for DocC {
+        const NAME: &'static str = "Shape";
+        const VERSION: u32 = 2;
+        fn reads() -> &'static [&'static str] {
+            &["Item.Added"]
+        }
+        fn key(record: &RecordedEvent) -> Option<String> {
+            Some(record.stream_id.clone())
+        }
+        fn apply(row: Option<Self>, _: &RecordedEvent) -> Result<Option<Self>, String> {
+            Ok(row.or(Some(Self { n: 1, extra: 0 })))
+        }
+        fn scenarios() -> Vec<ProjectionScenario<Self>> {
+            Vec::new()
+        }
+    }
+    impl Projection for Named {
+        const NAME: &'static str = "Named";
+        fn storage() -> ProjectionStorage {
+            ProjectionStorage::Table { name: "named_rows" }
+        }
+        fn reads() -> &'static [&'static str] {
+            &["Item.Added"]
+        }
+        fn key(record: &RecordedEvent) -> Option<String> {
+            Some(record.stream_id.clone())
+        }
+        fn apply(row: Option<Self>, _: &RecordedEvent) -> Result<Option<Self>, String> {
+            Ok(row.or(Some(Self {
+                label: String::new(),
+            })))
+        }
+        fn scenarios() -> Vec<ProjectionScenario<Self>> {
+            Vec::new()
+        }
+    }
+    impl Projection for Renamed {
+        const NAME: &'static str = "Named";
+        fn storage() -> ProjectionStorage {
+            ProjectionStorage::Table { name: "named_rows" }
+        }
+        fn reads() -> &'static [&'static str] {
+            &["Item.Added"]
+        }
+        fn key(record: &RecordedEvent) -> Option<String> {
+            Some(record.stream_id.clone())
+        }
+        fn apply(row: Option<Self>, _: &RecordedEvent) -> Result<Option<Self>, String> {
+            Ok(row.or(Some(Self {
+                title: String::new(),
+            })))
+        }
+        fn scenarios() -> Vec<ProjectionScenario<Self>> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn projection_changes_says_which_way_and_calls_a_rename_a_drop_plus_an_add() {
+        let before = crate::App::new("t")
+            .projection::<DocA>(Lifecycle::Background)
+            .catalog();
+        let way1 = crate::App::new("t")
+            .projection::<DocB>(Lifecycle::Background)
+            .catalog();
+        let off = projection_changes(&before, &way1, false);
+        assert!(
+            off[0].message.contains("Way 1 is off") && off[0].message.contains("will not start"),
+            "{}",
+            off[0].message
+        );
+        let on = projection_changes(&before, &way1, true);
+        assert!(
+            on[0].message.contains("Way 1 will change the table"),
+            "{}",
+            on[0].message
+        );
+
+        let way2 = crate::App::new("t")
+            .projection::<DocC>(Lifecycle::Background)
+            .catalog();
+        let bumped = projection_changes(&before, &way2, false);
+        assert!(
+            bumped[0].message.contains("way 2") && bumped[0].message.contains("version 1 -> 2"),
+            "{}",
+            bumped[0].message
+        );
+
+        let named = crate::App::new("t")
+            .projection::<Named>(Lifecycle::Background)
+            .catalog();
+        let renamed = crate::App::new("t")
+            .projection::<Renamed>(Lifecycle::Background)
+            .catalog();
+        let rename = projection_changes(&named, &renamed, false);
+        assert!(
+            rename[0]
+                .message
+                .contains("a renamed field is a drop plus an add"),
+            "{}",
+            rename[0].message
         );
     }
 }

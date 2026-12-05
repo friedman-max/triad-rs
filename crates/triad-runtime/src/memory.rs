@@ -23,8 +23,11 @@ struct Inner {
     checkpoints: HashMap<String, u64>,
     idempotency: HashMap<(String, String, String), CachedCommand>,
     timers: Vec<TimerRow>,
-    /// Woken with the newest log position after every write that adds log records.
+    /// Woken with the newest log position after every write that adds log records,
+    /// and again after a projection batch commits. The value is a hint; listeners re-read.
     changes: tokio::sync::watch::Sender<u64>,
+    /// When set, writes do not wake `changes`. [`MemoryStore::wake`] still does.
+    silence_changes: bool,
     projection_meta: HashMap<(String, u32), ProjectionMeta>,
     projection_rows: HashMap<(String, u32, String), Value>,
     projection_aside: HashMap<(String, u32), Vec<AsideEvent>>,
@@ -54,6 +57,23 @@ impl MemoryStore {
         self.inner
             .lock()
             .map_err(|_| StoreError::Backend("memory store mutex poisoned".to_owned()))
+    }
+
+    /// When `false`, appends and projection commits do not wake [`Store::changes`] listeners.
+    /// [`wake`](Self::wake) still does. A live query re-runs on the next wake, so a dropped
+    /// notification does not leave it showing an old answer.
+    pub fn set_change_notifications(&self, enabled: bool) {
+        if let Ok(mut inner) = self.lock() {
+            inner.silence_changes = !enabled;
+        }
+    }
+
+    /// Wakes [`Store::changes`] listeners. The value is not a row: callers re-read.
+    pub fn wake(&self) {
+        if let Ok(inner) = self.lock() {
+            let current = *inner.changes.borrow();
+            inner.changes.send_replace(current);
+        }
     }
 }
 
@@ -105,9 +125,16 @@ fn push_recorded(
         });
     }
     if !events.is_empty() {
-        let head = u64::try_from(inner.log.len()).unwrap_or(u64::MAX);
-        inner.changes.send_replace(head);
+        wake_changes(inner);
     }
+}
+
+fn wake_changes(inner: &Inner) {
+    if inner.silence_changes {
+        return;
+    }
+    let head = u64::try_from(inner.log.len()).unwrap_or(u64::MAX);
+    inner.changes.send_replace(head);
 }
 
 impl Store for MemoryStore {
@@ -540,6 +567,10 @@ impl Store for MemoryStore {
         if commit.make_active {
             meta.active = true;
         }
+        // The log notify already fired when the events were appended. This second wake is
+        // how a live query learns the projection row moved. A missed one is still safe:
+        // the next wake re-runs the query against the current rows.
+        wake_changes(&inner);
         Ok(true)
     }
 

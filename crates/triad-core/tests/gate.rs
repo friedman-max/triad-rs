@@ -467,3 +467,55 @@ fn assert_passes_is_strict_and_fails_on_warnings_only() {
     assert!(err.is_err(), "assert_passes must fail a warnings-only app");
     triad_core::assert_passes_with(&app, CheckOptions::lenient());
 }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+struct NoScenario {
+    n: u32,
+}
+
+impl Projection for NoScenario {
+    const NAME: &'static str = "NoScenario";
+    fn reads() -> &'static [&'static str] {
+        &["Item.Added"]
+    }
+    fn key(record: &RecordedEvent) -> Option<String> {
+        Some(record.stream_id.clone())
+    }
+    fn apply(row: Option<Self>, _record: &RecordedEvent) -> Result<Option<Self>, String> {
+        Ok(row)
+    }
+    fn scenarios() -> Vec<ProjectionScenario<Self>> {
+        Vec::new()
+    }
+}
+
+#[test]
+fn gate_flags_a_projection_and_a_query_without_scenarios() {
+    let query = QueryDecl::new("Nope")
+        .reads::<NoScenario>()
+        .param("id")
+        .route("/nope/{id}")
+        .select(
+            |rows: &std::collections::BTreeMap<String, NoScenario>,
+             _params: &serde_json::Map<String, serde_json::Value>| {
+                rows.values().next().cloned().ok_or(QueryError::NotFound)
+            },
+        );
+    let app = App::new("gate")
+        .projection::<NoScenario>(Lifecycle::Background)
+        .query(query);
+    let report = check(&app, CheckOptions::lenient());
+    assert!(!report.passed);
+    assert!(
+        report
+            .violations
+            .iter()
+            .any(|violation| violation.kind == ViolationKind::ProjectionWithoutScenario)
+    );
+    assert!(
+        report
+            .violations
+            .iter()
+            .any(|violation| violation.kind == ViolationKind::QueryWithoutScenario)
+    );
+}

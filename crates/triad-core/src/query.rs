@@ -71,6 +71,8 @@ pub struct QueryDecl {
     has_select: bool,
     /// Parameter whose value is the row key. `None` reads every row.
     by_key: Option<&'static str>,
+    /// When set, a page can subscribe and be pushed a new answer.
+    live: bool,
 }
 
 impl Clone for QueryDecl {
@@ -87,6 +89,7 @@ impl Clone for QueryDecl {
             select: Arc::clone(&self.select),
             has_select: self.has_select,
             by_key: self.by_key,
+            live: self.live,
         }
     }
 }
@@ -120,7 +123,18 @@ impl QueryDecl {
             }),
             has_select: false,
             by_key: None,
+            live: false,
         }
+    }
+
+    /// Marks the query live: a page can subscribe and be sent a new answer when the rows change.
+    ///
+    /// The subscription is a wake-up, not a row. The page re-runs the query, so a missed wake
+    /// still leaves the next answer current.
+    #[must_use]
+    pub fn live(mut self) -> Self {
+        self.live = true;
+        self
     }
 
     /// The parameter that is the projection row key.
@@ -256,6 +270,11 @@ impl QueryDecl {
         self.by_key
     }
 
+    /// `true` after [`live`](Self::live).
+    pub fn is_live(&self) -> bool {
+        self.live
+    }
+
     /// Folds events into rows with the projection this query reads.
     ///
     /// # Errors
@@ -315,6 +334,7 @@ impl QueryDecl {
                     params: scenario.params.clone(),
                 })
                 .collect(),
+            live: self.live,
         }
     }
 }
@@ -337,6 +357,9 @@ pub struct QueryModel {
     pub result_schema: Value,
     /// Scenarios.
     pub scenarios: Vec<QueryScenarioModel>,
+    /// [`QueryDecl::live`] was set. Absent in a catalog written before live queries means false.
+    #[serde(default)]
+    pub live: bool,
 }
 
 /// A query parameter in the catalog.
@@ -594,5 +617,11 @@ mod tests {
             );
         let results = query.run_scenarios("cargo test");
         assert!(results[0].passed, "{:?}", results[0].failures);
+        assert!(!query.is_live());
+        let model = query.model();
+        assert!(!model.live);
+        let live = query.live();
+        assert!(live.is_live());
+        assert!(live.model().live);
     }
 }

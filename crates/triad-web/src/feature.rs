@@ -5,22 +5,24 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use maud::{Markup, html};
+use serde_json::{Map, Value};
+use triad_core::Lifecycle;
 use triad_core::catalog::Catalog;
 use triad_core::{Aggregate, Ctx};
-use triad_http::Shared;
-use triad_runtime::{ExecError, ExecuteOptions, RetryPolicy, Store};
+use triad_http::{Problem, QueryRoute, Shared};
+use triad_runtime::{ExecError, ExecuteOptions, QueryExecError, RetryPolicy, Store};
 
 use crate::Shutdown;
 use crate::forms::{
     FormProblem, IDEMPOTENCY_FIELD, check_forms, decode_command, dev_note, form_dom_id, key_input,
     path_segment,
 };
-use crate::live::{Hub, Render};
+use crate::live::{Hub, QueryHub, Render, WatchQuery};
 use crate::sse::{Mode, PatchElements, patch_elements};
 
 /// What a view gets: the aggregate's id, its current state and version.
@@ -627,6 +629,8 @@ fn error_page(status: StatusCode, message: &str, dev: &str) -> Response {
 pub struct WebApp<S> {
     runtime: Shared<S>,
     hub: Arc<Hub<S>>,
+    query_hub: Arc<QueryHub<S>>,
+    live: Vec<MountedLive<S>>,
     router: Router<Shared<S>>,
     extra: Router,
     checks: Vec<Check>,
@@ -634,20 +638,58 @@ pub struct WebApp<S> {
     shutdown: Shutdown,
 }
 
+/// Renders one live query: the element id to patch, the parameters, and the JSON answer
+/// (`None` when the query returns not found).
+pub type QueryView = Arc<dyn Fn(String, Map<String, Value>, Option<Value>) -> Markup + Send + Sync>;
+
+struct MountedLive<S> {
+    route: QueryRoute<S>,
+    view: Option<QueryView>,
+}
+
 impl<S: Store + 'static> WebApp<S> {
     /// An app over the shared runtime (the same `Arc` you pass to `triad-http`, if any).
     pub fn new(runtime: Shared<S>) -> Self {
         let shutdown = Shutdown::new();
         let hub = Hub::new(Arc::clone(&runtime), shutdown.clone());
+        let query_hub = QueryHub::new(Arc::clone(&runtime), shutdown.clone());
         Self {
             runtime,
             hub,
+            query_hub,
+            live: Vec::new(),
             router: Router::new(),
             extra: Router::new(),
             checks: Vec::new(),
             mounted: Vec::new(),
             shutdown,
         }
+    }
+
+    /// Mounts `GET {route}/live` for one catalog query. A query marked `.live()` is not
+    /// mounted until the app calls this. [`authorize`](QueryRoute::authorize) and
+    /// [`scope`](QueryRoute::scope) run on every connection, before the subscription is keyed.
+    ///
+    /// The answer is JSON inside a `<pre>`. [`live_query_rendered`](Self::live_query_rendered)
+    /// draws it instead.
+    #[must_use]
+    pub fn live_query(mut self, route: QueryRoute<S>) -> Self {
+        self.live.push(MountedLive { route, view: None });
+        self
+    }
+
+    /// [`live_query`](Self::live_query) with a view. The closure receives the element id, the
+    /// parameters after scope, and the JSON answer (`None` when the query returns not found).
+    #[must_use]
+    pub fn live_query_rendered<F>(mut self, route: QueryRoute<S>, render: F) -> Self
+    where
+        F: Fn(String, Map<String, Value>, Option<Value>) -> Markup + Send + Sync + 'static,
+    {
+        self.live.push(MountedLive {
+            route,
+            view: Some(Arc::new(render)),
+        });
+        self
     }
 
     /// Mounts a feature.
@@ -744,10 +786,298 @@ impl<S: Store + 'static> WebApp<S> {
     /// The router: features, `/_triad/web/*` assets, and (debug builds) auto-reload.
     pub fn build(self) -> Router {
         let assets = crate::assets::routes(self.shutdown.subscribe());
+        let queries = live_query_routes(&self.runtime, &self.query_hub, self.live);
         self.router
+            .merge(queries)
             .with_state(self.runtime)
             .merge(self.extra)
             .merge(assets)
             .layer(axum::middleware::from_fn(crate::security::layer))
+    }
+}
+
+fn live_query_routes<S: Store + 'static>(
+    runtime: &Shared<S>,
+    hub: &Arc<QueryHub<S>>,
+    mounted: Vec<MountedLive<S>>,
+) -> Router<Shared<S>> {
+    let mut router = Router::new();
+    for mount in mounted {
+        let name = mount.route.name().to_owned();
+        let Some(model) = runtime
+            .catalog()
+            .queries
+            .iter()
+            .find(|query| query.name == name)
+        else {
+            tracing::warn!(query = %name, "live query is not in the catalog; it was not mounted");
+            continue;
+        };
+        let projection = runtime
+            .catalog()
+            .projections
+            .iter()
+            .find(|projection| projection.name == model.projection);
+        let on_request =
+            projection.is_some_and(|projection| projection.lifecycle == Lifecycle::OnRequest);
+        let reads = projection
+            .map(|projection| aggregates_read(&projection.reads))
+            .unwrap_or_default();
+        let projection_name = model.projection.clone();
+        let declared: Vec<String> = model
+            .params
+            .iter()
+            .map(|param| param.name.clone())
+            .collect();
+        let template = format!("{}/live", model.route.trim_end_matches('/'));
+        let hub = Arc::clone(hub);
+        let path = template.clone();
+        let call = LiveCall {
+            name,
+            template: path,
+            declared,
+            projection: projection_name,
+            on_request,
+            reads,
+            view: mount.view,
+            route: mount.route,
+        };
+        router = router.route(
+            &template,
+            get(move |state, request: Request| {
+                serve_live_query(Arc::clone(&hub), call.clone(), state, request)
+            }),
+        );
+    }
+    router
+}
+
+fn aggregates_read(reads: &[String]) -> Vec<String> {
+    let mut names = Vec::new();
+    for read in reads {
+        let name = read.split('.').next().unwrap_or(read);
+        if !names.iter().any(|have: &String| have == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
+struct LiveCall<S> {
+    name: String,
+    template: String,
+    declared: Vec<String>,
+    projection: String,
+    on_request: bool,
+    reads: Vec<String>,
+    view: Option<QueryView>,
+    route: QueryRoute<S>,
+}
+
+impl<S> Clone for LiveCall<S> {
+    fn clone(&self) -> Self {
+        Self {
+            name: self.name.clone(),
+            template: self.template.clone(),
+            declared: self.declared.clone(),
+            projection: self.projection.clone(),
+            on_request: self.on_request,
+            reads: self.reads.clone(),
+            view: self.view.clone(),
+            route: self.route.clone(),
+        }
+    }
+}
+
+async fn serve_live_query<S: Store + 'static>(
+    hub: Arc<QueryHub<S>>,
+    call: LiveCall<S>,
+    State(runtime): State<Shared<S>>,
+    request: Request,
+) -> Response {
+    let headers = request.headers().clone();
+    if let Err(problem) = call.route.authorize_request(&headers) {
+        return problem.into_response();
+    }
+    let path = request.uri().path().to_owned();
+    let query = request.uri().query().map(str::to_owned);
+    let mut params = query_params(&call.template, &path, query.as_deref());
+    if let Some(unknown) = params
+        .keys()
+        .find(|key| !call.declared.iter().any(|name| name == *key))
+    {
+        return Problem::new(
+            StatusCode::BAD_REQUEST,
+            "triad.query",
+            format!("unknown parameter `{unknown}`"),
+        )
+        .into_response();
+    }
+    if let Err(problem) = call.route.scope_params(&headers, &mut params) {
+        return problem.into_response();
+    }
+    let element_id = crate::query_element_id_map(&call.name, &params);
+    let render: Render = {
+        let runtime = Arc::clone(&runtime);
+        let name = call.name.clone();
+        let params = params.clone();
+        let element_id = element_id.clone();
+        let view = call.view.clone();
+        Arc::new(move || {
+            let runtime = Arc::clone(&runtime);
+            let name = name.clone();
+            let params = params.clone();
+            let element_id = element_id.clone();
+            let view = view.clone();
+            Box::pin(async move {
+                let markup = match runtime.query(&name, &Value::Object(params.clone())).await {
+                    Ok(value) => paint(&name, &element_id, &params, Some(value), &view),
+                    Err(QueryExecError::NotFound) => {
+                        paint(&name, &element_id, &params, None, &view)
+                    }
+                    Err(error) => html! {
+                        div id=(element_id) class="triad-query" data-query=(name) {
+                            p class="triad-error" { (live_query_error_text(&error)) }
+                        }
+                    },
+                };
+                Some(patch_elements(&markup.into_string()))
+            })
+        })
+    };
+    hub.start().await;
+    let spec = WatchQuery {
+        key: hub_key(&call.name, &params),
+        projection: call.projection,
+        on_request: call.on_request,
+        reads: call.reads,
+    };
+    let (entry, is_new) = match hub.watch(spec, render) {
+        Ok(found) => found,
+        Err(()) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    };
+    if is_new && !entry.refresh().await {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    crate::live::stream(entry, &headers, hub.subscribe())
+}
+
+/// Subscription key: the query name and the parameters after scope, as JSON with sorted keys.
+/// A hyphen inside a value cannot collide with a second parameter.
+fn hub_key(name: &str, params: &Map<String, Value>) -> String {
+    let mut keys: Vec<&String> = params.keys().collect();
+    keys.sort();
+    let ordered: Map<String, Value> = keys
+        .into_iter()
+        .map(|key| (key.clone(), params[key].clone()))
+        .collect();
+    format!(
+        "{name}\n{}",
+        serde_json::to_string(&Value::Object(ordered)).unwrap_or_default()
+    )
+}
+
+fn live_query_error_text(error: &QueryExecError) -> String {
+    if matches!(error, QueryExecError::Rebuilding { .. }) {
+        return "This answer is updating.".to_owned();
+    }
+    if cfg!(debug_assertions) {
+        error.to_string()
+    } else {
+        "This answer could not be loaded. Try again shortly.".to_owned()
+    }
+}
+
+fn paint(
+    name: &str,
+    element_id: &str,
+    params: &Map<String, Value>,
+    result: Option<Value>,
+    view: &Option<QueryView>,
+) -> Markup {
+    if let Some(view) = view {
+        return view(element_id.to_owned(), params.clone(), result);
+    }
+    html! {
+        div id=(element_id) class="triad-query" data-query=(name) {
+            @if let Some(value) = result {
+                pre { (value) }
+            } @else {
+                p { "not found" }
+            }
+        }
+    }
+}
+
+fn query_params(template: &str, path: &str, query: Option<&str>) -> Map<String, Value> {
+    let mut params = Map::new();
+    let template_parts: Vec<&str> = template.split('/').collect();
+    let path_parts: Vec<&str> = path.split('/').collect();
+    if template_parts.len() == path_parts.len() {
+        for (pattern, value) in template_parts.iter().zip(path_parts.iter()) {
+            if let Some(name) = pattern
+                .strip_prefix('{')
+                .and_then(|rest| rest.strip_suffix('}'))
+            {
+                params.insert(name.to_owned(), Value::String(percent_decode(value)));
+            }
+        }
+    }
+    if let Some(query) = query {
+        if let Ok(pairs) = serde_urlencoded::from_str::<Vec<(String, String)>>(query) {
+            for (key, value) in pairs {
+                // Datastar appends `?datastar={}` to the GET that opens the stream.
+                // It is not a query parameter.
+                if key == "datastar" {
+                    continue;
+                }
+                params.entry(key).or_insert(Value::String(value));
+            }
+        }
+    }
+    params
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).unwrap_or("");
+            if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                out.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod live_query_tests {
+    use super::*;
+    use serde_json::{Map, json};
+
+    #[test]
+    fn hub_keys_do_not_confuse_a_hyphen_with_two_parameters() {
+        let mut one = Map::new();
+        one.insert("a".into(), json!("x-b-y"));
+        let mut two = Map::new();
+        two.insert("a".into(), json!("x"));
+        two.insert("b".into(), json!("y"));
+        assert_ne!(hub_key("Q", &one), hub_key("Q", &two));
+    }
+
+    #[test]
+    fn a_rebuilding_query_says_it_is_updating() {
+        let text = live_query_error_text(&QueryExecError::Rebuilding {
+            projection: "Balance".into(),
+            active_version: 1,
+        });
+        assert_eq!(text, "This answer is updating.");
     }
 }

@@ -1,6 +1,6 @@
 # ADR 0004: Migrations: what changes the database, and who does it
 
-- **Status:** Accepted. Built. Rule 3 still waits on #23.
+- **Status:** Accepted. Built. Rule 3 is the projection-table behaviour in [ADR 0003](0003-the-read-side.md) (way 1 and way 2), covered by the projection tests. A CI job that runs the previous release's Postgres tests still waits on release tags.
 - **Date:** 2026-12-04
 
 ## Why
@@ -66,11 +66,9 @@ model snapshot test) fails if an event changes shape without one.
 Rules 1, 2 and 4 already work this way. The two rules marked **new** are in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#adding-a-triad-rs-migration) (#27). `scripts/check.sh`
 refuses non-additive SQL in a migration added after the baseline, unless the file carries the
-reviewed marker, and a test keeps the checksum of every released migration (#28). Still open:
-
-- rule 3 is built under ADR 0003 (#23);
-- a CI job that runs the previous release's Postgres tests against the new schema (#28). It
-  needs the `v0.1.0` and `v0.2.0` tags, which do not exist yet.
+reviewed marker, and a test keeps the checksum of every released migration (#28). Still open: a CI job that runs the previous release's Postgres tests against the new schema
+(#28). It needs the `v0.1.0` and `v0.2.0` tags, which do not exist yet. Rule 3 is built
+(ADR 0003): way 1 and way 2, tested in `triad-store-postgres`.
 
 **Done when:** the contributor guide states the rules for new triad-rs migrations, and the docs
 above link here.

@@ -224,6 +224,40 @@ A lost `triad.conflict` replaces the view with the state that was saved. The val
 typed are discarded. If that state still shows the form, the message goes in the form's
 error slot. If the form is gone, the message is placed at the top of the view.
 
+## Live queries
+
+A declared query marked `.live()` can push its answer the same way. The page renders
+[`query_host`](../crates/triad-web/src/lib.rs) for the query's route plus `/live`. One task per
+app wakes on `Store::changes` — a log append, and again when a projection batch commits —
+re-runs `Runtime::query`, and sends the markup through the same SSE writer. The wake is not a
+row. If one is missed, or two arrive as one, the next run reads the rows as they are now, so
+the page ends current. A reconnect's first event is that current answer.
+
+The same `WebApp::shutdown_handle` that ends a live view ends a live query. The first Ctrl-C
+or SIGTERM closes both, so an open balance tab does not keep `serve` running.
+
+`examples/bank-web` draws the account balance from the `Balance` query this way, and runs a
+`ProjectionRunner` so the row exists. The forms on the same page stay the aggregate's live view.
+
+```rust
+WebApp::new(runtime).live_query_rendered(
+    QueryRoute::new("Balance"),
+    |element_id, _params, result| {
+        let text = result
+            .as_ref()
+            .map(|row| row.to_string())
+            .unwrap_or_default();
+        html! { div id=(element_id) { (text) } }
+    },
+);
+```
+
+`QueryDecl::live()` records that the query can be subscribed to. The route exists only after
+`WebApp::live_query` or `live_query_rendered`. Those take a [`QueryRoute`](../crates/triad-http/src/api.rs),
+so `authorize` and `scope` run on every connection before the subscription is keyed. The element
+id comes from `query_element_id`, and the path from `live_query_path`. A parameter the query
+does not declare is rejected.
+
 ## Security
 
 - **Content-Security-Policy** on every response. Scripts come only from this origin. It allows

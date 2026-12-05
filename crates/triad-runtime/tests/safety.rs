@@ -248,6 +248,52 @@ async fn a_renamed_stored_event_is_upcast() {
     assert_eq!(loaded.state.label, "yearly");
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+struct Seen {
+    payload: String,
+}
+
+impl triad_core::Projection for Seen {
+    const NAME: &'static str = "Seen";
+    fn reads() -> &'static [&'static str] {
+        &["Sub.Started"]
+    }
+    fn key(record: &triad_core::RecordedEvent) -> Option<String> {
+        Some(record.stream_id.clone())
+    }
+    fn apply(
+        _row: Option<Self>,
+        record: &triad_core::RecordedEvent,
+    ) -> Result<Option<Self>, String> {
+        Ok(Some(Self {
+            payload: record.payload.to_string(),
+        }))
+    }
+    fn scenarios() -> Vec<triad_core::ProjectionScenario<Self>> {
+        Vec::new()
+    }
+}
+
+#[tokio::test]
+async fn a_declared_projection_sees_upcast_events() {
+    let store = std::sync::Arc::new(MemoryStore::new());
+    store
+        .append_writes("Sub", "s-up", 0, &[old_started()])
+        .await
+        .unwrap();
+    let app = app().projection::<Seen>(triad_core::Lifecycle::Background);
+    triad_runtime::ProjectionRunner::new(&app, std::sync::Arc::clone(&store))
+        .catch_up()
+        .await
+        .unwrap();
+    let rows = store.projection_rows("Seen", 1, None).await.unwrap();
+    let payload = rows[0].1["payload"].as_str().unwrap_or("");
+    assert!(
+        payload.contains("discount_pct"),
+        "apply must see the upcast event, got {payload}"
+    );
+}
+
 #[tokio::test]
 async fn a_missing_required_field_without_an_upcaster_is_corrupt_and_unsaved() {
     let store = MemoryStore::new();

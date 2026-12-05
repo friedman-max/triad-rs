@@ -60,7 +60,7 @@ pub use policy::{Intent, Policy, PolicyContext, fold_log};
 pub use projection::{
     AsideEvent, AsideStatus, PrepareOutcome, ProjectionCommit, ProjectionError, ProjectionMeta,
     ProjectionRunner, ProjectionView, QueryExecError, StepReport, TableMigrate, execute_query,
-    migration_sql,
+    migration_sql, older_versions,
 };
 pub use runtime::{ExecError, ExecuteOptions, Executed, Loaded, RetryPolicy, Runtime};
 pub use store::{

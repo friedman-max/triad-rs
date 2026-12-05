@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
 use std::time::Duration;
 
+use tracing::Instrument;
+
 use serde_json::{Map, Value};
 use triad_core::projection::{
     change_sql, diff_columns, looks_like_rename, schema_columns, versioned_table,
@@ -357,13 +359,45 @@ impl<S: Store + Clone + Send + Sync + 'static> ProjectionRunner<S> {
 
     /// Reads `TRIAD_PROJECTION_AUTO_MIGRATE`. Unset means off. `1`, `true`, `on`, and `yes` turn
     /// safe column adds on. They do not turn column drops on; that is [`allow_drop_columns`](Self::allow_drop_columns).
+    /// `check --against` uses the same switch.
     #[must_use]
     pub fn auto_migrate_from_env(self) -> Self {
-        let enabled = match std::env::var("TRIAD_PROJECTION_AUTO_MIGRATE") {
-            Ok(value) => matches!(value.as_str(), "1" | "true" | "on" | "yes"),
-            Err(_) => false,
-        };
-        self.auto_migrate(enabled)
+        self.auto_migrate(projection_auto_migrate_from_env())
+    }
+
+    /// How far this code's version has folded.
+    ///
+    /// A [`Store::changes`](crate::Store::changes) wake does not carry the row. Live queries
+    /// re-run after this position moves; a missed wake still leaves the next query current.
+    ///
+    /// # Errors
+    /// Store failures, or the projection is not registered.
+    pub async fn folded_to(&self, name: &str) -> Result<u64, ProjectionError> {
+        let projection = self.find(name)?;
+        let metas = self.store.projection_metas(name).await?;
+        Ok(metas
+            .iter()
+            .find(|meta| meta.version == projection.version)
+            .map(|meta| meta.position)
+            .unwrap_or(0))
+    }
+
+    async fn warn_stale(&self) {
+        for projection in &self.projections {
+            if projection.lifecycle == Lifecycle::OnRequest {
+                continue;
+            }
+            match self.stale_versions(projection.name).await {
+                Ok(stale) if !stale.is_empty() => {
+                    tracing::warn!(
+                        projection = projection.name,
+                        versions = ?stale,
+                        "projection has leftover versions; drop those tables when you are ready"
+                    );
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Id stored on the progress row.
@@ -451,6 +485,7 @@ impl<S: Store + Clone + Send + Sync + 'static> ProjectionRunner<S> {
         &self,
         mut shutdown: impl Future<Output = ()> + Unpin,
     ) -> Result<(), ProjectionError> {
+        self.warn_stale().await;
         let mut changes = self.store.changes();
         loop {
             if let Err(error) = self.catch_up().await {
@@ -818,7 +853,17 @@ impl<S: Store + Clone + Send + Sync + 'static> ProjectionRunner<S> {
                 }
                 break;
             }
-            let commit = fold_batch(
+            let span = tracing::info_span!(
+                "triad.projection",
+                projection = projection.name,
+                version = plan.version,
+                from = position,
+                to = tracing::field::Empty,
+                applied = tracing::field::Empty,
+                set_aside = tracing::field::Empty,
+                outcome = tracing::field::Empty,
+            );
+            let commit = match fold_batch(
                 &self.store,
                 projection,
                 plan,
@@ -828,11 +873,39 @@ impl<S: Store + Clone + Send + Sync + 'static> ProjectionRunner<S> {
                 &self.declarations,
                 &self.holder,
             )
-            .await?;
-            if !self.store.projection_commit(&commit).await? {
+            .instrument(span.clone())
+            .await
+            {
+                Ok(commit) => commit,
+                Err(error) => {
+                    record_batch(&span, position, 0, 0, "error");
+                    return Err(error);
+                }
+            };
+            let set_aside = commit
+                .aside
+                .iter()
+                .filter(|event| event.status != AsideStatus::Dropped)
+                .count();
+            if !self
+                .store
+                .projection_commit(&commit)
+                .instrument(span.clone())
+                .await?
+            {
+                record_batch(&span, position, 0, set_aside, "conflict");
                 continue;
             }
-            applied += u32::try_from(records.len()).unwrap_or(u32::MAX);
+            let read = u32::try_from(records.len()).unwrap_or(u32::MAX);
+            // Events set aside were read and not folded into a row.
+            let folded = read.saturating_sub(u32::try_from(set_aside).unwrap_or(read));
+            let outcome = if set_aside > 0 {
+                "set_aside"
+            } else {
+                "applied"
+            };
+            record_batch(&span, commit.new_position, folded, set_aside, outcome);
+            applied += read;
             if one_batch {
                 break;
             }
@@ -1391,13 +1464,34 @@ fn aside_from(record: &LogRecord, message: &str, status: AsideStatus) -> AsideEv
     }
 }
 
-/// Versions stored beside the one this code writes.
+fn record_batch(
+    span: &tracing::Span,
+    to: u64,
+    applied: u32,
+    set_aside: usize,
+    outcome: &'static str,
+) {
+    span.record("to", to);
+    span.record("applied", applied);
+    span.record("set_aside", u64::try_from(set_aside).unwrap_or(u64::MAX));
+    span.record("outcome", outcome);
+}
+
+/// Versions stored beside this code that are older than `code_version`.
+///
+/// A newer version is a rebuild this process has not caught up to. It is not leftover, and
+/// dropping its table would throw away the rows being built.
 pub fn older_versions(code_version: u32, metas: &[ProjectionMeta]) -> Vec<u32> {
     metas
         .iter()
         .map(|meta| meta.version)
-        .filter(|version| *version != code_version)
+        .filter(|version| *version < code_version)
         .collect()
+}
+
+fn projection_auto_migrate_from_env() -> bool {
+    let value = std::env::var("TRIAD_PROJECTION_AUTO_MIGRATE").ok();
+    triad_core::projection_auto_migrate_enabled(value.as_deref())
 }
 
 /// SQL way 1 would run to turn `have` into `want`.

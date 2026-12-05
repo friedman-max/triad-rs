@@ -198,6 +198,13 @@ impl PostgresStore {
             tx.rollback().await.map_err(backend)?;
             return Ok(false);
         }
+        // Same channel as a log append, so a live query wakes after the rows are visible.
+        // Every log follower wakes too. A separate channel is the follow-up if that shows
+        // up in profiles. Delivered on commit. A missed NOTIFY is caught by the next wake.
+        sqlx::query("SELECT pg_notify('triad_log', '')")
+            .execute(&mut *tx)
+            .await
+            .map_err(backend)?;
         tx.commit().await.map_err(backend)?;
         Ok(true)
     }

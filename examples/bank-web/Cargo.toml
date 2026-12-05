@@ -12,6 +12,7 @@ role = "adapter"
 
 [dependencies]
 bank = { path = "../bank" }
+serde_json.workspace = true
 triad-core.workspace = true
 triad-runtime.workspace = true
 triad-http.workspace = true

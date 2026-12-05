@@ -1,6 +1,6 @@
 # CQRS and read models: triad-rs next to Marten, Wolverine and Axon
 
-This page answers issue #4: how triad-rs handles the write side, the read side and the messaging around them, and which ideas from Marten, Wolverine (.NET) and Axon Framework / Axon Server (JVM) it already has, should copy, should adapt, or should skip. The status column is checked against the code on 2026-12-04. "Proposed" APIs are **design only**: none of them is built, and none should be built without a decision ([status.md](status.md) is the source of truth for what exists).
+This page answers issue #4: how triad-rs handles the write side, the read side and the messaging around them, and which ideas from Marten, Wolverine (.NET) and Axon Framework / Axon Server (JVM) it already has, should copy, should adapt, or should skip. The status column is checked against the code on 2026-12-04. Sections 3.1–3.3 are built, with the differences named there (`Lifecycle::Inline` is still refused). Sections 3.4–3.7 are still design only. [status.md](status.md) is what exists.
 
 Status legend: **has it** (works today, tested), **partial** (exists in a smaller form; the gap is named), **missing**.
 
@@ -19,17 +19,17 @@ Status legend: **has it** (works today, tested), **partial** (exists in a smalle
 | Event upcasting | Axon, Marten | **has it**. `EventDecl::version(n).upcast_from(n-1, f)`, applied on load; `check --against` refuses a breaking change without an upcaster chain | `triad-core::evolution`, [patterns.md](patterns.md#event-evolution) |
 | Snapshots | Marten, Axon | **partial**. In-memory state cache per process. No persisted snapshot | `Runtime::with_state_cache` |
 | Dynamic Consistency Boundaries (one decision over events selected by tags, not one stream) | Axon Framework 5 | **missing**. One decision = one aggregate stream. Set rules are modelled as their own aggregate ([patterns.md](patterns.md#commands-that-need-data-from-elsewhere)) | — |
-| Three message types: commands, events, queries | Axon | **partial**. Commands and events are declared and checked; queries are not a concept | `Declaration` |
+| Three message types: commands, events, queries | Axon | **has it**. Commands, events and queries are declared and checked. There is no query bus: a query is a `QueryDecl` you call, or mount with `Api::query` | `QueryDecl` |
 
 ### Read side
 
 | Concept | Where it comes from | triad-rs | Where in the code |
 |---|---|---|---|
-| Async projections run by a daemon, with checkpoints | Marten async daemon, Axon tracking processors | **has it**. `ProjectionRunner` holds one advisory lock per projection across processes, commits rows with the checkpoint, sets a failing event aside, and wakes on `Store::changes`. `project()` remains for a fold that is not a declared row | `crates/triad-runtime/src/projection.rs` |
+| Async projections run by a daemon, with checkpoints | Marten async daemon, Axon tracking processors | **has it**. `ProjectionRunner` holds one advisory lock per projection across processes, commits rows with the checkpoint, sets a failing event aside, wakes on `Store::changes`, and records each batch in a `triad.projection` span. Leftover versions are listed on `GET /_triad/projections`. `project()` remains for a fold that is not a declared row | `crates/triad-runtime/src/projection.rs` |
 | Rebuild / replay a projection | Marten rebuild, Axon `resetTokens` | **has it**. Way 2 (bump `VERSION`) rebuilds beside the old rows and switches when caught up. Way 1 replays in place after a table change and is off unless opted in | `ProjectionRunner` |
-| Inline projections (same transaction as the events) | Marten | **missing**. `Lifecycle::Inline` is refused at registration. Sharing the command transaction would mean changing the append this release leaves alone, and a fold after that commit can report an error for a command that already took effect | `App::projection` |
-| Live projections (fold on demand, nothing stored) | Marten | **has it**. `Lifecycle::OnRequest` folds the log when a query runs and returns a fold error instead of dropping the row. A page that keeps streaming updates (#25) is not built. The fold stops after 10000 events | `Projection` |
-| Declared read models and queries (`@QueryHandler`, Marten documents) | Axon, Marten | **has it**. A projection and a `QueryDecl` are in the catalog and have scenarios. HTTP exposure is a separate `Api::query` / `query_route` (authorize and parameter scope). `describe --openapi` lists declared queries; the server document lists mounted ones. No query bus, and no live subscription query | `QueryDecl`, `triad-http` |
+| Inline projections (same transaction as the events) | Marten | **missing**. `Lifecycle::Inline` is refused at registration. The fold is not inside the append transaction. A fold after that commit can report an error for a command that already took effect, and the gap-tolerant log makes a correct inline checkpoint a second write protocol | `App::projection` |
+| Live projections (fold on demand, nothing stored) | Marten | **has it**. `Lifecycle::OnRequest` folds the log when a query runs and returns a fold error instead of dropping the row. A live query (`QueryDecl::live`) re-runs on `Store::changes` and pushes the answer over SSE. The fold stops after 10000 events | `Projection`, `triad-web` |
+| Declared read models and queries (`@QueryHandler`, Marten documents) | Axon, Marten | **has it**. A projection and a `QueryDecl` are in the catalog and have scenarios. HTTP exposure is a separate `Api::query` / `query_route` (authorize and parameter scope). `describe --openapi` lists declared queries; the server document lists mounted ones. No query bus. A live query pushes updates over SSE; the wake is not a delta | `QueryDecl`, `triad-http`, `triad-web` |
 | Time travel (state as of a version or time) | Axon, Marten (`AggregateStreamAsync(version:)`) | **missing** as an API; the data is there (`load_enriched` returns every event with its version) | — |
 
 ### Messaging
@@ -47,7 +47,7 @@ Status legend: **has it** (works today, tested), **partial** (exists in a smalle
 
 ## 2. What exists after the last branch, exactly
 
-Declared projections, the runner and queries are in [status.md](status.md) and [patterns.md](patterns.md). `Lifecycle::Inline` is not one of them. The bullets below are the older `project` / policy / timer behavior, which is still in the runtime.
+Declared projections, the runner, queries and live queries are in [status.md](status.md) and [patterns.md](patterns.md). `Lifecycle::Inline` is not one of them. The bullets below are the older `project` / policy / timer behavior, which is still in the runtime.
 
 - **Projection runner.** `project` is a single-step function: read up to `batch` records after the checkpoint, call `apply` for each, write the checkpoint. `apply` is synchronous and infallible (`FnMut(&LogRecord)`), so a projection that writes to a database must buffer and write before the next step, or use `fold_log` and write the result itself. Restart-safe and at-least-once: a crash between `apply` and the checkpoint re-applies the batch. Since the commit-order fix, the runner can trust positions: it never skips a record.
 - **Policies.** A `Policy` names its source aggregate (`type Source`) and implements `react(&event, &PolicyContext) -> Vec<Intent>` with the decoded event and its metadata, stream id, event id and position. `drive_policy` reads the log after the policy's checkpoint, calls `react` for the source aggregate's events, hands each intent to your `dispatch` callback, and writes the checkpoint after every record that produced an intent (and once at the end of the page). Events are upcast before `react` sees them; a `project` callback gets the same with `decode_record::<A>`. A failing dispatch stops the drive at that record (`DriveError::Dispatch`), so the record is retried next time. Dedupe is your job: pass the source `event_id` as the idempotency key when a duplicate command would do harm (`crates/triad-runtime/tests/dunning.rs` does).
@@ -59,6 +59,8 @@ Declared projections, the runner and queries are in [status.md](status.md) and [
 Each proposal keeps the triad-rs rules: declared up front, visible in the catalog, scenario-testable without IO, and checked by the gate.
 
 ### 3.1 Projections as declared, pure folds (inline, async, live)
+
+Built, as `Projection` with `Lifecycle::Background` and `Lifecycle::OnRequest`. `Lifecycle::Inline` is refused at registration (see the table above). The sketch below is the shape that shipped, except `Inline` / `Async` / `Live` are `Background` and `OnRequest`.
 
 ```rust
 /// One row per key, folded from events. Pure, like `evolve`.
@@ -83,6 +85,8 @@ App::new("bank")
 
 ### 3.2 A projection daemon
 
+Built as `ProjectionRunner`: one advisory lock per projection, checkpoint in the same transaction as the rows, set-aside, wake on `Store::changes`, way-2 rebuild beside the old rows. Each batch is a `triad.projection` span. `GET /_triad/projections` lists position, lag and leftover versions. The sketch's `Daemon` name was not used.
+
 ```rust
 Daemon::new(store)
     .projection::<AccountBalance>()
@@ -93,6 +97,8 @@ Daemon::new(store)
 One task per projection or policy, a Postgres advisory lock per name so only one replica runs each (leader per projection), backoff on errors, lag exposed as a metric (`head - checkpoint`) and on `/_triad`. Rebuild becomes `Daemon::rebuild::<P>()`: write into a shadow table, catch up, swap (blue/green), instead of clearing the live table.
 
 ### 3.3 Queries next to commands
+
+Built as `QueryDecl`. The gate requires a scenario. HTTP mounting is explicit (`Api::query`), not automatic. `QueryDecl::live` is the subscription: triad-web re-runs the query on a store wake and pushes SSE. There is still no query bus.
 
 ```rust
 Declaration::new()
@@ -145,13 +151,10 @@ The process's `decide` receives events as commands (`On<PaymentFailed>`), its ow
 
 Suggested order: 3.1 and 3.2 (projections and the daemon, which need each other), then 3.3 (queries, which need projections), then 3.4 and 3.5, then 3.6 and 3.7.
 
-## 5. Follow-up issues to open once accepted
+## 5. Follow-up issues
 
-Not opened yet; each needs a yes first:
+1–3 were opened and built: declared projections and the runner (#21, #22), changing a projection (#23), declared queries (#24), live queries (#25). `Lifecycle::Inline` is the part of 3.1 that was not built. 4–7 are not built:
 
-1. Declared projections with inline, async and live lifecycles (3.1).
-2. Projection daemon: leases, lag metric, blue/green rebuild (3.2).
-3. Queries as declarations, with HTTP routes, OpenAPI and scenarios (3.3).
 4. Persistent snapshots keyed by the state schema hash (3.4).
 5. Inbox naming, idempotency-key expiry, and a `triad-relay` crate with a `Sink` trait (3.5).
 6. First-class process managers (3.6).

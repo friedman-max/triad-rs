@@ -113,7 +113,7 @@ The human summary:
 
 ```console
 $ cargo triad -p bank-triad describe
-bank (fnv1a64:66cbdb429f5df47c)
+bank (fnv1a64:aa54a9cc3136ce40)
 - Account [event_sourced]: A customer's bank account. The balance may go negative down to the overdraft limit.
     commands: Open, Deposit, Withdraw
     events:   Opened, Deposited, Withdrawn
@@ -122,7 +122,7 @@ projections:
 - AccountBalance [background, document, v1]: One row per account: owner, balance and overdraft limit.
     reads: Account.Opened, Account.Deposited, Account.Withdrawn
 queries:
-- Balance /accounts/{id}/balance reads AccountBalance
+- Balance /accounts/{id}/balance reads AccountBalance live
 ```
 
 `--json` prints the full catalog. JSON Schemas make up most of its size: the bank catalog is about 23 KB with schemas and 14 KB with `--no-schemas`.
@@ -137,7 +137,7 @@ $ cargo triad -p bank-triad describe --json --no-schemas --aggregate Account | h
   "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "bank",
-  "model_hash": "fnv1a64:66cbdb429f5df47c",
+  "model_hash": "fnv1a64:aa54a9cc3136ce40",
   "aggregates": [
     {
       "name": "Account",
@@ -172,7 +172,9 @@ triad <command>
                                    --against compares stored events to a committed catalog
                                    (triad.model.json) and fails on a breaking change;
                                    a changed projection row warns, and says way 1 or way 2;
-                                   --no-auto-migrate includes the SQL way 1 would run;
+                                   way 1 is off unless TRIAD_PROJECTION_AUTO_MIGRATE=1 (the
+                                   runner's default); --no-auto-migrate forces it off and
+                                   includes the SQL way 1 would run;
                                    --json lists only failing scenarios unless --all-results
   query list_aggregates            compact aggregate list (JSON)
   query list_projections           declared projections (JSON)
@@ -206,7 +208,7 @@ Modes:
 ```console
 $ cargo triad -p bank-triad check --json | head -12
 {
-  "model_hash": "fnv1a64:66cbdb429f5df47c",
+  "model_hash": "fnv1a64:aa54a9cc3136ce40",
   "passed": true,
   "scenarios_run": 15,
   "scenarios_failed": 0,
@@ -262,7 +264,7 @@ The violation `kind`s are a closed, published set, all snake_case:
 | `event_breaking_change` | A stored event or opted-in state schema would not load. Reported by `check --against` |
 | `projection_without_scenario` | A projection has no scenario |
 | `projection_event_never_seen` | Warning: a projection reads an event that no scenario gives |
-| `projection_row_changed` | Warning from `check --against`: the row type changed. The message says way 1 or way 2. `--no-auto-migrate` includes the SQL |
+| `projection_row_changed` | Warning from `check --against`: the row type changed. The message says way 1 or way 2, and which switch decided (the env var is unset, it is not on, or `--no-auto-migrate`). Way 1 is off unless `TRIAD_PROJECTION_AUTO_MIGRATE=1`, matching the runner. When way 1 is off the message includes the SQL |
 | `query_without_scenario` | A query has no scenario |
 | `query_not_executable` | A query does not read a registered projection, or its route placeholder has no parameter |
 | `duplicate_query` | Two queries share a name |
@@ -347,7 +349,9 @@ triad <command>
                                    --against compares stored events to a committed catalog
                                    (triad.model.json) and fails on a breaking change;
                                    a changed projection row warns, and says way 1 or way 2;
-                                   --no-auto-migrate includes the SQL way 1 would run;
+                                   way 1 is off unless TRIAD_PROJECTION_AUTO_MIGRATE=1 (the
+                                   runner's default); --no-auto-migrate forces it off and
+                                   includes the SQL way 1 would run;
                                    --json lists only failing scenarios unless --all-results
   query list_aggregates            compact aggregate list (JSON)
   query list_projections           declared projections (JSON)

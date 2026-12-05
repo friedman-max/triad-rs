@@ -2,6 +2,8 @@
 
 mod views;
 
+pub use views::balance;
+
 use bank::{Account, Status};
 use triad_runtime::Store;
 use triad_web::Feature;

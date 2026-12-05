@@ -114,6 +114,7 @@ pub fn balance_query() -> QueryDecl {
         .param("id")
         .by_key("id")
         .route("/accounts/{id}/balance")
+        .live()
         .select(
             |rows: &BTreeMap<String, AccountBalance>,
              params: &serde_json::Map<String, serde_json::Value>| {

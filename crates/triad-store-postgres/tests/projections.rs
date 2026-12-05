@@ -465,6 +465,13 @@ async fn way2_serves_the_old_version_until_the_new_one_catches_up() {
     assert!(after.iter().any(|(_, row)| row.get("title").is_some()));
     let stale = v2.stale_versions("PgShape").await.unwrap();
     assert!(stale.contains(&1), "{stale:?}");
+    let views = v2.statuses().await.unwrap();
+    let shape: Vec<_> = views.iter().filter(|view| view.name == "PgShape").collect();
+    assert!(
+        shape.iter().any(|view| view.version == 1 && !view.active),
+        "the leftover version stays listed: {shape:?}"
+    );
+    assert!(shape.iter().any(|view| view.version == 2 && view.active));
 }
 
 #[tokio::test]
@@ -567,10 +574,14 @@ async fn a_dead_lock_session_can_be_taken_over() {
 }
 
 async fn advisory_pids(store: &PostgresStore) -> Vec<i32> {
-    sqlx::query_scalar("SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted")
-        .fetch_all(store.pool())
-        .await
-        .unwrap()
+    sqlx::query_scalar(
+        "SELECT pid FROM pg_locks \
+         WHERE locktype = 'advisory' AND granted \
+           AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+    )
+    .fetch_all(store.pool())
+    .await
+    .unwrap()
 }
 
 #[tokio::test]

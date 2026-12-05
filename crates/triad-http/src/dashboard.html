@@ -72,7 +72,7 @@
     </div>
     <div id="tab-projections" class="hidden">
       <h2>Projections</h2>
-      <p class="doc">Position, lag, the runner that holds the projection, and events set aside.</p>
+      <p class="doc">Position, lag, the runner that holds the projection, events set aside, and leftover versions still stored beside the one this code writes.</p>
       <div id="projection-list"></div>
     </div>
     <div id="tab-streams" class="hidden">
@@ -322,7 +322,7 @@ async function loadProjections() {
     return;
   }
   list.replaceChildren(el("table", {},
-    el("thead", {}, el("tr", {}, ["name", "version", "active", "position", "lag", "holder", "set aside"].map((h) => el("th", {}, h)))),
+    el("thead", {}, el("tr", {}, ["name", "version", "active", "position", "lag", "holder", "stale versions", "set aside"].map((h) => el("th", {}, h)))),
     el("tbody", {}, result.body.map((row) => el("tr", {},
       el("td", {}, el("code", {}, row.name)),
       el("td", {}, String(row.version)),
@@ -330,6 +330,7 @@ async function loadProjections() {
       el("td", {}, String(row.position)),
       el("td", {}, String(row.lag)),
       el("td", {}, row.holder || ""),
+      el("td", {}, (row.stale_versions || []).join(", ")),
       el("td", {}, el("pre", {}, pretty(row.set_aside))))))));
 }
 $("stream-load").addEventListener("click", loadStream);
