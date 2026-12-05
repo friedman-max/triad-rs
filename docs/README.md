@@ -74,5 +74,6 @@ Architecture decision records in [adr/](adr/):
 - [0002](adr/0002-ordered-log-without-a-global-lock.md) is accepted and built. Writers do not take a global log lock. The write benchmark has not been re-run ([bench/README.md](../bench/README.md)).
 - [0003](adr/0003-the-read-side.md) records declared projections, the runner and declared queries. Those are in this repository and unreleased (0.2.0). `Lifecycle::Inline` is refused. Live subscription queries are not built. See [patterns.md](patterns.md).
 - [0004](adr/0004-migrations.md) sets who migrates what: triad-rs's tables, your tables, projection tables, and why stored events are never rewritten.
+- [0005](adr/0005-self-contained-ddd-blocks.md) proposes self-contained blocks for aggregates, commands, events, projections, queries and processes.
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) is how to work on triad-rs itself. [AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md) are the short files agents read.
