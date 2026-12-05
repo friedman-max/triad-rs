@@ -10,7 +10,40 @@ cd triad-rs
 scripts/check.sh
 ```
 
-`scripts/check.sh` is the one command CI and agents run. It runs `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, every test, and the dependency denylist, and ends with `ALL CHECKS PASSED`. The first run compiles the AWS SDK for `bank-server` and takes a few minutes. MSRV is 1.85 for the core crates; `bank-server` needs 1.88.
+`scripts/check.sh` is the one command CI and agents run. It runs `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, every test with `--locked`, and the dependency denylist, and ends with `ALL CHECKS PASSED`. The first run compiles the AWS SDK for `bank-server` and takes a few minutes. MSRV is 1.85 for the core crates; `bank-server` needs 1.88.
+
+## Supply-chain checks
+
+`scripts/check.sh` still runs the domain-purity denylist: a domain crate must not pull in tokio, axum, sqlx, clap and the other crates named in that script. That denylist is not `cargo deny`.
+
+The supply-chain policy is `deny.toml`. Install cargo-deny 0.22.x. CI uses [EmbarkStudios/cargo-deny-action](https://github.com/EmbarkStudios/cargo-deny-action) v2.1.5, which bundles cargo-deny 0.22.2.
+
+A pull request runs one quick job, the same as:
+
+```sh
+cargo deny check --locked bans licenses sources
+```
+
+That is the license allowlist, bans (wildcard requirements fail, duplicate versions warn) and sources (crates.io only). It does not clone the RustSec database.
+
+The thorough review runs when commits land on `main` (`.github/workflows/supply-chain.yml`), and on demand. It is not part of `check` / `msrv` / `docs` / `smoke`:
+
+```sh
+cargo deny check --locked
+```
+
+That adds RustSec advisories and yanked crates, and a new advisory fails the `main` job. It does not fail an open pull request. Ignore one only in `deny.toml`, with a reason and an expiry. Run this command locally before you merge.
+
+Dependabot opens one grouped cargo pull request and one grouped Actions pull request each week (`.github/dependabot.yml`).
+
+### Not in this gate
+
+Issue #38 Phase 2 and Phase 3 are not done here:
+
+- **Phase 2.** `cargo vet` with imported audits and a starting set of exemptions. A scheduled workflow (`workflow_dispatch` plus `schedule`) that runs `cargo deny check advisories` and `rustsec/audit-check` even when nobody has merged, and does not start `check`, `msrv`, `docs` or `smoke`. The push-to-`main` job above only sees an advisory on the next merge. OpenSSF Scorecard with the private-repo workflow, results not published to the public API. Actions pinned to full commit SHAs, with Dependabot bumping the pins.
+- **Phase 3.** crates.io Trusted Publishing, already specified in [docs/publishing.md](docs/publishing.md) and the commented `publish` job in `release.yml`. Do not enable it or revoke tokens without a separate yes. A CycloneDX SBOM attached to the GitHub Release, `cargo-auditable` when `cargo-triad` binaries are shipped, `actions/attest-build-provenance` once a release has artifacts, and `cargo-semver-checks` against the last crates.io release.
+
+Secret scanning, push protection and CodeQL need GitHub Code Security or Secret Protection on this private repository. They are not workflows in this change. Web CSP and CSRF stay in issue #9.
 
 `scripts/check-docs.sh` checks Markdown links, re-runs every `$ ` command shown in `docs/cli.md`, `docs/quickstart.md` and `docs/tutorial.md` and compares the output, validates the plugin manifests and skill lists, and lints the shell scripts, Compose file, Dockerfile and Terraform when those tools are installed. Run `python3 scripts/check_docs.py --update-cli` after a model change to refresh the documented output, and review the diff.
 

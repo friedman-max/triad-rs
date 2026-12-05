@@ -1,0 +1,27 @@
+name: supply-chain
+# Thorough cargo-deny review, including RustSec advisories. Runs when commits
+# land on main, and on demand. Pull requests stay on the quick bans / licenses /
+# sources job in check.yml. This workflow does not run check, msrv, docs or smoke.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # v2.1.5 bundles cargo-deny 0.22.2. `all` is advisories, bans, licenses
+      # and sources, and a new advisory fails this job. cargo-audit is not a
+      # second gate: it reads the same RustSec database. A weekly schedule that
+      # opens an issue when nobody has merged is Phase 2 of issue #38.
+      - uses: EmbarkStudios/cargo-deny-action@v2.1.5
+        with:
+          arguments: --locked
+          command: check
+          command-arguments: all

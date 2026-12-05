@@ -1,11 +1,23 @@
 name: check
-# Manual and pull-request only for now (private design repo); add `push` when CI minutes are agreed.
+# Manual and pull-request only (private design repo). Do not add `push` here until
+# CI minutes for check / msrv / docs / smoke are agreed. The full cargo-deny
+# review, including RustSec advisories, runs on push to main from supply-chain.yml.
 on:
   workflow_dispatch:
   pull_request:
+
+# Least privilege. The default token can read the repo. Jobs that write the
+# Actions cache restate contents: read and add actions: write, because a job's
+# permissions replace the workflow permissions rather than adding to them.
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write # actions/cache saves the cargo registry and target dir
     services:
       postgres:
         image: postgres:17
@@ -73,6 +85,9 @@ jobs:
     # Ministack is a local emulator; this job uses dummy credentials only and never talks to
     # real AWS. Until the job has run on GitHub, the smoke test is "verified manually".
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write # actions/cache
     services:
       postgres:
         image: postgres:17
@@ -110,3 +125,22 @@ jobs:
         env:
           AWS_ENDPOINT_URL: http://127.0.0.1:4566
           DATABASE_URL: postgres://triad:triad@localhost:5432/triad
+
+  deny:
+    # Quick supply-chain gate for pull requests. One job, no advisory database:
+    # bans, licenses and sources only. Advisories run on push to main
+    # (supply-chain.yml) so a newly published RustSec advisory does not block
+    # an unrelated pull request and does not start a second runner.
+    # cargo-audit is not a second gate. It reads the same RustSec database.
+    # A scheduled rustsec/audit-check that opens an issue is Phase 2 of issue #38.
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # v2.1.5 bundles cargo-deny 0.22.2. arguments replaces the action's
+      # default `--all-features`, so CI checks the committed lockfile.
+      - uses: EmbarkStudios/cargo-deny-action@v2.1.5
+        with:
+          arguments: --locked
+          command: check
+          command-arguments: bans licenses sources

@@ -37,6 +37,9 @@ export default {
         "plugin",
         "docs",
         "ci",
+        // Dependabot commit titles use these (`build(deps):`, `ci(deps):`).
+        "deps",
+        "deps-dev",
       ],
     ],
     "header-max-length": [2, "always", 100],

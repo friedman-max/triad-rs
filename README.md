@@ -170,7 +170,7 @@ One comparison of a small HTTP and Postgres service, run on 2026-12-04. These cr
 
 ## Contributing
 
-`scripts/check.sh` must print `ALL CHECKS PASSED`. Doc changes also need `scripts/check-docs.sh`. [CONTRIBUTING.md](CONTRIBUTING.md).
+`scripts/check.sh` must print `ALL CHECKS PASSED`. Doc changes also need `scripts/check-docs.sh`. The supply-chain gate is `cargo deny check --locked`. [CONTRIBUTING.md](CONTRIBUTING.md).
 
 triad-rs is a sibling of [TriadJS](https://github.com/justhamade/triadjs): one model, many outputs, for domain models in Rust.
 

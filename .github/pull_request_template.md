@@ -29,13 +29,25 @@ Refs #
 
    <!-- With no database, omit the variable: Postgres tests print `skipped:` and the script still ends with `ALL CHECKS PASSED`. A URL that nothing answers fails the tests. -->
 
-2. Docs and examples (required when those change). Expect `DOCS CHECKS PASSED`. A tool that is not installed prints `SKIPPED`.
+2. Supply-chain gate. The pull-request job checks bans, licenses and sources. Expect exit 0.
+
+   ```sh
+   cargo deny check --locked bans licenses sources
+   ```
+
+   The thorough check, including advisories, is what runs on push to `main`. Run it before merge. Expect exit 0.
+
+   ```sh
+   cargo deny check --locked
+   ```
+
+3. Docs and examples (required when those change). Expect `DOCS CHECKS PASSED`. A tool that is not installed prints `SKIPPED`.
 
    ```sh
    scripts/check-docs.sh
    ```
 
-3. Scenarios. `test` is the same gate as `check`. Expect `N scenarios, 0 failed, PASS` and exit 0. Run one of these.
+4. Scenarios. `test` is the same gate as `check`. Expect `N scenarios, 0 failed, PASS` and exit 0. Run one of these.
 
    One app in this workspace (swap the package name):
 

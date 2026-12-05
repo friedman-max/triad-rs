@@ -6,13 +6,18 @@ on:
     branches: [main, release-prep]
   pull_request:
 
+# Least privilege. The job needs pull-requests: read so commitlint can see the
+# pull request's commits. A job's permissions replace the workflow's, so
+# contents: read is restated there.
 permissions:
   contents: read
-  pull-requests: read
 
 jobs:
   commitlint:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:

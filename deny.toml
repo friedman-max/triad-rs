@@ -1,0 +1,91 @@
+# Supply-chain policy for the whole workspace, including examples and dev-dependencies.
+# Run it with `cargo deny check --locked` (CONTRIBUTING.md).
+# This is not the domain-purity denylist in scripts/check.sh.
+
+[graph]
+# Default features of every workspace member. `--all-features` is intentionally
+# off: it can resolve crates that are not in Cargo.lock, and this gate follows
+# the locked graph CI builds.
+
+[advisories]
+# Vulnerability advisories fail `cargo deny check`. Pull requests run only
+# `bans licenses sources` (check.yml) so a new advisory does not block them.
+# A push to main runs all four axes and fails on a new advisory
+# (.github/workflows/supply-chain.yml).
+yanked = "deny"
+# Direct dependencies marked unmaintained fail. Transitive "unmaintained" notes
+# do not: the AWS SDK and sqlx graphs are large, and unmaintained is not the
+# same as vulnerable.
+unmaintained = "workspace"
+# An ignored advisory that gains a semver-compatible fix fails until the crate
+# is bumped. An ignore that no longer matches the graph fails until it is removed.
+patched = "deny"
+unused-ignored-advisory = "deny"
+ignore = [
+    # bank-server's aws-smithy-http-client 1.1.4 still enables the legacy rustls
+    # 0.21 stack (rustls ^0.21, webpki ^0.101, h2 ^0.3 via hyper 0.14). cargo-deny
+    # reports that those requirements preclude a compatible upgrade. The patched
+    # lines (rustls 0.23, webpki 0.103, h2 0.4) are already in the graph for other
+    # crates; they do not replace this stack. Not a triad-rs API. Revisit by the
+    # expiry, or sooner when an AWS SDK release drops rustls 0.21 / h2 0.3.
+    { id = "RUSTSEC-2026-0098", reason = "rustls 0.21.12 pins webpki ^0.101.7 through aws-smithy-http-client 1.1.4 (bank-server). No semver-compatible upgrade. Revisit 2027-06-01 or when the AWS SDK drops the rustls 0.21 stack.", expiry = "2027-06-01" },
+    { id = "RUSTSEC-2026-0099", reason = "Same rustls 0.21.12 pin as RUSTSEC-2026-0098 (wildcard name constraints in webpki 0.101). No semver-compatible upgrade. Revisit 2027-06-01.", expiry = "2027-06-01" },
+    { id = "RUSTSEC-2026-0104", reason = "CRL parsing panic in webpki 0.101, same rustls 0.21 pin. bank-server does not parse CRLs; the AWS client still links this crate. No semver-compatible upgrade. Revisit 2027-06-01.", expiry = "2027-06-01" },
+    { id = "RUSTSEC-2026-0258", reason = "h2 0.3.27 is required by hyper 0.14.32 and aws-smithy-http-client 1.1.4. The fix shipped in h2 0.4.16, which is a different major (h2 0.4.21 is already in the graph). No patched 0.3 release. Revisit 2027-06-01.", expiry = "2027-06-01" },
+    { id = "RUSTSEC-2026-0346", reason = "rustls 0.21 Debug impls can print session secrets. Dependents pin ^0.21 (aws-smithy-http-client, hyper-rustls 0.24, tokio-rustls 0.24). No semver-compatible upgrade. Revisit 2027-06-01.", expiry = "2027-06-01" },
+    { id = "RUSTSEC-2026-0349", reason = "rustls 0.21 can record an unauthenticated key-share prediction. Same ^0.21 pin as RUSTSEC-2026-0346. No semver-compatible upgrade. Revisit 2027-06-01.", expiry = "2027-06-01" },
+    { id = "RUSTSEC-2026-0382", reason = "webpki 0.101 may accept distrusted emSign intermediates. Fix is webpki >=0.103.16, which rustls 0.21 will not take. Revisit 2027-06-01.", expiry = "2027-06-01" },
+    # aws-sigv4 1.3.6 signs with p256, which pulls crypto-bigint 0.4 and 0.5.
+    # The constant-time fix is crypto-bigint >=0.7.9. elliptic-curve 0.12 and
+    # rfc6979 0.3 require ^0.4 / ^0.5, so the fix is not a lockfile bump.
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.4.9 and 0.5.5 are pinned by aws-sigv4 1.3.6 (elliptic-curve ^0.4, rfc6979 ^0.4, crypto-bigint ^0.5). The fix is 0.7.9, which those crates reject. Timing side channel on the AWS SigV4 path, not triad-rs domain code. Revisit 2027-06-01.", expiry = "2027-06-01" },
+]
+
+[licenses]
+# Allowlist. Workspace crates are MIT. A license is listed only when some
+# crate's expression cannot be satisfied without it (checked with
+# unused-allowed-license = "deny"). OR-only alternatives such as Unlicense,
+# 0BSD, BSL-1.0, CC0-1.0 and MIT-0 are not listed: MIT or Apache-2.0 already
+# covers those crates, and a future crate that is only Unlicense should fail.
+unused-allowed-license = "deny"
+unused-license-exception = "deny"
+confidence-threshold = 0.8
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause", # aws-lc-sys, matchit (axum), subtle
+    "ISC",          # ring, aws-lc-rs, rustls-webpki
+    "MIT",
+    "Unicode-3.0", # ICU / idna, pulled in by the `url` crate
+    "Zlib",         # foldhash
+]
+exceptions = [
+    # The Mozilla CA bundle ships as CDLA-Permissive-2.0 (a permissive data
+    # license). webpki-roots 0.26 (sqlx) and 1.0 (via that crate) are the only
+    # users. An exception, not a global allow, so a different CDLA crate is reviewed.
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
+
+[bans]
+# Several majors coexist in the AWS SDK / hyper / windows-sys graph (base64,
+# rustls, windows-sys, …). Warn so a new duplicate is visible. Do not fail
+# the build on it until those stacks share a version.
+multiple-versions = "warn"
+# `serde = "*"` and `version = "1.*"` fail. A caret requirement such as "1" does not.
+wildcards = "deny"
+# Path dependencies inside this repo have no version requirement, which cargo-deny
+# treats as `*`. They are workspace path edges, not crates.io wildcards:
+# unpublished crates (examples) and dev-dependencies of the published crates
+# (the examples are not on crates.io, so a version requirement would make
+# `cargo publish` look them up). A path or git dependency of a *published*
+# crate that is a normal or build dependency still fails.
+allow-wildcard-paths = true
+highlight = "simplest-path"
+
+[sources]
+# crates.io only. Cargo.lock records the git index URL below even when the
+# sparse protocol is used. A git dependency or another registry has to be added
+# here with a reason. The workspace has neither today.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
