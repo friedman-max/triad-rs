@@ -32,6 +32,7 @@ Install your working copy of the tool with `cargo install --path crates/cargo-tr
 - If you change a skill in `plugin/skills/`, run `scripts/sync-cargo-triad-templates.sh`. `cargo triad new` embeds a copy of each skill, and a test fails when the copies differ.
 - If you change the project template in `crates/cargo-triad/templates/`, run `cargo test -p cargo-triad`; the end-to-end tests scaffold, build and gate a real project.
 - Small commits, one topic each. Do not publish to crates.io from a laptop; see [docs/publishing.md](docs/publishing.md).
+- Pull requests start from [.github/pull_request_template.md](.github/pull_request_template.md).
 
 ## Adding a triad-rs migration
 
