@@ -232,8 +232,8 @@ pub struct List {
 /// Change the price. Carts keep the price they reserved at.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ChangePrice {
-    /// New price in cents.
-    pub price_cents: u64,
+    /// New price in dollars, for example `12.50`. `decide` stores cents.
+    pub price: String,
 }
 
 /// Add stock that arrived.
@@ -415,14 +415,14 @@ fn list() -> Command<Product, List> {
 fn change_price() -> Command<Product, ChangePrice> {
     command::<Product>("ChangePrice")
         .summary("Change the price")
-        .description("Carts keep the price they reserved at; new reservations use this one.")
+        .description("Carts keep the price they reserved at; new reservations use this one. The form sends dollars, and this command stores cents.")
         .input::<ChangePrice>()
         .emits::<PriceChanged>()
         .rejects(ProductError::NotListed, 404, "List the product first.")
         .rejects(
             ProductError::InvalidPrice,
             422,
-            "Send a price from 1 to 100000 cents.",
+            "Send a price from $0.01 to $1,000.00.",
         )
         .rejects(
             ProductError::Forbidden,
@@ -436,11 +436,14 @@ fn change_price() -> Command<Product, ChangePrice> {
             if !product.listed {
                 return Err(ProductError::NotListed);
             }
-            if input.price_cents == 0 || input.price_cents > MAX_PRICE_CENTS {
+            let Some(price_cents) = crate::shared::cents_from_dollars(&input.price) else {
+                return Err(ProductError::InvalidPrice);
+            };
+            if price_cents == 0 || price_cents > MAX_PRICE_CENTS {
                 return Err(ProductError::InvalidPrice);
             }
             Ok(PriceChanged {
-                price_cents: input.price_cents,
+                price_cents,
                 previous_cents: product.price_cents,
             })
         })
@@ -450,25 +453,46 @@ fn change_price() -> Command<Product, ChangePrice> {
                     .given_events(listed_only())
                     .as_tenant("admin")
                     .as_actor("Sam Rivera")
-                    .when(ChangePrice { price_cents: 5_999 })
+                    .when(ChangePrice {
+                        price: "59.99".into(),
+                    })
                     .then("command emits PriceChanged")
                     .and("event has previous_cents 6499")
                     .and("state has price_cents 5999"),
+                scenario("A price typed with one decimal place is stored as cents")
+                    .given_events(listed_only())
+                    .as_tenant("admin")
+                    .when(ChangePrice {
+                        price: "12.5".into(),
+                    })
+                    .then("command emits PriceChanged")
+                    .and("state has price_cents 1250"),
                 scenario("Support cannot change a price")
                     .given_events(listed_only())
                     .as_tenant("support")
                     .as_actor("Jules Park")
-                    .when(ChangePrice { price_cents: 5_999 })
+                    .when(ChangePrice {
+                        price: "59.99".into(),
+                    })
                     .then("command is rejected with forbidden"),
                 scenario("Pricing an unlisted product is rejected")
                     .as_tenant("admin")
-                    .when(ChangePrice { price_cents: 5_999 })
+                    .when(ChangePrice {
+                        price: "59.99".into(),
+                    })
                     .then("command is rejected with not_listed"),
                 scenario("A price above the maximum is rejected")
                     .given_events(listed_only())
                     .as_tenant("admin")
                     .when(ChangePrice {
-                        price_cents: MAX_PRICE_CENTS + 1,
+                        price: "1000.01".into(),
+                    })
+                    .then("command is rejected with invalid_price"),
+                scenario("A price that is not a number is rejected")
+                    .given_events(listed_only())
+                    .as_tenant("admin")
+                    .when(ChangePrice {
+                        price: "free".into(),
                     })
                     .then("command is rejected with invalid_price"),
             ]

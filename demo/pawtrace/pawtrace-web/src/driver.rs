@@ -6,6 +6,7 @@
 //! with an idempotency key made from the process, the event id and the command's index. A
 //! command sent twice runs once.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -14,6 +15,8 @@ use triad_core::{Aggregate, Ctx};
 use triad_http::Shared;
 use triad_runtime::{ExecuteOptions, LogRecord, Store};
 use triad_web::Shutdown;
+
+use crate::accounts::Accounts;
 
 use pawtrace::{
     cart, customer, follow_up, order, payment, product, purchase_order, staff, supplier,
@@ -52,6 +55,15 @@ pub fn payment_config() -> PaymentConfig {
     }
 }
 
+/// Open payment ids this process has already seen, and how far along the log that scan got.
+///
+/// `settle_due` updates it from new records instead of rereading the log from position 0.
+#[derive(Debug, Default)]
+pub struct PaymentWatch {
+    after: u64,
+    open: BTreeSet<String>,
+}
+
 fn env_u64(name: &str, default: u64) -> u64 {
     std::env::var(name)
         .ok()
@@ -63,16 +75,21 @@ fn env_u64(name: &str, default: u64) -> u64 {
 pub async fn run<S: Store + 'static>(runtime: Shared<S>, shutdown: Shutdown) {
     let processes = pawtrace::processes::all();
     let mut changes = runtime.store().changes();
+    let mut payments = PaymentWatch::default();
+    // Starts at 0 in this process. `pawtrace.processes` is already past older events after a
+    // restart, and a staff role must still be read from those events.
+    let mut roles = StaffRoleWatch::default();
     loop {
         if shutdown.is_triggered() {
             return;
         }
         let config = payment_config();
         let stepped = step(&runtime, &processes, &now_ms).await;
-        let settled = settle_due(&runtime, &now_ms, &config).await;
-        match (stepped, settled) {
-            (Ok(n), Ok(p)) if n > 0 || p > 0 => continue,
-            (Err(error), _) | (_, Err(error)) => {
+        let settled = settle_due(&runtime, &now_ms, &config, &mut payments).await;
+        let synced = sync_staff_roles(&runtime, Accounts::shared(), &mut roles).await;
+        match (stepped, settled, synced) {
+            (Ok(n), Ok(p), Ok(r)) if n > 0 || p > 0 || r > 0 => continue,
+            (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => {
                 tracing::warn!(%error, "process driver could not read the log; retrying")
             }
             _ => {}
@@ -134,10 +151,13 @@ pub async fn settle<S: Store + 'static>(
 ) -> Result<(), triad_runtime::StoreError> {
     let processes = pawtrace::processes::all();
     let config = payment_config();
+    let mut payments = PaymentWatch::default();
+    let mut roles = StaffRoleWatch::default();
     loop {
         let stepped = step(runtime, &processes, clock).await?;
-        let settled = settle_due(runtime, clock, &config).await?;
-        if stepped == 0 && settled == 0 {
+        let settled = settle_due(runtime, clock, &config, &mut payments).await?;
+        let synced = sync_staff_roles(runtime, Accounts::shared(), &mut roles).await?;
+        if stepped == 0 && settled == 0 && synced == 0 {
             break;
         }
     }
@@ -155,35 +175,24 @@ pub async fn settle_due<S: Store + 'static>(
     runtime: &Shared<S>,
     clock: &(dyn Fn() -> i64 + Send + Sync),
     config: &PaymentConfig,
+    watch: &mut PaymentWatch,
 ) -> Result<usize, triad_runtime::StoreError> {
-    let mut open = std::collections::BTreeSet::new();
-    let mut after = 0;
     loop {
-        let records = runtime.store().read_all(after, BATCH).await?;
+        let records = runtime.store().read_all(watch.after, BATCH).await?;
         let Some(last) = records.last().map(|record| record.position) else {
             break;
         };
         for record in &records {
-            if record.aggregate != payment::Payment::NAME {
-                continue;
-            }
-            match record.event_type.as_str() {
-                "Requested" => {
-                    open.insert(record.stream_id.clone());
-                }
-                "Approved" | "Declined" | "TimedOut" => {
-                    open.remove(&record.stream_id);
-                }
-                _ => {}
-            }
+            watch.note(record);
         }
-        after = last;
+        watch.after = last;
         if records.len() < usize::try_from(BATCH).unwrap_or(usize::MAX) {
             break;
         }
     }
     let now = clock();
     let mut settled = 0;
+    let open = watch.open.clone();
     for id in open {
         let Ok(loaded) = runtime.load::<payment::Payment>(&id).await else {
             continue;
@@ -227,6 +236,76 @@ pub async fn settle_due<S: Store + 'static>(
         }
     }
     Ok(settled)
+}
+
+impl PaymentWatch {
+    fn note(&mut self, record: &LogRecord) {
+        if record.aggregate != payment::Payment::NAME {
+            return;
+        }
+        match record.event_type.as_str() {
+            "Requested" => {
+                self.open.insert(record.stream_id.clone());
+            }
+            "Approved" | "Declined" | "TimedOut" => {
+                self.open.remove(&record.stream_id);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// How far this process has read staff roles. It is not [`CHECKPOINT`]: that cursor is already
+/// past a `RoleChanged` from a previous process, and the credential map was just reseeded.
+#[derive(Debug, Default)]
+pub struct StaffRoleWatch {
+    after: u64,
+}
+
+/// Applies `RoleChanged` from records after `watch`, which starts at 0 in a new process.
+///
+/// # Errors
+/// The store could not be read.
+pub async fn sync_staff_roles<S: Store + 'static>(
+    runtime: &Shared<S>,
+    accounts: &Accounts,
+    watch: &mut StaffRoleWatch,
+) -> Result<usize, triad_runtime::StoreError> {
+    let mut applied = 0;
+    loop {
+        let records = runtime.store().read_all(watch.after, BATCH).await?;
+        let Some(last) = records.last().map(|record| record.position) else {
+            break;
+        };
+        for record in &records {
+            if apply_staff_event(accounts, record) {
+                applied += 1;
+            }
+        }
+        watch.after = last;
+        if records.len() < usize::try_from(BATCH).unwrap_or(usize::MAX) {
+            break;
+        }
+    }
+    Ok(applied)
+}
+
+/// A `Staff.RoleChanged` event updates the credential and every open session for that person.
+/// Returns whether this record was a role change.
+fn apply_staff_event(accounts: &Accounts, record: &LogRecord) -> bool {
+    if record.aggregate != pawtrace::staff::Staff::NAME || record.event_type != "RoleChanged" {
+        return false;
+    }
+    let Some(role) = record
+        .payload
+        .get("RoleChanged")
+        .and_then(|body| body.get("role"))
+        .and_then(Value::as_str)
+    else {
+        return false;
+    };
+    accounts.set_staff_role_by_id(&record.stream_id, role);
+    true
 }
 
 /// Milliseconds since the Unix epoch.
@@ -304,4 +383,101 @@ pub fn intents_for(aggregate: &str, stream_id: &str, payload: &Value) -> Vec<Com
         .iter()
         .flat_map(|p| p.react(aggregate, stream_id, payload))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use triad_core::Ctx;
+    use triad_runtime::{EventMeta, MemoryStore, Runtime};
+
+    use super::*;
+    use pawtrace::payment::{Payment, PaymentCommand, Request};
+
+    fn config() -> PaymentConfig {
+        PaymentConfig {
+            delay_ms: 1_500,
+            timeout_ms: 30_000,
+            decline_rate_bps: 0,
+        }
+    }
+
+    fn role_changed(stream_id: &str, role: &str) -> LogRecord {
+        LogRecord {
+            position: 1,
+            event_id: "evt-role".into(),
+            aggregate: pawtrace::staff::Staff::NAME.into(),
+            stream_id: stream_id.into(),
+            stream_version: 2,
+            schema_version: 1,
+            event_type: "RoleChanged".into(),
+            payload: serde_json::json!({
+                "RoleChanged": { "role": role, "previous": "support", "at_ms": 1 }
+            }),
+            meta: EventMeta::default(),
+            recorded_at_ms: 1,
+        }
+    }
+
+    #[test]
+    fn a_role_changed_event_refreshes_that_staff_session() {
+        let accounts = Accounts::new();
+        accounts.seed_demo_credentials();
+        let jules = accounts
+            .check_staff("jules@pawtrace.demo", "demo-support")
+            .expect("seeded");
+        let token = accounts.open_admin(&jules);
+        apply_staff_event(&accounts, &role_changed("staff_jules", "ops"));
+        assert_eq!(accounts.admin(&token).expect("session").role, "ops");
+    }
+
+    #[tokio::test]
+    async fn settle_due_keeps_open_payments_instead_of_rereading_the_log() {
+        let store = Arc::new(MemoryStore::new());
+        let runtime = Arc::new(Runtime::new(&pawtrace::app(), Arc::clone(&store)));
+        let mut ctx = Ctx::new(1_000);
+        ctx.actor = Some("test".into());
+        let id = "pay_1".to_owned();
+        runtime
+            .execute::<Payment>(
+                &id,
+                &PaymentCommand::Request(Request {
+                    amount_cents: 1_000,
+                    card_last4: "4242".into(),
+                }),
+                &ctx,
+            )
+            .await
+            .expect("request");
+        let mut watch = PaymentWatch::default();
+        let early = settle_due(&runtime, &|| 1_000, &config(), &mut watch)
+            .await
+            .expect("scan");
+        assert_eq!(early, 0);
+        assert!(watch.after > 0);
+        assert!(watch.open.contains("pay_1"));
+        let checkpoint = watch.after;
+
+        watch.open.clear();
+        let rescanned = settle_due(&runtime, &|| 3_000, &config(), &mut watch)
+            .await
+            .expect("no rescan");
+        assert_eq!(
+            rescanned, 0,
+            "events before the checkpoint are not read again"
+        );
+        assert_eq!(watch.after, checkpoint);
+
+        watch.open.insert("pay_1".into());
+        let settled = settle_due(&runtime, &|| 3_000, &config(), &mut watch)
+            .await
+            .expect("settle");
+        assert_eq!(settled, 1);
+        let loaded = runtime.load::<Payment>(&id).await.expect("payment");
+        assert_eq!(
+            loaded.state.status,
+            pawtrace::payment::PaymentStatus::Approved
+        );
+    }
 }

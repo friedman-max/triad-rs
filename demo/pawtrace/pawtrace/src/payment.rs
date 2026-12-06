@@ -186,6 +186,7 @@ pub enum Settlement {
     TimedOut,
 }
 
+// region: tour-settlement
 /// The provider's answer at `now_ms`. Pure: the same inputs always return the same answer.
 #[must_use]
 pub fn settlement(
@@ -212,6 +213,7 @@ pub fn settlement(
         Settlement::Approved
     }
 }
+// endregion
 
 /// FNV-1a of the last four digits, in `0..10_000`. Other cards use this as their roll.
 #[must_use]
@@ -310,7 +312,6 @@ fn settle() -> Command<Payment, Settle> {
         .emits::<TimedOut>()
         .rejects(PaymentError::AlreadyProcessed, 409, "This payment is already settled.")
         .rejects(PaymentError::NotReady, 409, "Wait for the delay, or the timeout.")
-        // region: tour-authorize
         .decide_with_ctx(|payment, input, ctx| {
             if payment.status != PaymentStatus::Requested {
                 return Err(PaymentError::AlreadyProcessed);
@@ -323,7 +324,6 @@ fn settle() -> Command<Payment, Settle> {
                 Settlement::TimedOut => TimedOut { amount_cents: payment.amount_cents, card_last4: payment.card_last4.clone(), at_ms: ctx.now_ms }.into(),
             }])
         })
-        // endregion
         .behaviors(|scenario| {
             vec![
                 scenario("A good card is approved after the delay")

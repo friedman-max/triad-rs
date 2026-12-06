@@ -32,7 +32,11 @@ rotated. A decline reopens that cart so the shopper can retry; a timeout release
 and clears the cart.
 
 The shop cookie (`pt_session`) and the staff cookie (`pt_admin`) are separate. A shopper
-session cannot open `/admin`. Passwords are Argon2id hashes in the web process, not on the
+session cannot open `/admin`. The server listens on plain HTTP. `Secure` is set when
+`PAWTRACE_TRUST_PROXY=1` and the proxy sends `x-forwarded-proto: https`. A browser request
+does not carry a URI scheme, and a client-supplied header without that flag is ignored, so
+local `http://127.0.0.1` still stores the cookie.
+Passwords are Argon2id hashes in the web process, not on the
 event log. These seeded passwords are fake demo values:
 
 | Who | Email | Password | Role |
@@ -71,8 +75,10 @@ DATABASE_URL=postgres://localhost/pawtrace cargo run -p pawtrace-web
 ```
 
 The first start runs the migrations and seeds a month of history, about 1,000 events. Later
-starts find the events and leave them alone. To start over, drop and create the database.
-`DATABASE_PASSWORD` keeps a password out of the URL.
+starts find the events and leave them alone. A restart keeps those events and the read
+tables. Passwords and sessions live in the web process, not in Postgres, and are rebuilt
+only for the seeded accounts, so a shopper who signed up has to sign up again. To start
+over, drop and create the database. `DATABASE_PASSWORD` keeps a password out of the URL.
 
 To look at the events:
 

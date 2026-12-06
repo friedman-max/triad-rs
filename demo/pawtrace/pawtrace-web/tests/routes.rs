@@ -164,6 +164,56 @@ async fn login_returns_to_next_and_rejects_off_site_urls() {
     }
 }
 
+#[tokio::test]
+async fn a_guest_cookie_stays_plain_on_the_origin_form_the_server_sees() {
+    let app = router(&seeded().await);
+
+    // `axum::serve` delivers `GET /`, not an absolute `https://` URI.
+    let http = Request::get("/").body(Body::empty()).unwrap();
+    let response = app.clone().oneshot(http).await.unwrap();
+    let cookie = set_cookie_header(&response);
+    assert!(cookie.contains("pt_session="), "{cookie}");
+    assert!(!cookie.contains("Secure"), "{cookie}");
+
+    let spoofed = Request::get("/")
+        .header("x-forwarded-proto", "https")
+        .header("x-pawtrace-https", "1")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(spoofed).await.unwrap();
+    let cookie = set_cookie_header(&response);
+    assert!(
+        !cookie.contains("Secure"),
+        "a client header does not make the cookie Secure: {cookie}"
+    );
+}
+
+#[tokio::test]
+async fn a_cross_site_login_does_not_set_a_cookie() {
+    let app = router(&seeded().await);
+    let request = Request::post("/login")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(header::HOST, "127.0.0.1")
+        .header(header::ORIGIN, "https://evil.example")
+        .header("sec-fetch-site", "cross-site")
+        .body(Body::from(
+            "email=maya%40pawtrace.demo&password=demo-shopper",
+        ))
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(response.headers().get(header::SET_COOKIE).is_none());
+}
+
+fn set_cookie_header(response: &axum::response::Response) -> String {
+    response
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_owned()
+}
+
 async fn redirect(app: &axum::Router, uri: &str) -> (StatusCode, String) {
     redirect_of(app, uri, Some(&format!("pt_session={VISITOR}"))).await
 }
@@ -210,7 +260,11 @@ async fn post_login_raw(
     datastar: bool,
 ) -> (StatusCode, String, String) {
     let mut request = Request::post(uri);
-    request = request.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    request = request
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(header::HOST, "127.0.0.1")
+        .header(header::ORIGIN, "http://127.0.0.1")
+        .header("sec-fetch-site", "same-origin");
     if datastar {
         request = request.header("datastar-request", "true");
     }

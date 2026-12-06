@@ -105,7 +105,7 @@ pub struct Accounts {
 }
 
 impl Accounts {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             inner: Mutex::new(Inner {
                 shop: HashMap::new(),
@@ -122,7 +122,8 @@ impl Accounts {
         ACCOUNTS.get_or_init(Accounts::new)
     }
 
-    /// Stores the seeded hashes. Safe to call more than once.
+    /// Stores the seeded hashes and demo roles. A second call does nothing, so a role
+    /// already taken from the log is left as it is.
     pub fn seed_demo_credentials(&self) {
         let mut inner = self.inner.lock().expect("accounts");
         if inner.staff.contains_key(DEMO_STAFF[0].email) {
@@ -173,13 +174,21 @@ impl Accounts {
     }
 
     /// The staff session for a cookie.
+    ///
+    /// The role comes from the credential, not a copy taken at login, so a role change is
+    /// visible on the next request.
     pub fn admin(&self, token: &str) -> Option<AdminView> {
-        self.inner
-            .lock()
-            .expect("accounts")
-            .admin
-            .get(token)
-            .map(AdminView::from)
+        let mut inner = self.inner.lock().expect("accounts");
+        let staff_id = inner.admin.get(token)?.staff_id.clone();
+        let role = inner
+            .staff
+            .values()
+            .find(|cred| cred.staff_id == staff_id)
+            .map(|cred| cred.role.clone())?;
+        pawtrace::access::Role::parse(&role)?;
+        let session = inner.admin.get_mut(token)?;
+        session.role = role;
+        Some(AdminView::from(session))
     }
 
     /// Creates an account on the current guest ids. The password is hashed and not returned.
@@ -229,13 +238,22 @@ impl Accounts {
     /// caller does, after merging carts.
     pub fn check_customer(&self, email: &str, password: &str) -> Result<ShopView, String> {
         let email = email.trim().to_ascii_lowercase();
+        // Copy the hash and drop the lock before Argon2. `shop` and `admin` take the same
+        // lock on every request, so a verify must not hold it.
+        let stored = {
+            let inner = self.inner.lock().expect("accounts");
+            inner
+                .customers
+                .get(&email)
+                .map(|cred| cred.password_hash.clone())
+        };
+        if !password_matches(stored.as_deref(), password) {
+            return Err("That email and password do not match.".into());
+        }
         let inner = self.inner.lock().expect("accounts");
         let Some(cred) = inner.customers.get(&email) else {
             return Err("That email and password do not match.".into());
         };
-        if !verify_password(password, &cred.password_hash) {
-            return Err("That email and password do not match.".into());
-        }
         Ok(ShopView {
             customer_id: cred.customer_id.clone(),
             cart_id: cred.cart_id.clone(),
@@ -248,13 +266,20 @@ impl Accounts {
     /// Checks a staff password.
     pub fn check_staff(&self, email: &str, password: &str) -> Result<AdminView, String> {
         let email = email.trim().to_ascii_lowercase();
+        let stored = {
+            let inner = self.inner.lock().expect("accounts");
+            inner
+                .staff
+                .get(&email)
+                .map(|cred| cred.password_hash.clone())
+        };
+        if !password_matches(stored.as_deref(), password) {
+            return Err("That email and password do not match.".into());
+        }
         let inner = self.inner.lock().expect("accounts");
         let Some(cred) = inner.staff.get(&email) else {
             return Err("That email and password do not match.".into());
         };
-        if !verify_password(password, &cred.password_hash) {
-            return Err("That email and password do not match.".into());
-        }
         Ok(AdminView {
             staff_id: cred.staff_id.clone(),
             name: cred.name.clone(),
@@ -263,18 +288,34 @@ impl Accounts {
         })
     }
 
-    /// Updates the role cached for future logins. Open sessions keep the old role until
-    /// the next login; the event log is the audit of the change.
+    /// Updates the role on the credential and on every open session for that person.
+    ///
+    /// The next request sees the new role without a new login. An unknown role drops those
+    /// sessions instead of leaving the previous role in place.
     pub fn set_staff_role(&self, email: &str, role: &str) {
-        if let Some(cred) = self
-            .inner
-            .lock()
-            .expect("accounts")
+        let email = email.trim().to_ascii_lowercase();
+        let mut inner = self.inner.lock().expect("accounts");
+        let Some(staff_id) = inner.staff.get(&email).map(|cred| cred.staff_id.clone()) else {
+            return;
+        };
+        apply_role(&mut inner, &staff_id, &email, role);
+    }
+
+    /// [`set_staff_role`](Self::set_staff_role) looked up by staff id (the stream id).
+    pub fn set_staff_role_by_id(&self, staff_id: &str, role: &str) {
+        let mut inner = self.inner.lock().expect("accounts");
+        let Some(email) = inner
             .staff
-            .get_mut(&email.to_ascii_lowercase())
-        {
-            cred.role = role.to_owned();
-        }
+            .values()
+            .find(|cred| cred.staff_id == staff_id)
+            .map(|cred| cred.email.clone())
+        else {
+            inner
+                .admin
+                .retain(|_, session| session.staff_id != staff_id);
+            return;
+        };
+        apply_role(&mut inner, staff_id, &email, role);
     }
 
     /// Replaces a shop cookie with a new token bound to `view`. The old token stops working.
@@ -371,19 +412,47 @@ impl AdminView {
     }
 }
 
-/// `Set-Cookie` for a shop or staff session. `Secure` when the request arrived over HTTPS.
+/// `Set-Cookie` for a shop or staff session.
+///
+/// `Secure` when the session middleware marked the request HTTPS. On this server that mark
+/// comes from `PAWTRACE_TRUST_PROXY=1` and `x-forwarded-proto: https`. A client-supplied
+/// header on its own does not turn the flag on, so local `http://127.0.0.1` still works.
 pub fn set_cookie(headers: &HeaderMap, name: &str, token: &str) -> String {
-    let secure = headers
-        .get("x-forwarded-proto")
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.eq_ignore_ascii_case("https"));
+    cookie_value(name, token, session::https_marked(headers))
+}
+
+/// The cookie string `stamp` and [`set_cookie`] both write.
+#[must_use]
+pub fn cookie_value(name: &str, token: &str, secure: bool) -> String {
     let secure = if secure { "; Secure" } else { "" };
     format!("{name}={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax{secure}")
 }
 
-/// Clears a cookie.
-pub fn clear_cookie(name: &str) -> String {
-    format!("{name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+/// Clears a cookie. `Secure` matches the request, so a `Secure` cookie is actually cleared.
+pub fn clear_cookie(headers: &HeaderMap, name: &str) -> String {
+    let secure = if session::https_marked(headers) {
+        "; Secure"
+    } else {
+        ""
+    };
+    format!("{name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{secure}")
+}
+
+fn apply_role(inner: &mut Inner, staff_id: &str, email: &str, role: &str) {
+    if pawtrace::access::Role::parse(role).is_none() {
+        inner
+            .admin
+            .retain(|_, session| session.staff_id != staff_id);
+        return;
+    }
+    if let Some(cred) = inner.staff.get_mut(email) {
+        cred.role = role.to_owned();
+    }
+    for session in inner.admin.values_mut() {
+        if session.staff_id == staff_id {
+            session.role = role.to_owned();
+        }
+    }
 }
 
 fn fresh_token() -> String {
@@ -411,6 +480,43 @@ fn verify_password(password: &str, encoded: &str) -> bool {
     hasher()
         .verify_password(password.as_bytes(), &parsed)
         .is_ok()
+}
+
+/// A stored hash, or a dummy hash when the account does not exist, so the two cases take
+/// the same time. The dummy is not a credential anyone can log in with.
+fn password_matches(stored: Option<&str>, password: &str) -> bool {
+    verify_password(password, stored.unwrap_or_else(|| dummy_hash()))
+}
+
+fn dummy_hash() -> &'static str {
+    static HASH: OnceLock<String> = OnceLock::new();
+    HASH.get_or_init(|| hash_password("not-a-pawtrace-account"))
+        .as_str()
+}
+
+/// Copies each seeded staff member's role off the `Staff` aggregate onto `accounts`.
+///
+/// Call this after [`Accounts::seed_demo_credentials`]. The seed writes the demo role into
+/// an empty map; this replaces it when the log already has a different one, and leaves the
+/// demo role when the person has not been hired yet.
+///
+/// # Errors
+/// The store could not load a staff stream.
+pub async fn restore_staff_roles<S: triad_runtime::Store + 'static>(
+    accounts: &Accounts,
+    runtime: &triad_http::Shared<S>,
+) -> Result<(), String> {
+    use pawtrace::staff::Staff;
+    for staff in DEMO_STAFF {
+        let loaded = runtime
+            .load::<Staff>(&staff.id.to_owned())
+            .await
+            .map_err(|error| error.to_string())?;
+        if loaded.state.active {
+            accounts.set_staff_role_by_id(staff.id, &loaded.state.role);
+        }
+    }
+    Ok(())
 }
 
 /// Hires the seeded staff and registers Maya, ignoring "already hired".
@@ -453,4 +559,156 @@ pub fn shop_cookie(headers: &HeaderMap) -> Option<&str> {
 /// Staff cookie.
 pub fn admin_cookie(headers: &HeaderMap) -> Option<&str> {
     session::cookie(headers, session::ADMIN_COOKIE).filter(|token| valid_token(token))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_role_change_refreshes_the_open_session() {
+        let accounts = Accounts::new();
+        accounts.seed_demo_credentials();
+        let jules = accounts
+            .check_staff("jules@pawtrace.demo", DEMO_STAFF[2].password)
+            .expect("seeded support login");
+        let token = accounts.open_admin(&jules);
+        assert_eq!(accounts.admin(&token).expect("session").role, "support");
+
+        accounts.set_staff_role("jules@pawtrace.demo", "ops");
+        assert_eq!(
+            accounts.admin(&token).expect("still signed in").role,
+            "ops",
+            "the next request uses the new role"
+        );
+
+        accounts.set_staff_role_by_id("staff_jules", "admin");
+        assert_eq!(
+            accounts.admin(&token).expect("still signed in").role,
+            "admin"
+        );
+
+        accounts.set_staff_role("jules@pawtrace.demo", "owner");
+        assert!(
+            accounts.admin(&token).is_none(),
+            "an unknown role ends the session instead of keeping admin"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_restart_keeps_a_demotion_the_process_checkpoint_already_passed() {
+        use std::sync::Arc;
+
+        use pawtrace::staff::{ChangeRole, Staff, StaffCommand};
+        use triad_core::Ctx;
+        use triad_runtime::{MemoryStore, Runtime, Store};
+
+        let store = Arc::new(MemoryStore::new());
+        let runtime = Arc::new(Runtime::new(&pawtrace::app(), Arc::clone(&store)));
+        ensure_staff(&runtime).await.expect("hire");
+        let mut ctx = Ctx::new(1);
+        ctx.actor = Some("Sam Rivera".into());
+        ctx.tenant = Some("admin".into());
+        runtime
+            .execute::<Staff>(
+                &"staff_sam".to_owned(),
+                &StaffCommand::ChangeRole(ChangeRole {
+                    role: "support".into(),
+                }),
+                &ctx,
+            )
+            .await
+            .expect("demote");
+        let head = store
+            .read_all(0, 100)
+            .await
+            .expect("log")
+            .last()
+            .expect("events")
+            .position;
+        store
+            .write_checkpoint(crate::driver::CHECKPOINT, head)
+            .await
+            .expect("checkpoint");
+        let processes = pawtrace::processes::all();
+        let read = crate::driver::step(&runtime, &processes, &|| 1)
+            .await
+            .expect("step");
+        assert_eq!(
+            read, 0,
+            "the process checkpoint is already past RoleChanged"
+        );
+
+        let restarted = Accounts::new();
+        restarted.seed_demo_credentials();
+        assert_eq!(
+            restarted
+                .check_staff("sam@pawtrace.demo", "demo-admin")
+                .expect("seed login")
+                .role,
+            "admin"
+        );
+        let mut watch = crate::driver::StaffRoleWatch::default();
+        let applied = crate::driver::sync_staff_roles(&runtime, &restarted, &mut watch)
+            .await
+            .expect("scan from the start of the log");
+        assert!(applied >= 1, "RoleChanged is not skipped");
+        assert_eq!(
+            restarted
+                .check_staff("sam@pawtrace.demo", "demo-admin")
+                .expect("login")
+                .role,
+            "support"
+        );
+        // Seeding again must not put the demo admin role back over the log.
+        restarted.seed_demo_credentials();
+        restore_staff_roles(&restarted, &runtime)
+            .await
+            .expect("restore");
+        assert_eq!(
+            restarted
+                .check_staff("sam@pawtrace.demo", "demo-admin")
+                .expect("login after restore")
+                .role,
+            "support"
+        );
+    }
+
+    #[test]
+    fn a_missing_email_is_not_faster_than_a_wrong_password() {
+        let accounts = Accounts::new();
+        accounts.seed_demo_credentials();
+        let _ = dummy_hash();
+        let missing = std::time::Instant::now();
+        let missing_err = accounts
+            .check_customer("nobody@example.com", "not-the-password")
+            .expect_err("no such account");
+        let missing = missing.elapsed();
+        let wrong = std::time::Instant::now();
+        let wrong_err = accounts
+            .check_customer(DEMO_CUSTOMER_EMAIL, "not-the-password")
+            .expect_err("wrong password");
+        let wrong = wrong.elapsed();
+        assert_eq!(missing_err, wrong_err);
+        assert!(
+            missing.as_micros() * 4 > wrong.as_micros(),
+            "missing email {missing:?} was much faster than a wrong password {wrong:?}"
+        );
+    }
+
+    #[test]
+    fn the_cookie_writer_sets_secure_from_the_https_mark_only() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-proto", "https".parse().unwrap());
+        let plain = set_cookie(&headers, "pt_session", "abc123");
+        assert!(!plain.contains("Secure"), "{plain}");
+        headers.insert(session::HTTPS_MARK, "1".parse().unwrap());
+        let secure = set_cookie(&headers, "pt_session", "abc123");
+        assert!(secure.contains("Secure"), "{secure}");
+        assert_eq!(
+            cookie_value("pt_session", "abc123", true),
+            secure,
+            "stamp and login share one writer"
+        );
+    }
 }

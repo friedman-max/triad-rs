@@ -163,6 +163,9 @@ async fn sign_up_rotates_the_session_and_keeps_the_account() {
             axum::http::header::CONTENT_TYPE,
             "application/x-www-form-urlencoded",
         )
+        .header(axum::http::header::HOST, "127.0.0.1")
+        .header(axum::http::header::ORIGIN, "http://127.0.0.1")
+        .header("sec-fetch-site", "same-origin")
         .body(axum::body::Body::from(
             "name=Ada+Lovelace&email=ada.signup%40example.com&password=demo-shopper",
         ))

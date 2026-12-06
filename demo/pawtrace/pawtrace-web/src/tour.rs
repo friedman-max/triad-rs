@@ -209,13 +209,13 @@ const JOURNEYS: &[Journey] = &[
             Step {
                 title: "Then it asks for the money",
                 body: &[
-                    "`Placed` sends `Payment.Authorize` for the total. The payment decides: a card ending in 0002 is declined, any other is authorized.",
-                    "`Authorized` sends `Order.MarkPaid`.",
+                    "`Placed` sends `Payment.Request` for the total. That records the request. It does not approve or decline the card.",
+                    "The driver waits out the delay, then sends `Payment.Settle`. `settlement` approves a card ending in 4242, declines 0002, and times out 0003. `Approved` sends `Order.MarkPaid`.",
                 ],
                 stages: &[Process, Decide, Log],
                 code: &[
                     ("tour-checkout-pay", "Placed asks for payment"),
-                    ("tour-authorize", "Payment.Authorize decides"),
+                    ("tour-settlement", "Settle waits, then decides"),
                 ],
             },
             Step {
@@ -249,16 +249,14 @@ const JOURNEYS: &[Journey] = &[
             Step {
                 title: "The payment says no",
                 body: &[
-                    "Check out with the card 4000 0000 0000 0002. The payment's `decide` returns `Declined`: an event, not an error, because a decline is a fact the business wants to keep.",
+                    "Check out with the card 4000 0000 0000 0002. The order stays on awaiting approval until the delay elapses. `Settle` then returns `Declined`: an event, not an error, because a decline is a fact the business wants to keep.",
                 ],
                 stages: &[Decide, Log],
-                code: &[("tour-authorize", "Payment.Authorize decides")],
+                code: &[("tour-settlement", "The 0002 card declines after the delay")],
             },
             Step {
                 title: "The process cancels the order",
-                body: &[
-                    "The handler next to the one for `Authorized` takes `Declined` and sends `Order.Cancel` with the reason.",
-                ],
+                body: &["`Declined` sends `Order.Cancel` with the reason."],
                 stages: &[Process],
                 code: &[("tour-checkout-pay", "Declined cancels the order")],
             },

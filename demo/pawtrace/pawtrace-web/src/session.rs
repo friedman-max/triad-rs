@@ -14,6 +14,19 @@ pub const COOKIE_NAME: &str = "pt_session";
 /// the back office with it.
 pub const ADMIN_COOKIE: &str = "pt_admin";
 
+/// Set by the session middleware when this request is HTTPS. Cookie writers read it.
+/// A client-supplied copy is stripped first, so it is not `x-forwarded-proto`.
+pub const HTTPS_MARK: &str = "x-pawtrace-https";
+
+/// Whether the middleware marked this request as HTTPS.
+#[must_use]
+pub fn https_marked(headers: &HeaderMap) -> bool {
+    headers
+        .get(HTTPS_MARK)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value == "1")
+}
+
 /// One visitor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
@@ -28,6 +41,8 @@ pub struct Session {
     pub staff_role: Option<String>,
     /// The theme cookie.
     pub theme: ThemeChoice,
+    /// `Secure` on a cookie minted for this request.
+    secure: bool,
     fresh: bool,
 }
 
@@ -67,6 +82,7 @@ impl Session {
     pub fn from_headers(headers: &HeaderMap) -> Self {
         let theme =
             cookie(headers, theme_toggle::COOKIE).map_or(ThemeChoice::System, ThemeChoice::parse);
+        let secure = https_marked(headers);
         let staff_role = header(headers, pawtrace::access::HDR_ROLE).map(str::to_owned);
         let name = header(headers, pawtrace::access::HDR_NAME)
             .unwrap_or("")
@@ -83,6 +99,7 @@ impl Session {
                 name,
                 staff_role,
                 theme,
+                secure,
                 fresh: false,
             };
         }
@@ -95,6 +112,7 @@ impl Session {
                 name,
                 staff_role,
                 theme,
+                secure,
                 fresh: false,
             },
             None => {
@@ -109,6 +127,7 @@ impl Session {
                     name,
                     staff_role,
                     theme,
+                    secure,
                     fresh: true,
                 }
             }
@@ -126,6 +145,7 @@ impl Session {
             name: String::new(),
             staff_role: None,
             theme: ThemeChoice::System,
+            secure: false,
             fresh: false,
         }
     }
@@ -153,10 +173,7 @@ impl Session {
         if !self.fresh {
             return;
         }
-        let value = format!(
-            "{COOKIE_NAME}={}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
-            self.token
-        );
+        let value = crate::accounts::cookie_value(COOKIE_NAME, &self.token, self.secure);
         if let Ok(value) = HeaderValue::from_str(&value) {
             response.headers_mut().append(SET_COOKIE, value);
         }
@@ -190,5 +207,31 @@ mod tests {
         headers.insert(COOKIE, HeaderValue::from_static("pt_session=../../etc"));
         let minted = Session::from_headers(&headers);
         assert!(minted.fresh && valid_token(&minted.token));
+    }
+
+    #[test]
+    fn a_new_guest_cookie_is_secure_only_when_the_request_is_https() {
+        let plain = Session::from_headers(&HeaderMap::new());
+        let mut response = Response::new(axum::body::Body::empty());
+        plain.stamp(&mut response);
+        let cookie = response
+            .headers()
+            .get(SET_COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        assert!(cookie.contains("HttpOnly"), "{cookie}");
+        assert!(!cookie.contains("Secure"), "{cookie}");
+
+        let mut headers = HeaderMap::new();
+        headers.insert(HTTPS_MARK, HeaderValue::from_static("1"));
+        let secure = Session::from_headers(&headers);
+        let mut response = Response::new(axum::body::Body::empty());
+        secure.stamp(&mut response);
+        let cookie = response
+            .headers()
+            .get(SET_COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        assert!(cookie.contains("Secure"), "{cookie}");
     }
 }

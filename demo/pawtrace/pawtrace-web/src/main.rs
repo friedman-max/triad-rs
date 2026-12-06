@@ -5,6 +5,7 @@
 //! | `DATABASE_URL` | Postgres URL. Unset: an in-memory store, lost on restart | unset |
 //! | `DATABASE_PASSWORD` | A password kept out of the URL | unset |
 //! | `PAWTRACE_SEED` | `0` starts empty. Otherwise an empty store is seeded with a month of history; a database that already has events is left as it is | seed |
+//! | `PAWTRACE_TRUST_PROXY` | `1` trusts `x-forwarded-proto: https` for the `Secure` cookie flag. Off, that header is ignored | off |
 //! | `HOST`, `PORT` | Where to listen | `127.0.0.1`, `3000` |
 //!
 //! The projection runner and the process driver run beside the web server and stop with it.
@@ -102,8 +103,18 @@ async fn serve<T: Store + 'static>(store: T, kind: &str) -> std::io::Result<()> 
     let addr = SocketAddr::new(host(), port());
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("pawtrace on http://{addr} ({kind})");
-    pawtrace_web::accounts::Accounts::shared().seed_demo_credentials();
+    let accounts = pawtrace_web::accounts::Accounts::shared();
+    accounts.seed_demo_credentials();
     let _ = pawtrace_web::accounts::ensure_staff(&runtime).await;
+    // The seed role is only a placeholder. The log's role is what a login gets, including
+    // after a restart whose process checkpoint is already past `RoleChanged`.
+    pawtrace_web::accounts::restore_staff_roles(accounts, &runtime)
+        .await
+        .map_err(std::io::Error::other)?;
+    let mut roles = driver::StaffRoleWatch::default();
+    driver::sync_staff_roles(&runtime, accounts, &mut roles)
+        .await
+        .map_err(std::io::Error::other)?;
     let web = pawtrace_web::app(Arc::clone(&runtime));
     let shutdown = web.shutdown_handle();
 

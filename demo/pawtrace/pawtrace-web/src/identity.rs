@@ -5,7 +5,7 @@
 //! so a forged header or another customer's id does not get through.
 
 use axum::body::Body;
-use axum::http::{HeaderMap, HeaderValue, Request, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use triad_core::Ctx;
@@ -15,13 +15,17 @@ use triad_web::Denied;
 
 use crate::accounts::{self, Accounts};
 use crate::driver;
-use crate::session::{self, ADMIN_COOKIE, COOKIE_NAME};
+use crate::session::{self, ADMIN_COOKIE, COOKIE_NAME, HTTPS_MARK};
 
 /// Runs before every page, command and query. Client-supplied actor and identity headers are
 /// removed; the cookie is the only credential.
 pub async fn identify(request: Request<Body>, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
+    let https = request_is_https(&parts.headers, &parts.uri, trust_proxy());
     scrub(&mut parts.headers);
+    if https {
+        insert(&mut parts.headers, HTTPS_MARK, "1");
+    }
     let accounts = Accounts::shared();
     if let Some(token) = accounts::shop_cookie(&parts.headers) {
         if let Some(shop) = accounts.shop(token) {
@@ -69,9 +73,38 @@ fn scrub(headers: &mut HeaderMap) {
         "x-pawtrace-account",
         "x-actor",
         "x-tenant",
+        HTTPS_MARK,
     ] {
         headers.remove(name);
     }
+}
+
+/// Whether the cookie should be `Secure`.
+///
+/// `axum::serve` delivers origin-form targets (`/`), so a live request has no URI scheme.
+/// On this server `Secure` comes from `trust_proxy` and `x-forwarded-proto: https`
+/// (`PAWTRACE_TRUST_PROXY=1`). A URI that already carries an `https` scheme also counts;
+/// the listener does not produce one.
+#[must_use]
+pub fn request_is_https(headers: &HeaderMap, uri: &Uri, trust_proxy: bool) -> bool {
+    if uri
+        .scheme_str()
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https"))
+    {
+        return true;
+    }
+    trust_proxy
+        && headers
+            .get("x-forwarded-proto")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.eq_ignore_ascii_case("https"))
+}
+
+fn trust_proxy() -> bool {
+    matches!(
+        std::env::var("PAWTRACE_TRUST_PROXY").ok().as_deref(),
+        Some("1" | "true" | "yes")
+    )
 }
 
 fn insert(headers: &mut HeaderMap, name: &'static str, value: &str) {
@@ -303,7 +336,8 @@ pub fn admin_token(headers: &HeaderMap) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::safe_next;
+    use super::{request_is_https, safe_next};
+    use axum::http::Uri;
 
     #[test]
     fn next_stays_on_this_site() {
@@ -334,5 +368,26 @@ mod tests {
         }
         assert_eq!(safe_next("", "/account"), "/account");
         assert_eq!(safe_next("   ", "/account"), "/account");
+    }
+
+    #[test]
+    fn https_comes_from_the_uri_or_a_trusted_proxy() {
+        let mut headers = axum::http::HeaderMap::new();
+        let http: Uri = "/".parse().unwrap();
+        let https: Uri = "https://pawtrace.example/".parse().unwrap();
+        assert!(
+            !request_is_https(&headers, &http, false),
+            "an origin-form request, which is what axum::serve delivers, is not HTTPS"
+        );
+        assert!(request_is_https(&headers, &https, false));
+        headers.insert("x-forwarded-proto", "https".parse().unwrap());
+        assert!(
+            !request_is_https(&headers, &http, false),
+            "a client-supplied header is not the connection"
+        );
+        assert!(
+            request_is_https(&headers, &http, true),
+            "the live HTTPS path is a trusted proxy on an origin-form request"
+        );
     }
 }

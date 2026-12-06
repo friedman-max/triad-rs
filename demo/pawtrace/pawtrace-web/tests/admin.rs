@@ -152,13 +152,14 @@ async fn a_product_page_changes_the_price() {
     let (status, html) = get(&app, "/admin/inventory/SKU-3002").await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("Nano Aquarium Filter"));
-    assert!(html.contains(r#"name="price_cents""#));
+    assert!(html.contains(r#"name="price""#));
+    assert!(!html.contains("Math.round"), "{html}");
     assert_light("/admin/inventory/SKU-3002", &html);
 
     let (status, sse) = post(
         &app,
         "/admin/forms/products/SKU-3002/commands/ChangePrice",
-        "price_cents=2999&_triad_key=p1&_triad_view=price",
+        "price=29.99&_triad_key=p1&_triad_view=price",
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{sse}");
@@ -166,7 +167,7 @@ async fn a_product_page_changes_the_price() {
     let (_, sse) = post(
         &app,
         "/admin/forms/products/SKU-3002/commands/ChangePrice",
-        "price_cents=0&_triad_key=p2&_triad_view=price",
+        "price=0&_triad_key=p2&_triad_view=price",
     )
     .await;
     assert!(sse.contains("price must be between"), "{sse}");

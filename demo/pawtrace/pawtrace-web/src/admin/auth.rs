@@ -52,7 +52,10 @@ pub(crate) async fn logout(headers: HeaderMap) -> Response {
     }
     Response::builder()
         .status(StatusCode::SEE_OTHER)
-        .header(SET_COOKIE, accounts::clear_cookie(session::ADMIN_COOKIE))
+        .header(
+            SET_COOKIE,
+            accounts::clear_cookie(&headers, session::ADMIN_COOKIE),
+        )
         .header("location", "/admin/login")
         .body(axum::body::Body::empty())
         .unwrap_or_else(|_| StatusCode::SEE_OTHER.into_response())

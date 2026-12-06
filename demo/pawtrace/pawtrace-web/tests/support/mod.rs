@@ -119,6 +119,9 @@ async fn admin_token(app: &Router) -> String {
     }
     let request = Request::post("/admin/login")
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(header::HOST, "127.0.0.1")
+        .header(header::ORIGIN, "http://127.0.0.1")
+        .header("sec-fetch-site", "same-origin")
         .body(Body::from("email=sam%40pawtrace.demo&password=demo-admin"))
         .unwrap();
     let response = app.clone().oneshot(request).await.unwrap();

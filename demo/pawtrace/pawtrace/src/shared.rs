@@ -146,6 +146,42 @@ pub fn money(cents: u64) -> String {
     format!("${grouped}.{:02}", cents % 100)
 }
 
+/// `1284.50` from cents, for a price field. No currency sign and no grouping.
+#[must_use]
+pub fn dollar_input(cents: u64) -> String {
+    format!("{}.{:02}", cents / 100, cents % 100)
+}
+
+/// Cents from a dollar amount such as `12.50`, `12.5` or `12`.
+///
+/// More than two decimal places, a sign, or any other character is not a price.
+#[must_use]
+pub fn cents_from_dollars(text: &str) -> Option<u64> {
+    let text = text.trim();
+    if text.is_empty() || text.starts_with(['+', '-']) {
+        return None;
+    }
+    let (whole, frac) = match text.split_once('.') {
+        Some((whole, frac)) => (whole, frac),
+        None => (text, ""),
+    };
+    if whole.is_empty()
+        || !whole.bytes().all(|byte| byte.is_ascii_digit())
+        || frac.len() > 2
+        || !frac.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let dollars: u64 = whole.parse().ok()?;
+    let cents: u64 = match frac.len() {
+        0 => 0,
+        1 => frac.parse::<u64>().ok()?.checked_mul(10)?,
+        2 => frac.parse().ok()?,
+        _ => return None,
+    };
+    dollars.checked_mul(100)?.checked_add(cents)
+}
+
 /// One day in milliseconds.
 pub const DAY_MS: i64 = 86_400_000;
 
@@ -234,6 +270,14 @@ mod tests {
     fn money_groups_thousands() {
         assert_eq!(money(128_450), "$1,284.50");
         assert_eq!(money(5), "$0.05");
+        assert_eq!(dollar_input(1_250), "12.50");
+        assert_eq!(cents_from_dollars("12.50"), Some(1_250));
+        assert_eq!(cents_from_dollars("12.5"), Some(1_250));
+        assert_eq!(cents_from_dollars("12"), Some(1_200));
+        assert_eq!(cents_from_dollars("0"), Some(0));
+        assert_eq!(cents_from_dollars("12.999"), None);
+        assert_eq!(cents_from_dollars("-1.00"), None);
+        assert_eq!(cents_from_dollars("free"), None);
     }
 
     #[test]

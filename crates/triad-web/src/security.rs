@@ -24,7 +24,7 @@ pub const FRAMEABLE_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-
 pub(crate) async fn layer(request: Request, next: Next) -> Response {
     if !is_safe(request.method()) {
         let check = if is_session_form(request.uri().path()) {
-            origin_matches(request.headers())
+            session_form_same_origin(request.headers())
         } else {
             same_site_datastar(request.headers())
         };
@@ -49,7 +49,7 @@ pub(crate) async fn layer(request: Request, next: Next) -> Response {
 }
 
 /// Sign-in forms navigate the document and set a cookie. They are not Datastar commands.
-/// A cross-site `Origin` is still refused.
+/// A cross-site post can still `Set-Cookie`, so the post itself must be same-origin.
 fn is_session_form(path: &str) -> bool {
     matches!(
         path,
@@ -57,23 +57,51 @@ fn is_session_form(path: &str) -> bool {
     )
 }
 
-fn origin_matches(headers: &HeaderMap) -> Result<(), &'static str> {
+/// Accept the post when `Origin` matches `Host`, or `Sec-Fetch-Site` is `same-origin`.
+/// A cross-site fetch is refused even if `Origin` was omitted.
+fn session_form_same_origin(headers: &HeaderMap) -> Result<(), &'static str> {
+    if let Some(site) = headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+    {
+        if site != "same-origin" {
+            return Err("sign-in is accepted only from this site");
+        }
+    }
+    let origin_present = headers.get(header::ORIGIN).is_some();
+    if origin_present && !origin_matches_host(headers) {
+        return Err("the request's Origin does not match this site");
+    }
+    if origin_matches_host(headers) || sec_fetch_same_origin(headers) {
+        Ok(())
+    } else {
+        Err("sign-in is accepted only from this site")
+    }
+}
+
+fn sec_fetch_same_origin(headers: &HeaderMap) -> bool {
+    headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+        == Some("same-origin")
+}
+
+fn origin_matches_host(headers: &HeaderMap) -> bool {
     let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
-        return Ok(());
+        return false;
     };
-    let host = headers
+    let Some(host) = headers
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or_default();
+        .filter(|host| !host.is_empty())
+    else {
+        return false;
+    };
     let origin_host = origin
         .split_once("://")
         .map_or(origin, |(_, rest)| rest)
         .trim_end_matches('/');
-    if host.is_empty() || origin_host.eq_ignore_ascii_case(host) {
-        Ok(())
-    } else {
-        Err("the request's Origin does not match this site")
-    }
+    origin_host.eq_ignore_ascii_case(host)
 }
 
 fn is_safe(method: &Method) -> bool {
@@ -145,5 +173,24 @@ mod tests {
             ("origin", "https://evil.example"),
         ];
         assert!(same_site_datastar(&headers(&cross)).is_err());
+    }
+
+    #[test]
+    fn sign_in_posts_need_a_same_origin_signal() {
+        assert!(session_form_same_origin(&headers(&[])).is_err());
+        assert!(session_form_same_origin(&headers(&[("sec-fetch-site", "same-origin")])).is_ok());
+        let same = [
+            ("host", "localhost:3000"),
+            ("origin", "http://localhost:3000"),
+        ];
+        assert!(session_form_same_origin(&headers(&same)).is_ok());
+        let cross = [
+            ("host", "localhost:3000"),
+            ("origin", "https://evil.example"),
+            ("sec-fetch-site", "cross-site"),
+        ];
+        assert!(session_form_same_origin(&headers(&cross)).is_err());
+        let fetch_only = [("sec-fetch-site", "cross-site")];
+        assert!(session_form_same_origin(&headers(&fetch_only)).is_err());
     }
 }

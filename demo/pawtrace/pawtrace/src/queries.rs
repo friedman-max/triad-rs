@@ -11,7 +11,7 @@ use triad_core::prelude::*;
 use triad_core::{QueryDecl, QueryScenario};
 
 use triad_core::blocks::Problem;
-use triad_core::query::HeaderView;
+use triad_core::query::{AuthFailure, HeaderView};
 
 use crate::access;
 use crate::customer::{CustomerEvent, NoteAdded, PurchaseRecorded};
@@ -163,6 +163,30 @@ fn row(name: &str, category: Category, price_cents: u64, on_hand: u32) -> Catalo
         }],
         ..CatalogRow::default()
     }
+}
+
+fn office_headers() -> Vec<(String, String)> {
+    vec![
+        (access::HDR_ROLE.into(), "support".into()),
+        (access::HDR_STAFF.into(), "staff_jules".into()),
+    ]
+}
+
+fn require_office(headers: &HeaderView) -> Result<(), AuthFailure> {
+    access::require_staff(headers)
+        .map(|_| ())
+        .map_err(|problem| AuthFailure {
+            status: problem.status,
+            detail: problem.detail,
+        })
+}
+
+fn office(name: &str) -> QueryScenario {
+    QueryScenario::new(name).headers(office_headers())
+}
+
+fn refused(name: &str) -> QueryScenario {
+    QueryScenario::new(name).phrases(vec!["response status is 401".into()])
 }
 
 fn three_products(q: QueryScenario) -> QueryScenario {
@@ -619,6 +643,7 @@ pub fn order_history() -> QueryDecl {
 /// Every order for the back office: optional status, search, sort and page.
 pub fn orders() -> QueryDecl {
     QueryDecl::new("Orders")
+        .authorize(Arc::new(require_office))
         .route("/q/orders")
         .doc("Every placed order, newest first: filter by status or search by order, customer or city; sort by `total` or `placed`; pages of 10.")
         .optional_param("status")
@@ -649,7 +674,7 @@ pub fn orders() -> QueryDecl {
             Ok(Page::of(out, page_param(params)))
         })
         .scenario(
-            QueryScenario::new("paid orders only")
+            office("paid orders only")
                 .given("Order", "ord_1", OrderEvent::from(placed_from(&sample_place(), 10)))
                 .given("Order", "ord_2", OrderEvent::from(placed_from(&sample_place(), 20)))
                 .given("Order", "ord_2", OrderEvent::from(crate::order::sample_paid(vec![], 1, 21)))
@@ -661,11 +686,13 @@ pub fn orders() -> QueryDecl {
                     total: 1,
                 }),
         )
+        .scenario(refused("a stranger cannot list orders"))
 }
 
 /// The inventory table: search, a low-stock filter, sort and page.
 pub fn inventory() -> QueryDecl {
     QueryDecl::new("Inventory")
+        .authorize(Arc::new(require_office))
         .route("/q/inventory")
         .doc("Every product with stock figures: search by SKU or name, `low=true` for at or below the reorder point, sort by `sku`, `name`, `available` or `sold`; pages of 10.")
         .optional_param("q")
@@ -696,12 +723,12 @@ pub fn inventory() -> QueryDecl {
             Ok(Page::of(out, page_param(params)))
         })
         .scenario(
-            three_products(QueryScenario::new("low stock only"))
+            three_products(office("low stock only"))
                 .params(json!({"low": "true"}))
                 .expect(Page { items: vec![Keyed::new("CAT-1", row("Feather Wand", Category::Cat, 1_299, 3))], page: 1, pages: 1, total: 1 }),
         )
         .scenario(
-            three_products(QueryScenario::new("sorted by available, most first"))
+            three_products(office("sorted by available, most first"))
                 .params(json!({"sort": "available", "dir": "desc"}))
                 .expect(Page {
                     items: vec![
@@ -714,6 +741,7 @@ pub fn inventory() -> QueryDecl {
                     total: 3,
                 }),
         )
+        .scenario(refused("a stranger cannot list inventory"))
 }
 
 /// A product to reorder.
@@ -736,6 +764,7 @@ pub struct Reorder {
 /// Products at or below their reorder point, emptiest first.
 pub fn reorder_queue() -> QueryDecl {
     QueryDecl::new("ReorderQueue")
+        .authorize(Arc::new(require_office))
         .route("/q/reorder-queue")
         .doc("Products at or below their reorder point, emptiest first, with a suggested quantity.")
         .live()
@@ -756,7 +785,7 @@ pub fn reorder_queue() -> QueryDecl {
             Ok(out)
         })
         .scenario(
-            three_products(QueryScenario::new("the low product, with a suggestion"))
+            three_products(office("the low product, with a suggestion"))
                 .params(json!({}))
                 .expect(vec![Reorder {
                     sku: "CAT-1".into(),
@@ -767,6 +796,7 @@ pub fn reorder_queue() -> QueryDecl {
                     supplier_id: "sup-northwood".into(),
                 }]),
         )
+        .scenario(refused("a stranger cannot list the reorder queue"))
 }
 
 /// Revenue and units for one category.
@@ -783,6 +813,7 @@ pub struct CategorySales {
 /// Revenue by category, every category, largest first.
 pub fn sales_by_category() -> QueryDecl {
     QueryDecl::new("SalesByCategory")
+        .authorize(Arc::new(require_office))
         .route("/q/sales-by-category")
         .doc("Revenue and units sold per category, largest first; every category appears.")
         .select(|rows: &BTreeMap<String, CatalogRow>, _| {
@@ -805,7 +836,7 @@ pub fn sales_by_category() -> QueryDecl {
             Ok(out)
         })
         .scenario(
-            three_products(QueryScenario::new("cat first, then the rest"))
+            three_products(office("cat first, then the rest"))
                 .given("Product", "CAT-1", sold(2, 1_299))
                 .given("Product", "DOG-2", sold(1, 899))
                 .params(json!({}))
@@ -837,6 +868,7 @@ pub fn sales_by_category() -> QueryDecl {
                     },
                 ]),
         )
+        .scenario(refused("a stranger cannot read sales by category"))
 }
 
 /// One day on the dashboard.
@@ -914,6 +946,7 @@ pub const STATUSES: [OrderStatus; 5] = [
 pub fn dashboard() -> QueryDecl {
     // region: tour-dashboard-query
     QueryDecl::new("Dashboard")
+        .authorize(Arc::new(require_office))
         .route("/q/dashboard")
         .doc("Revenue, orders and paid orders for the `days` days (30 by default) ending on the day of `now_ms` (by default the latest order), the period before for comparison, a daily series and status counts.")
         .optional_param("now_ms")
@@ -974,7 +1007,7 @@ pub fn dashboard() -> QueryDecl {
         .scenario({
             // Day 3 (3 * DAY_MS + 10): one order placed and paid. Day 1: one placed, unpaid.
             let day3 = 3 * DAY_MS + 10;
-            QueryScenario::new("two days, against the two before")
+            office("two days, against the two before")
                 .given("Order", "ord_1", OrderEvent::from(placed_from(&sample_place(), DAY_MS + 5)))
                 .given("Order", "ord_2", OrderEvent::from(placed_from(&sample_place(), day3)))
                 .given("Order", "ord_2", OrderEvent::from(crate::order::sample_paid(vec![], 1, day3 + 1)))
@@ -1000,6 +1033,7 @@ pub fn dashboard() -> QueryDecl {
                     ],
                 })
         })
+        .scenario(refused("a stranger cannot read the dashboard"))
 }
 
 /// One step of the checkout funnel.
@@ -1014,6 +1048,7 @@ pub struct FunnelStep {
 /// The checkout funnel, from "Added to cart" to "Shipped".
 pub fn funnel() -> QueryDecl {
     QueryDecl::new("Funnel")
+        .authorize(Arc::new(require_office))
         .route("/q/funnel")
         .doc("Carts with an item, checkouts, orders placed, paid and shipped, across all time.")
         .live()
@@ -1043,7 +1078,7 @@ pub fn funnel() -> QueryDecl {
             ])
         })
         .scenario(
-            QueryScenario::new("two carts, one order paid")
+            office("two carts, one order paid")
                 .given(
                     "Cart",
                     "cart_1",
@@ -1095,11 +1130,13 @@ pub fn funnel() -> QueryDecl {
                     },
                 ]),
         )
+        .scenario(refused("a stranger cannot read the funnel"))
 }
 
 /// Every customer: search, sort by `spent`, `orders` or `last`, pages of 10.
 pub fn customers() -> QueryDecl {
     QueryDecl::new("Customers")
+        .authorize(Arc::new(require_office))
         .route("/q/customers")
         .doc("Every customer: search by name, email or city; sort by `name`, `orders`, `spent` or `last` (latest order); pages of 10.")
         .optional_param("q")
@@ -1125,7 +1162,7 @@ pub fn customers() -> QueryDecl {
             Ok(Page::of(out, page_param(params)))
         })
         .scenario(
-            QueryScenario::new("biggest spender first")
+            office("biggest spender first")
                 .given("Customer", "cus_1", maya_purchase("ord_1", 6_499, 10))
                 .given("Customer", "cus_2", CustomerEvent::from(PurchaseRecorded { order_id: "ord_2".into(), name: "Ravi Patel".into(), email: "ravi@example.com".into(), city: "Surrey".into(), total_cents: 9_000, at_ms: 20 }))
                 .params(json!({"sort": "spent", "dir": "desc"}))
@@ -1140,7 +1177,7 @@ pub fn customers() -> QueryDecl {
                 }),
         )
         .scenario(
-            QueryScenario::new("search by city")
+            office("search by city")
                 .given("Customer", "cus_1", maya_purchase("ord_1", 6_499, 10))
                 .given("Customer", "cus_1", CustomerEvent::from(NoteAdded { body: "VIP".into(), author: "Sam".into(), at_ms: 11 }))
                 .params(json!({"q": "vancouver"}))
@@ -1151,6 +1188,7 @@ pub fn customers() -> QueryDecl {
                     total: 1,
                 }),
         )
+        .scenario(refused("a stranger cannot list customers"))
 }
 
 /// A follow-up in a list, with whether it is late.
@@ -1169,6 +1207,7 @@ pub struct FollowUpItem {
 /// (`YYYY-MM-DD`) marks the late ones.
 pub fn follow_ups() -> QueryDecl {
     QueryDecl::new("FollowUps")
+        .authorize(Arc::new(require_office))
         .route("/q/follow-ups")
         .doc("Follow-ups, open first by due date, then done; optionally one customer's. Open ones due before `today` (YYYY-MM-DD) are overdue.")
         .optional_param("customer_id")
@@ -1186,7 +1225,7 @@ pub fn follow_ups() -> QueryDecl {
             Ok(out)
         })
         .scenario(
-            QueryScenario::new("open first, the late one flagged")
+            office("open first, the late one flagged")
                 .given("FollowUp", "fu_1", FollowUpEvent::from(Scheduled { customer_id: "cus_1".into(), due_on: "2026-12-01".into(), note: "Call".into(), owner: "Sam".into() }))
                 .given("FollowUp", "fu_1", FollowUpEvent::from(Completed { outcome: "Done".into(), at_ms: 1 }))
                 .given("FollowUp", "fu_2", FollowUpEvent::from(Scheduled { customer_id: "cus_1".into(), due_on: "2026-12-10".into(), note: "Email".into(), owner: "Sam".into() }))
@@ -1198,11 +1237,13 @@ pub fn follow_ups() -> QueryDecl {
                     FollowUpItem { id: "fu_1".into(), overdue: false, row: FollowUpRow { customer_id: "cus_1".into(), due_on: "2026-12-01".into(), note: "Call".into(), owner: "Sam".into(), done: true, outcome: "Done".into() } },
                 ]),
         )
+        .scenario(refused("a stranger cannot list follow-ups"))
 }
 
 /// Every supplier, by name.
 pub fn suppliers() -> QueryDecl {
     QueryDecl::new("Suppliers")
+        .authorize(Arc::new(require_office))
         .route("/q/suppliers")
         .doc("Every supplier, by name.")
         .select(|rows: &BTreeMap<String, SupplierRow>, _| {
@@ -1214,7 +1255,7 @@ pub fn suppliers() -> QueryDecl {
             Ok(out)
         })
         .scenario(
-            QueryScenario::new("by name")
+            office("by name")
                 .given(
                     "Supplier",
                     "sup-b",
@@ -1253,6 +1294,7 @@ pub fn suppliers() -> QueryDecl {
                     ),
                 ]),
         )
+        .scenario(refused("a stranger cannot list suppliers"))
 }
 
 /// Purchase orders, newest first; optional status and supplier.

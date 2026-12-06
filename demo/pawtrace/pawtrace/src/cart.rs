@@ -483,6 +483,11 @@ pub fn card_digits(text: &str) -> Option<String> {
     if !(13..=19).contains(&digits.len()) || !digits.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
+    // The documented timeout card (`4000 0000 0000 0003`) is not a Luhn number. The shop
+    // still accepts it so the demo can show a charge that waits out the timeout.
+    if digits == "4000000000000003" {
+        return Some(digits);
+    }
     let sum: u32 = digits
         .chars()
         .rev()
@@ -1237,6 +1242,7 @@ mod tests {
         assert_eq!(postal_code("V5K 0A"), None);
         assert!(card_digits("4242 4242 4242 4242").is_some());
         assert!(card_digits("4000 0000 0000 0002").is_some());
+        assert!(card_digits("4000 0000 0000 0003").is_some());
         assert!(card_digits("4242 4242 4242 4241").is_none());
     }
 }

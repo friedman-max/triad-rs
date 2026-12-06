@@ -99,6 +99,20 @@ test('signing up keeps the guest cart, and logging in merges another one', { tim
   assert.deepStrictEqual(page.errors, []);
 }));
 
+test('a timeout card shows awaiting approval, then cancels without reopening the cart', { timeout: 60_000 }, () => withVideo('payment-timeout', async (page) => {
+  await addToCart(page, 'SKU-2010');
+  await page.goto(`${BASE}/checkout`);
+  await fillCheckout(page, '4000 0000 0000 0003');
+  await page.waitForURL(/\/orders\/ord_/);
+  await page.waitForSelector('text=Awaiting approval');
+  await page.screenshot({ path: '/opt/cursor/artifacts/pawtrace-timeout-awaiting.png', fullPage: true });
+  await page.waitForSelector('text=The payment timed out, so the order was cancelled', { timeout: 20_000 });
+  await page.screenshot({ path: '/opt/cursor/artifacts/pawtrace-timeout-cancelled.png', fullPage: true });
+  assert.strictEqual(await page.locator('.cart-count').count(), 0, 'a timeout abandons the cart');
+  assert.strictEqual(await page.locator('text=Try another card').count(), 0);
+  assert.deepStrictEqual(page.errors, []);
+}));
+
 test('a declined card shows awaiting approval, then cancels and reopens the cart', { timeout: 60_000 }, () => withVideo('payment-declined', async (page) => {
   await addToCart(page, 'SKU-4001');
   await page.goto(`${BASE}/checkout`);
@@ -152,12 +166,31 @@ test('an admin sees a pending payment, and support cannot change a price', { tim
         'content-type': 'application/x-www-form-urlencoded',
         'datastar-request': 'true',
       },
-      data: 'price_cents=3499&_triad_key=deny1&_triad_view=price',
+      data: 'price=34.99&_triad_key=deny1&_triad_view=price',
       timeout: 10_000,
     },
   );
   assert.match(await refused.text(), /Your role cannot do that/);
   await page.locator('button:has-text("Change price")').click();
   await page.waitForSelector('.triad-error:has-text("Your role cannot do that")');
+  assert.deepStrictEqual(page.errors, []);
+}));
+
+test('an admin changes a price in dollars, and the tour explains the delayed charge', { timeout: 60_000 }, () => withVideo('price-and-tour', async (page) => {
+  await page.goto(`${BASE}/admin/login`);
+  await page.fill('input[name=email]', 'sam@pawtrace.demo');
+  await page.fill('input[name=password]', 'demo-admin');
+  await page.click('button:has-text("Log in")');
+  await page.waitForURL(`${BASE}/admin`);
+  await page.goto(`${BASE}/admin/inventory/SKU-4002`);
+  await page.fill('input[id="price-SKU-4002"]', '12.5');
+  await page.screenshot({ path: '/opt/cursor/artifacts/pawtrace-price-form.png', fullPage: true });
+  const answered = page.waitForResponse((r) => r.url().includes('/commands/ChangePrice'));
+  await page.click('button:has-text("Change price")');
+  await answered;
+  await page.waitForSelector('.price-now:has-text("$12.50")');
+  await page.goto(`${BASE}/_triad/tour/checkout`);
+  await page.waitForSelector('text=Payment.Request');
+  await page.screenshot({ path: '/opt/cursor/artifacts/pawtrace-tour-checkout.png', fullPage: true });
   assert.deepStrictEqual(page.errors, []);
 }));

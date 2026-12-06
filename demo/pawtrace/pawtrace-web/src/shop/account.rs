@@ -404,7 +404,7 @@ async fn logout(headers: HeaderMap) -> Response {
     if let Some(token) = identity::shop_token(&headers) {
         Accounts::shared().close_shop(&token);
     }
-    redirect_cookie("/", &accounts::clear_cookie(session::COOKIE_NAME))
+    redirect_cookie("/", &accounts::clear_cookie(&headers, session::COOKIE_NAME))
 }
 
 async fn profile<S: Store + 'static>(

@@ -173,22 +173,19 @@ pub fn price_view(view: View<'_, Product>) -> Markup {
     let form = CommandForm::new::<Product>(view.id, "ChangePrice")
         .at(PRODUCTS)
         .view("price");
-    let signal: String = format!("_price_{}", view.id)
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect();
-    let dollars = format!("{:.2}", product.price_cents as f64 / 100.0);
+    // Dollars on the form, cents in `decide`. The conversion is `cents_from_dollars`, not arithmetic here.
+    let dollars = pawtrace::shared::dollar_input(product.price_cents);
     let id = format!("price-{}", view.id);
     html! {
         p.price-now { span.muted { "Now " } strong { (money(product.price_cents)) } }
         (form.render(html! {
-            div.inline-form data-signals=(format!("{{{signal}: {dollars}}}")) {
+            div.inline-form {
                 (field_with("New price ($)", &id, true, None, None, html! {
-                    input.input id=(id) type="number" min="0.01" max="1000" step="0.01" required
-                        value=(dollars) data-bind=(signal) inputmode="decimal";
+                    input.input id=(id) type="text" inputmode="decimal" required
+                        autocomplete="off"
+                        name="price"
+                        value=(dollars);
                 }))
-                input type="hidden" name="price_cents" value=(product.price_cents)
-                    data-attr:value=(format!("Math.round(${signal} * 100)"));
                 (submit("Change price", &form, ButtonVariant::Secondary))
             }
         }))
