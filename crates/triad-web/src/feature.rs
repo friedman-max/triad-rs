@@ -803,6 +803,16 @@ impl<S: Store + 'static> WebApp<S> {
         self
     }
 
+    /// The app's icon: an SVG that [`page`](crate::page) links at a content-hashed URL, and an
+    /// `.ico` fallback served at `/favicon.ico` for browsers and tools that ask for it there.
+    /// Usually `include_bytes!("../assets/favicon.svg")` and `include_bytes!("../assets/favicon.ico")`.
+    /// Without it, pages declare an empty icon and `/favicon.ico` is not a route.
+    #[must_use]
+    pub fn favicon(self, svg: &'static [u8], ico: &'static [u8]) -> Self {
+        crate::assets::set_favicon(svg, ico);
+        self
+    }
+
     /// Serves a file from inside the binary at `path`, cached for a year: put a version or hash
     /// in the path (`/assets/fonts/inter-4.1.woff2`). Use it for fonts, icons and images that
     /// the stylesheet or the markup points at. Text types are gzipped when the browser accepts

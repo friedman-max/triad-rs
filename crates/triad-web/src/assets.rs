@@ -111,6 +111,41 @@ pub fn stylesheet_path() -> Option<&'static str> {
     STYLESHEET.get().map(|asset| asset.path.as_str())
 }
 
+/// Where browsers look for an icon when a page names none. [`WebApp::favicon`] serves it.
+///
+/// [`WebApp::favicon`]: crate::WebApp::favicon
+pub const FAVICON_ICO_PATH: &str = "/favicon.ico";
+
+/// The app's icon: the SVG [`page`](crate::page) links, and the `.ico` fallback.
+pub(crate) struct Favicon {
+    pub(crate) svg: Asset,
+    pub(crate) ico: Asset,
+}
+
+static FAVICON: OnceLock<Favicon> = OnceLock::new();
+
+/// Registers the app's icon (one per process) and returns the SVG's URL, which includes a hash
+/// of the content so browsers can cache it forever. The `.ico` is at [`FAVICON_ICO_PATH`].
+pub(crate) fn set_favicon(svg: &'static [u8], ico: &'static [u8]) -> String {
+    let favicon = FAVICON.get_or_init(|| Favicon {
+        svg: Asset::new(
+            format!("/_triad/web/icon-{:016x}.svg", fnv1a(svg)),
+            svg,
+            "image/svg+xml",
+            true,
+        ),
+        ico: Asset::new(FAVICON_ICO_PATH.into(), ico, "image/x-icon", false),
+    });
+    favicon.svg.path.clone()
+}
+
+/// The URL [`page`](crate::page) links to for the app's SVG icon, if one is registered with
+/// [`WebApp::favicon`](crate::WebApp::favicon).
+#[must_use]
+pub fn favicon_path() -> Option<&'static str> {
+    FAVICON.get().map(|favicon| favicon.svg.path.as_str())
+}
+
 static DATASTAR: OnceLock<Asset> = OnceLock::new();
 static BASE: OnceLock<Asset> = OnceLock::new();
 static RELOAD: OnceLock<Asset> = OnceLock::new();
@@ -152,6 +187,17 @@ pub(crate) fn routes(shutdown: watch::Receiver<bool>) -> Router {
             &sheet.path,
             get(move |headers: HeaderMap| async move { sheet.respond(&headers) }),
         );
+    }
+    if let Some(favicon) = FAVICON.get() {
+        router = router
+            .route(
+                &favicon.svg.path,
+                get(move |headers: HeaderMap| async move { favicon.svg.respond(&headers) }),
+            )
+            .route(
+                &favicon.ico.path,
+                get(move |headers: HeaderMap| async move { favicon.ico.respond(&headers) }),
+            );
     }
     if cfg!(debug_assertions) {
         router = router

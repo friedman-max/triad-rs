@@ -287,3 +287,48 @@ async fn post_login_raw(
         location,
     )
 }
+
+#[tokio::test]
+async fn the_favicon_is_served_and_every_surface_links_it() {
+    let app = router(&seeded().await);
+    let (_, shop) = get(&app, "/products").await;
+    let svg = shop
+        .split("rel=\"icon\" href=\"")
+        .filter_map(|rest| rest.split('"').next())
+        .find(|href| href.ends_with(".svg"))
+        .unwrap_or_else(|| panic!("the shop links no SVG icon: {shop}"))
+        .to_owned();
+    assert!(shop.contains(r#"rel="icon" href="/favicon.ico""#), "{shop}");
+
+    for (uri, content_type, bytes) in [
+        ("/favicon.ico", "image/x-icon", pawtrace_web::FAVICON_ICO),
+        (svg.as_str(), "image/svg+xml", pawtrace_web::FAVICON_SVG),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            content_type,
+            "{uri}"
+        );
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], bytes, "{uri}");
+    }
+
+    let mut surfaces = vec!["/admin/orders", "/login", "/admin/login"];
+    if cfg!(debug_assertions) {
+        surfaces.extend(["/_triad", "/_triad/tour"]);
+    }
+    for uri in surfaces {
+        let (status, html) = get(&app, uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert!(
+            html.contains(r#"rel="icon" href="/favicon.ico""#),
+            "{uri} links no favicon: {html}"
+        );
+    }
+}

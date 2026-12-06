@@ -63,10 +63,17 @@ pub const FONTS: [(&str, &[u8]); 6] = [
     ),
 ];
 
-/// The UI: stylesheet, fonts, the component gallery (debug builds) and every feature and page.
+/// The paw in the browser tab: an SVG for current browsers, an `.ico` at `/favicon.ico` for the rest.
+pub const FAVICON_SVG: &[u8] = include_bytes!("../assets/favicon.svg");
+
+/// The `.ico` fallback (16, 32 and 48 px), drawn from the same shapes as [`FAVICON_SVG`].
+pub const FAVICON_ICO: &[u8] = include_bytes!("../assets/favicon.ico");
+
+/// The UI: stylesheet, favicon, fonts, the component gallery (debug builds) and every feature and page.
 pub fn web<S: Store + 'static>(runtime: Shared<S>) -> WebApp<S> {
     let mut web = WebApp::new(runtime.clone())
         .stylesheet(STYLESHEET)
+        .favicon(FAVICON_SVG, FAVICON_ICO)
         .gallery(components::gallery())
         .feature(shop::cart::feature());
     for (path, bytes) in FONTS {

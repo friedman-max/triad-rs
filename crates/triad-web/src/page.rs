@@ -2,10 +2,14 @@
 
 use maud::{DOCTYPE, Markup, html};
 
-use crate::assets::{BASE_CSS_PATH, DATASTAR_PATH, RELOAD_SCRIPT_PATH, stylesheet_path};
+use crate::assets::{
+    BASE_CSS_PATH, DATASTAR_PATH, FAVICON_ICO_PATH, RELOAD_SCRIPT_PATH, favicon_path,
+    stylesheet_path,
+};
 
 /// A full HTML page: the pinned Datastar bundle, the base styles, your stylesheet (see
-/// [`WebApp::stylesheet`](crate::WebApp::stylesheet)) and, in debug builds, auto-reload.
+/// [`WebApp::stylesheet`](crate::WebApp::stylesheet)), your icon (see
+/// [`WebApp::favicon`](crate::WebApp::favicon)) and, in debug builds, auto-reload.
 ///
 /// ```
 /// use triad_web::maud::html;
@@ -22,9 +26,13 @@ pub fn page(title: &str, body: Markup) -> Markup {
             head {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
-                // An empty icon, so the browser does not request /favicon.ico. A real icon is
-                // a route the app mounts itself; triad-rs-web does not register that path.
-                link rel="icon" href="data:,";
+                @if let Some(icon) = favicon_path() {
+                    link rel="icon" href=(FAVICON_ICO_PATH) sizes="32x32";
+                    link rel="icon" href=(icon) type="image/svg+xml";
+                } @else {
+                    // An empty icon, so the browser does not request /favicon.ico.
+                    link rel="icon" href="data:,";
+                }
                 title { (title) }
                 link rel="stylesheet" href=(BASE_CSS_PATH);
                 @if let Some(path) = stylesheet_path() {

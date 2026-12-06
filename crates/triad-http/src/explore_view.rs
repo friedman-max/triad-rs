@@ -152,6 +152,8 @@ fn document(
             head {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
+                // The app's icon, when it serves one (`WebApp::favicon` does).
+                link rel="icon" href="/favicon.ico";
                 title { "triad · " (title) }
                 style { (PreEscaped(STYLE)) (PreEscaped(crate::flow::CSS)) }
                 script type="module" src="/_triad/datastar-1.0.4.js" {}

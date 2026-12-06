@@ -175,6 +175,10 @@ axum::serve(listener, app).await
 
 Nothing is loaded from a CDN.
 
+`.favicon(include_bytes!("favicon.svg"), include_bytes!("favicon.ico"))` adds an icon: `page`
+links the SVG at a content-hashed URL and the `.ico` at `/favicon.ico`. Without it, pages declare
+an empty icon and `/favicon.ico` is not a route.
+
 Swap `MemoryStore` for `PostgresStore` and nothing else changes. Live updates then use Postgres
 `LISTEN`/`NOTIFY`, so a command run by another server process, or by a worker, shows on every
 open page.
