@@ -1,0 +1,94 @@
+name: aws-plan
+
+# Plan only. This workflow never runs terraform apply, never pushes an image,
+# and never reads AWS_ACCESS_KEY_ID. It assumes a role via GitHub OIDC.
+# Justin creates the GitHub environment `aws-plan` and the variables below
+# after envs/bootstrap has been applied by hand. Until then the job fails closed.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment to plan
+        type: choice
+        default: dev
+        options:
+          - dev
+          - prod
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    environment: aws-plan
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_wrapper: false
+
+      - name: Require plan settings
+        id: settings
+        env:
+          ROLE: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          REGION: ${{ vars.AWS_REGION }}
+          IMAGE: ${{ vars.IMAGE_TAG }}
+          CIDR: ${{ vars.ALB_INGRESS_CIDR }}
+          ENV: ${{ inputs.environment }}
+        run: |
+          set -eu
+          case "$ENV" in
+            dev|prod) ;;
+            *) echo "refusing environment: $ENV" >&2; exit 1 ;;
+          esac
+          missing=0
+          for pair in "AWS_PLAN_ROLE_ARN:$ROLE" "TF_STATE_BUCKET:$BUCKET" "AWS_REGION:$REGION" "IMAGE_TAG:$IMAGE" "ALB_INGRESS_CIDR:$CIDR"; do
+            name="${pair%%:*}"
+            val="${pair#*:}"
+            if [ -z "$val" ]; then
+              echo "missing GitHub variable $name (repository or environment aws-plan)" >&2
+              missing=1
+            fi
+          done
+          case "$CIDR" in
+            */*) ;;
+            *) echo "ALB_INGRESS_CIDR must look like a CIDR" >&2; missing=1 ;;
+          esac
+          test "$missing" -eq 0
+          echo "name=$ENV" >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@ececac1a45f3b08a01d2dd070d28d111c5fe6722 # v4.1.0
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Plan
+        working-directory: examples/aws-deploy/envs/${{ steps.settings.outputs.name }}
+        env:
+          TF_VAR_image_tag: ${{ vars.IMAGE_TAG }}
+          TF_VAR_alb_ingress_cidrs: '["${{ vars.ALB_INGRESS_CIDR }}"]'
+          TF_IN_AUTOMATION: "1"
+          TF_ENV: ${{ steps.settings.outputs.name }}
+          TF_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          set -eu
+          case "$TF_ENV" in
+            dev|prod) ;;
+            *) echo "refusing environment" >&2; exit 1 ;;
+          esac
+          terraform init -input=false \
+            -backend-config="bucket=${TF_BUCKET}" \
+            -backend-config="key=${TF_ENV}/terraform.tfstate" \
+            -backend-config="region=${TF_REGION}" \
+            -backend-config="use_lockfile=true" \
+            -backend-config="encrypt=true"
+          terraform plan -input=false -no-color -lock-timeout=120s

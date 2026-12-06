@@ -1,5 +1,6 @@
-//! `bank-server` — run the HTTP service, or `bank-server healthcheck` (for container
-//! HEALTHCHECKs in images without curl: exits 0 when `GET /healthz` on `PORT` answers 200).
+//! `bank-server` — run the HTTP service, `bank-server migrate` (apply embedded
+//! migrations and exit), or `bank-server healthcheck` (for container HEALTHCHECKs
+//! in images without curl: exits 0 when `GET /healthz` on `PORT` answers 200).
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -14,6 +15,31 @@ fn port() -> u16 {
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(8080)
+}
+
+fn migrate() -> std::process::ExitCode {
+    if std::env::var("DATABASE_URL")
+        .ok()
+        .filter(|url| !url.is_empty())
+        .is_none()
+    {
+        eprintln!("migrate: set DATABASE_URL");
+        return std::process::ExitCode::FAILURE;
+    }
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("migrate: cannot start tokio: {e}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(bank_server::store_from_env()) {
+        Ok(_) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("migrate: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }
 
 fn healthcheck() -> std::process::ExitCode {
@@ -53,8 +79,12 @@ async fn shutdown_signal() {
 }
 
 fn main() -> std::process::ExitCode {
-    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
-        return healthcheck();
+    match std::env::args().nth(1).as_deref() {
+        Some("healthcheck") => return healthcheck(),
+        // Connect, apply embedded migrations, exit. ECS runs this as a one-off task.
+        // Refuses an empty DATABASE_URL so it cannot report success against memory.
+        Some("migrate") => return migrate(),
+        _ => {}
     }
     tracing_subscriber::fmt()
         .json()

@@ -52,3 +52,18 @@ output "image_uri" {
   description = "ECR image URI the service is configured to run (`repository_url:image_tag`)."
   value       = module.platform.image_uri
 }
+
+output "private_subnet_ids" {
+  description = "Private subnet ids, for a one-off `aws ecs run-task` of the migrate task."
+  value       = module.platform.private_subnet_ids
+}
+
+output "app_security_group_id" {
+  description = "Task security group, for a one-off migrate task."
+  value       = module.platform.app_security_group_id
+}
+
+output "migrate_task_definition" {
+  description = "Task definition ARN for `bank-server migrate`."
+  value       = module.platform.migrate_task_definition
+}

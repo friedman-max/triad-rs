@@ -35,7 +35,7 @@ if command -v hadolint >/dev/null; then hadolint examples/docker/Dockerfile demo
 echo "== terraform"
 if command -v terraform >/dev/null; then
   terraform fmt -check -recursive examples/aws-deploy
-  for dir in examples/aws-deploy/terraform examples/aws-deploy/envs/local; do
+  for dir in examples/aws-deploy/terraform examples/aws-deploy/envs/local examples/aws-deploy/envs/dev examples/aws-deploy/envs/prod examples/aws-deploy/envs/bootstrap; do
     echo "-- validate $dir"
     (cd "$dir" && terraform init -backend=false -input=false >/dev/null && terraform validate -no-color)
   done

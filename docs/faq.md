@@ -110,7 +110,7 @@ The store must support `read_all`. `MemoryStore` and `PostgresStore` both do. Be
 Yes, once, on 2026-12-06: `make up` built the image and `make demo` succeeded. The transcript is in `examples/docker/README.md`. That run is not in CI. `scripts/check-docs.sh` still checks `docker compose config` and hadolint when those tools are installed.
 
 **Has the Terraform been applied to AWS?**
-No. The AWS root passes `terraform validate` and a `trivy config` scan whose remaining findings are accepted and documented. Read the plan carefully on the first apply. The local directory `examples/aws-deploy/envs/local` is applied to MiniStack by `examples/local-ministack/setup.sh`. That apply cannot target AWS: the endpoint check rejects any host that is not local, and the provider uses the dummy key `test`.
+No. `envs/dev` and `envs/prod` pass `terraform validate`. Their S3 backend is configuration only: no state bucket has been created, and no plan has been run against a real account. `.github/workflows/aws-plan.yml` only plans, and only after Justin sets the OIDC role variable. Read the plan carefully on the first apply. The local directory `examples/aws-deploy/envs/local` is applied to MiniStack by `examples/local-ministack/setup.sh`. That apply cannot target AWS: the endpoint check rejects any host that is not local, and the provider uses the dummy key `test`.
 
 **`terraform destroy` fails on the database**
 Deletion protection is on by default. Apply with `-var db_deletion_protection=false` first. See [the teardown steps](../examples/aws-deploy/README.md#teardown).

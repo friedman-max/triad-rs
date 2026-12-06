@@ -191,7 +191,7 @@ Fix the cause the message names. Do not weaken the expectation unless the behavi
 | Full local stack | `cd examples/docker && make up` | Docker. `make up` applies the same local Terraform |
 | Docs and examples checks | `scripts/check-docs.sh` | Python 3; optional tools are skipped if missing |
 
-**Never run Terraform `apply`/`destroy` of the AWS stack (`examples/aws-deploy/terraform`), or anything against a real AWS account, unless a human asked for exactly that.** Applying `examples/aws-deploy/envs/local` to MiniStack is the emulator path. `terraform validate` needs no credentials and is always safe.
+**Never run Terraform `apply`/`destroy` of `examples/aws-deploy/terraform`, `envs/dev`, `envs/prod` or `envs/bootstrap`, or anything against a real AWS account, unless a human asked for exactly that.** Applying `examples/aws-deploy/envs/local` to MiniStack is the emulator path. `terraform validate` needs no credentials and is always safe. `.github/workflows/aws-plan.yml` only plans.
 
 ## 7. Things that do not exist yet (do not call them)
 

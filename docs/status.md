@@ -36,7 +36,7 @@ Last checked against the code: 2026-12-06.
 
 | Area | What | Where |
 |---|---|---|
-| AWS | Terraform modules: shared SQS + S3, plus VPC, private RDS, Secrets Manager, ECS Fargate, ALB, scoped IAM. `terraform fmt`/`validate` and a trivy config scan pass; the AWS root has never been applied. No remote state yet | `examples/aws-deploy` |
+| AWS | Terraform modules for ECS Fargate, ALB, private RDS, SQS, S3, scoped IAM, CloudWatch alarms, and a one-off migrate task. `envs/dev` and `envs/prod` use separate S3 state keys. GitHub Actions can plan via OIDC and cannot apply. `terraform fmt`/`validate` pass. **Never applied** to a real account; no state bucket has been created | `examples/aws-deploy` |
 
 ## Known limits of what works today
 

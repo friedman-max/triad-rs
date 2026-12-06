@@ -22,4 +22,6 @@ module "platform" {
   log_retention_days      = var.log_retention_days
   rust_log                = var.rust_log
   allow_destroy_with_data = var.allow_destroy_with_data
+  alb_idle_timeout        = var.alb_idle_timeout
+  alarm_actions           = var.alarm_actions
 }

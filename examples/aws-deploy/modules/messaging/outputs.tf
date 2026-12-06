@@ -13,6 +13,11 @@ output "queue_name" {
   value       = aws_sqs_queue.events.name
 }
 
+output "dlq_name" {
+  description = "Name of the dead-letter queue."
+  value       = aws_sqs_queue.events_dlq.name
+}
+
 output "dlq_url" {
   description = "Dead-letter queue URL."
   value       = aws_sqs_queue.events_dlq.url

@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (git-ignored). Pick a globally unique bucket name.
+# Do not commit the copy.
+aws_region        = "us-east-1"
+state_bucket_name = "replace-me-triad-tfstate"

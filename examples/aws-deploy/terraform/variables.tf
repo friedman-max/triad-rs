@@ -110,3 +110,15 @@ variable "allow_destroy_with_data" {
   type        = bool
   default     = false
 }
+
+variable "alb_idle_timeout" {
+  description = "ALB idle timeout in seconds. Live SSE keep-alives are every 15s. 120 leaves room for one miss. The maximum is 4000."
+  type        = number
+  default     = 120
+}
+
+variable "alarm_actions" {
+  description = "SNS topic ARNs notified by the CloudWatch alarms. Empty means the alarms exist and nobody is emailed."
+  type        = list(string)
+  default     = []
+}

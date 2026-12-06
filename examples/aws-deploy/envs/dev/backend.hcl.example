@@ -1,0 +1,7 @@
+# Copy to backend.hcl (git-ignored) and fill in. Do not commit the copy.
+# dev and prod must use different keys in the same private bucket.
+bucket       = "replace-me-triad-tfstate"
+key          = "dev/terraform.tfstate"
+region       = "us-east-1"
+use_lockfile = true
+encrypt      = true

@@ -8,7 +8,7 @@ This page explains how a triad-rs service runs in each environment. One binary, 
 | Laptop + Postgres | PostgreSQL | off | `DATABASE_URL=… cargo run -p bank-server` | works today, verified with PG 17 |
 | Laptop + Ministack | memory or PG | SQS + S3 (emulated) | [examples/local-ministack](../examples/local-ministack/README.md): `setup.sh` applies [envs/local](../examples/aws-deploy/envs/local) | works today, verified (Ministack 1.5.46 via pip, Terraform) |
 | Docker Compose | Postgres container | Ministack container | [examples/docker](../examples/docker/README.md): `make up` applies the local Terraform, then the app | works today, verified manually on 2026-12-06 (`make demo`; not in CI) |
-| AWS | RDS PostgreSQL | SQS + S3 | [examples/aws-deploy](../examples/aws-deploy/README.md) (Terraform modules; the AWS root has no remote backend yet) | **written, not yet run**: validated; never applied (no AWS account used) |
+| AWS | RDS PostgreSQL | SQS + S3 | [examples/aws-deploy](../examples/aws-deploy/README.md) (`envs/dev` and `envs/prod`, separate S3 state keys; GitHub plan via OIDC) | **written, not yet run**: validated; never applied (no AWS account used) |
 | `cargo triad dev` (gate + server restart on save) | your choice | off | [cli.md](cli.md#cargo-triad-dev) | **unreleased (0.2.0)** in this tree; not in crates.io 0.1.0. Starting Postgres and emulators from code is **planned (M1c/M2b)** |
 | IaC generated from the model | — | — | — | **planned (M3)**; today's Terraform is hand-written |
 
@@ -124,9 +124,11 @@ What was checked:
 | Ingress | Public ALB that only accepts `alb_ingress_cidrs`, which is **required, with no default**. HTTPS when `certificate_arn` is set |
 | IAM | Execution role: this repo, this log group, this secret. Task role: `sqs:SendMessage` on this queue and `s3:PutObject` on `exports/*`. The only `*` is `ecr:GetAuthorizationToken`, which AWS cannot scope |
 | Storage | S3 bucket: public access blocked, SSE, versioning, TLS-only policy. SQS queue with SSE and a DLQ |
-| Logs | CloudWatch, 30 days. Container Insights is on |
+| Logs | CloudWatch. 30 days in dev, 90 in prod. Container Insights is on |
 
-The cost estimate, the teardown order and the accepted scanner findings are in [examples/aws-deploy/README.md](../examples/aws-deploy/README.md).
+`envs/dev` and `envs/prod` call the same module with different sizes and different S3 state keys (`dev/terraform.tfstate`, `prod/terraform.tfstate`). The bucket is described in `envs/bootstrap` and has not been created. `.github/workflows/aws-plan.yml` can plan either environment with GitHub OIDC. It does not apply, and the repository stores no AWS access key. The ALB idle timeout is 120 seconds so a 15-second SSE keep-alive can miss one beat. HTTPS negotiates HTTP/2; port 80 stays HTTP/1.1. `bank-server migrate` is a one-off ECS task; app tasks still migrate on boot. `PostgresStore::migrate` takes `pg_advisory_lock` ([ADR 0004](adr/0004-migrations.md)).
+
+The cost estimate, the teardown order and the accepted scanner findings are in [examples/aws-deploy/README.md](../examples/aws-deploy/README.md). The first apply has not happened.
 
 ## Web UI in front of a load balancer
 

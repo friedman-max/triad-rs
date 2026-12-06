@@ -92,6 +92,51 @@ resource "aws_ecs_task_definition" "app" {
   }])
 }
 
+# One-off migration task. It is not a service. Run it with `aws ecs run-task` before a
+# deploy when you want migrations to finish before new tasks start. App tasks still call
+# migrate() on boot. PostgresStore::migrate takes pg_advisory_lock (ADR 0004), so the two
+# do not corrupt the schema. The task uses the RDS master secret. sql/app_role.sql is the
+# application role and is not created here, because that needs a live database.
+resource "aws_ecs_task_definition" "migrate" {
+  family                   = "${var.name}-migrate"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = var.task_cpu
+  memory                   = var.task_memory
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.task.arn
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "X86_64"
+  }
+
+  container_definitions = jsonencode([{
+    name                   = "migrate"
+    image                  = "${aws_ecr_repository.app.repository_url}:${var.image_tag}"
+    essential              = true
+    readonlyRootFilesystem = true
+    user                   = "65532:65532"
+    command                = ["migrate"]
+    environment = [
+      { name = "RUST_LOG", value = var.rust_log },
+      { name = "AWS_REGION", value = var.aws_region },
+      { name = "DATABASE_URL", value = local.database_url },
+    ]
+    secrets = [
+      { name = "DATABASE_PASSWORD", valueFrom = "${aws_db_instance.this.master_user_secret[0].secret_arn}:password::" },
+    ]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.app.name
+        awslogs-region        = var.aws_region
+        awslogs-stream-prefix = "migrate"
+      }
+    }
+  }])
+}
+
 resource "aws_lb" "this" {
   name                       = var.name
   load_balancer_type         = "application"
@@ -99,6 +144,11 @@ resource "aws_lb" "this" {
   security_groups            = [aws_security_group.alb.id]
   subnets                    = aws_subnet.public[*].id
   drop_invalid_header_fields = true
+  # Live views send an SSE comment every 15s (triad-web KEEP_ALIVE_EVERY). 120s
+  # survives a missed keep-alive. ALB allows up to 4000. Port 80 is HTTP/1.1
+  # (six connections per host, docs/web.md). HTTPS uses HTTP/2 when a certificate is set.
+  idle_timeout = var.alb_idle_timeout
+  enable_http2 = true
 }
 
 resource "aws_lb_target_group" "app" {
@@ -108,6 +158,9 @@ resource "aws_lb_target_group" "app" {
   target_type = "ip"
   vpc_id      = aws_vpc.this.id
 
+  # 30s matches a short ECS stop. Datastar reconnects, and the first event after
+  # reconnect is the current view (docs/web.md). A longer drain keeps old tasks
+  # and their database connections through every deploy.
   deregistration_delay = 30
   # Liveness, not readiness. `/readyz` fails when Postgres is briefly unreachable, and an
   # unhealthy target is dropped from the group; a blip would then drain every task at once.
@@ -121,7 +174,8 @@ resource "aws_lb_target_group" "app" {
   }
 }
 
-# Without a certificate: plain HTTP forward (demo only). With one: HTTP redirects to HTTPS.
+# Without a certificate: plain HTTP/1.1 forward (demo only). With one: HTTP redirects
+# to HTTPS, and the load balancer's enable_http2 negotiates HTTP/2 on port 443.
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.this.arn
   port              = 80

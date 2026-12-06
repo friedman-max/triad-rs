@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars (git-ignored). alb_ingress_cidrs has no default:
+# the API is unauthenticated. 203.0.113.10/32 is documentation range TEST-NET-3.
+aws_region        = "us-east-1"
+alb_ingress_cidrs = ["203.0.113.10/32"]
+image_tag         = "v1"
+# certificate_arn = ""  # set to turn on HTTPS and HTTP/2
