@@ -407,7 +407,10 @@ deposit and withdraw forms, and amounts are formatted by `bank::Money`. Its test
 
 - the form check;
 - open → deposit → overdraft → rejected withdrawal;
-- the JSON API and dev dashboard mounted next to it.
+- the JSON API and dev dashboard mounted next to it. The dashboard's data explorer
+  (`/_triad/x`, server-rendered) lists streams, projection rows and the log without asking
+  for an id you could not have known. Query Run and command Try still go through the
+  application's route, so `authorize` and `scope` apply.
 
 `e2e/smoke.mjs` drives two real browser windows.
 

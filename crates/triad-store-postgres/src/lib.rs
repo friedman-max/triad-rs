@@ -16,6 +16,7 @@
 //! # Ok(()) }
 //! ```
 
+mod explore;
 mod projections;
 
 #[doc(hidden)]
@@ -42,7 +43,8 @@ const MIGRATE_LOCK: i64 = 7_482_190_001;
 
 /// Columns of one `triad_log` row, in the order [`log_record_from_row`] reads them.
 const LOG_SELECT: &str = "position, event_id, aggregate, stream_id, stream_version, schema_version, \
-     event_type, payload, actor, tenant, correlation_id, causation_id";
+     event_type, payload, actor, tenant, correlation_id, causation_id, \
+     (EXTRACT(EPOCH FROM recorded_at) * 1000)::bigint AS recorded_at_ms";
 
 /// Name of the table triad's own migrations are recorded in.
 ///
@@ -821,6 +823,7 @@ fn log_record_from_row(row: &sqlx::postgres::PgRow) -> Result<LogRecord, StoreEr
         event_type: row.try_get("event_type").map_err(backend)?,
         payload: row.try_get("payload").map_err(backend)?,
         meta: row_meta(row)?,
+        recorded_at_ms: row.try_get("recorded_at_ms").map_err(backend)?,
     })
 }
 
@@ -1057,6 +1060,32 @@ impl Store for PostgresStore {
             }
         }
         Ok(out)
+    }
+
+    async fn list_streams(
+        &self,
+        query: &triad_runtime::StreamQuery,
+    ) -> Result<Vec<triad_runtime::StreamSummary>, StoreError> {
+        self.streams_page(query).await
+    }
+
+    async fn read_filtered(
+        &self,
+        filter: &triad_runtime::LogFilter,
+    ) -> Result<Vec<LogRecord>, StoreError> {
+        self.log_page(filter).await
+    }
+
+    async fn log_histogram(
+        &self,
+        filter: &triad_runtime::LogFilter,
+        buckets: u32,
+    ) -> Result<triad_runtime::LogHistogram, StoreError> {
+        self.log_time_histogram(filter, buckets).await
+    }
+
+    async fn log_facets(&self) -> Result<triad_runtime::LogFacets, StoreError> {
+        self.log_facet_values().await
     }
 
     fn waiting_position(&self) -> Option<u64> {
@@ -1353,6 +1382,13 @@ impl Store for PostgresStore {
         table: Option<&str>,
     ) -> Result<Vec<(String, serde_json::Value)>, StoreError> {
         self.projection_rows(name, version, table).await
+    }
+
+    async fn projection_rows_page(
+        &self,
+        query: &triad_runtime::ProjectionRowsQuery,
+    ) -> Result<Vec<(String, serde_json::Value)>, StoreError> {
+        self.projection_rows_page(query).await
     }
 
     async fn projection_aside(

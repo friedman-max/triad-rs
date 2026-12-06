@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use bank::{Account, AccountCommand};
 use ledger::{Ledger, LedgerCommand};
 use triad_core::Ctx;
-use triad_runtime::{ExecuteOptions, NewEvent, NewTimer, Runtime, Store, StoreError};
+use triad_runtime::{ExecuteOptions, LogFilter, NewEvent, NewTimer, Runtime, Store, StoreError};
 use triad_store_postgres::PostgresStore;
 
 /// Tests that call `pending_outbox` claim rows table-wide, so they take this lock to avoid
@@ -1191,4 +1191,42 @@ async fn read_all_waits_on_a_gap_held_by_a_newer_open_transaction() {
         !skipped,
         "reader skipped gap {gap} while the transaction holding it was still open: {page:?}"
     );
+}
+
+/// The dev dashboard's filtered log must not list a committed row that sits past an open hole.
+#[tokio::test]
+async fn read_filtered_hides_rows_past_an_open_hole() {
+    let Some(store) = store().await else { return };
+    let _log = LOG_HEAD.lock().await;
+
+    let mut held = store.pool().begin().await.unwrap();
+    sqlx::query("SELECT pg_current_xact_id()")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let gap = u64::try_from(insert_held_log_row(&mut held, &unique("filtered-gap")).await).unwrap();
+    let later = unique("filtered-later");
+    store
+        .append_events("Account", &later, 0, &[event(1)])
+        .await
+        .unwrap();
+
+    let page = store
+        .read_filtered(&LogFilter {
+            after_position: gap - 1,
+            limit: 50,
+            ..LogFilter::default()
+        })
+        .await
+        .unwrap();
+    assert!(
+        page.iter().all(|record| record.position < gap),
+        "filtered page showed rows past open hole {gap}: {page:?}"
+    );
+    assert!(
+        store.waiting_position().is_some(),
+        "the filtered read did not note the hole"
+    );
+
+    held.rollback().await.unwrap();
 }

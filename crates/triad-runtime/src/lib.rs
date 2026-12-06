@@ -48,6 +48,7 @@ mod follow;
 mod memory;
 mod policy;
 mod projection;
+mod read;
 mod runtime;
 mod store;
 
@@ -61,6 +62,10 @@ pub use projection::{
     AsideEvent, AsideStatus, PrepareOutcome, ProjectionCommit, ProjectionError, ProjectionMeta,
     ProjectionRunner, ProjectionView, QueryExecError, StepReport, TableMigrate, execute_query,
     migration_sql, older_versions,
+};
+pub use read::{
+    LogBucket, LogFacets, LogFilter, LogHistogram, PAGE_CAP, ProjectionRowsQuery, StreamQuery,
+    StreamSummary, histogram, like_contains, page_limit,
 };
 pub use runtime::{ExecError, ExecuteOptions, Executed, Loaded, RetryPolicy, Runtime};
 pub use store::{

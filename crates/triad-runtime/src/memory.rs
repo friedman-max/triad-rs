@@ -7,6 +7,9 @@ use serde_json::Value;
 use triad_core::ColumnDef;
 
 use crate::projection::{AsideEvent, PrepareOutcome, ProjectionCommit, ProjectionMeta};
+use crate::read::{
+    self, LogFacets, LogFilter, LogHistogram, ProjectionRowsQuery, StreamQuery, StreamSummary,
+};
 use crate::store::{
     ApplyOutcome, CachedCommand, DueTimer, EnrichedEvent, EventWrite, IdempotencyWrite, LogRecord,
     NewEvent, NewTimer, OutboxMessage, Store, StoreError, StoredEvent, new_event_id,
@@ -81,6 +84,13 @@ fn key(aggregate: &str, id: &str) -> Key {
     (aggregate.to_owned(), id.to_owned())
 }
 
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
 fn to_stored(event: &EnrichedEvent) -> StoredEvent {
     StoredEvent {
         version: event.version,
@@ -122,6 +132,7 @@ fn push_recorded(
             event_type: event.event_type.clone(),
             payload: event.payload.clone(),
             meta: event.meta.clone(),
+            recorded_at_ms: now_ms(),
         });
     }
     if !events.is_empty() {
@@ -318,6 +329,109 @@ impl Store for MemoryStore {
             .take(limit as usize)
             .cloned()
             .collect())
+    }
+
+    async fn list_streams(&self, query: &StreamQuery) -> Result<Vec<StreamSummary>, StoreError> {
+        let inner = self.lock()?;
+        let mut by_id: std::collections::BTreeMap<String, StreamSummary> =
+            std::collections::BTreeMap::new();
+        for record in &inner.log {
+            if record.aggregate != query.aggregate {
+                continue;
+            }
+            let summary = by_id
+                .entry(record.stream_id.clone())
+                .or_insert_with(|| StreamSummary {
+                    aggregate: record.aggregate.clone(),
+                    id: record.stream_id.clone(),
+                    version: 0,
+                    last_event: None,
+                    updated_at_ms: 0,
+                    position: 0,
+                });
+            if record.position >= summary.position {
+                summary.version = record.stream_version;
+                summary.last_event = Some(record.event_type.clone());
+                summary.updated_at_ms = record.recorded_at_ms;
+                summary.position = record.position;
+            }
+        }
+        for ((aggregate, id), (version, _)) in &inner.states {
+            if aggregate != &query.aggregate {
+                continue;
+            }
+            by_id.entry(id.clone()).or_insert_with(|| StreamSummary {
+                aggregate: aggregate.clone(),
+                id: id.clone(),
+                version: *version,
+                last_event: None,
+                updated_at_ms: 0,
+                position: 0,
+            });
+        }
+        let needle = query.search.to_ascii_lowercase();
+        let limit = read::page_limit(query.limit) as usize;
+        Ok(by_id
+            .into_values()
+            .filter(|summary| {
+                (query.after_id.is_empty() || summary.id.as_str() > query.after_id.as_str())
+                    && (needle.is_empty() || summary.id.to_ascii_lowercase().contains(&needle))
+            })
+            .take(limit)
+            .collect())
+    }
+
+    async fn read_filtered(&self, filter: &LogFilter) -> Result<Vec<LogRecord>, StoreError> {
+        let limit = read::page_limit(filter.limit) as usize;
+        Ok(self
+            .lock()?
+            .log
+            .iter()
+            .filter(|record| read::log_matches(record, filter))
+            .take(limit)
+            .cloned()
+            .collect())
+    }
+
+    async fn log_histogram(
+        &self,
+        filter: &LogFilter,
+        buckets: u32,
+    ) -> Result<LogHistogram, StoreError> {
+        let times: Vec<i64> = self
+            .lock()?
+            .log
+            .iter()
+            .filter(|record| read::log_matches(record, filter))
+            .map(|record| record.recorded_at_ms)
+            .collect();
+        Ok(LogHistogram {
+            buckets: read::histogram(&times, buckets),
+            truncated: false,
+        })
+    }
+
+    async fn log_facets(&self) -> Result<LogFacets, StoreError> {
+        let inner = self.lock()?;
+        let mut actors = Vec::new();
+        let mut tenants = Vec::new();
+        for record in &inner.log {
+            if let Some(actor) = record.meta.actor.clone() {
+                if !actors.contains(&actor) {
+                    actors.push(actor);
+                }
+            }
+            if let Some(tenant) = record.meta.tenant.clone() {
+                if !tenants.contains(&tenant) {
+                    tenants.push(tenant);
+                }
+            }
+        }
+        actors.sort();
+        tenants.sort();
+        actors.truncate(200);
+        tenants.truncate(200);
+        Ok(LogFacets { actors, tenants })
     }
 
     async fn read_checkpoint(&self, name: &str) -> Result<u64, StoreError> {
@@ -586,6 +700,16 @@ impl Store for MemoryStore {
             .projection_rows
             .get(&(name.to_owned(), version, key.to_owned()))
             .cloned())
+    }
+
+    async fn projection_rows_page(
+        &self,
+        query: &ProjectionRowsQuery,
+    ) -> Result<Vec<(String, Value)>, StoreError> {
+        let rows = self
+            .projection_rows(&query.name, query.version, query.table.as_deref())
+            .await?;
+        Ok(read::page_projection_rows(rows, query))
     }
 
     async fn projection_rows(

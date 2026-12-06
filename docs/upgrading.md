@@ -19,6 +19,7 @@
 | `Store::load_enriched_after` | Used by the state cache. The default filters `load_enriched`, so a hand-written store compiles unchanged; override it to read only the new rows. |
 | `new_event_id()` returns a UUIDv7 | Event ids were `<nanos hex>-<counter hex>`, unique only within one process. They are now hyphenated UUIDv7 strings, unique everywhere. Code that parsed the old format must stop; treat the id as opaque. |
 | `triad-core` has a default `derive` feature | It brings in `triad-rs-macros` for `#[derive(Variants, DomainError)]`. `default-features = false` drops it. |
+| `LogRecord.recorded_at_ms` | Struct literals that named every field need this one. It is when the store recorded the event, in milliseconds since the Unix epoch. `0` means the record was rebuilt from a set-aside row, which does not keep the original time. |
 
 `Ctx` is `#[non_exhaustive]`. The actor, tenant, correlation and causation fields added after 0.1.0 are set through `with_*` builders. Old `Ctx::new` / `Ctx::default` code still compiles.
 
@@ -48,7 +49,9 @@ Migration `20261204000005` (event ids and outbox) does three things on an existi
 - `triad_outbox` gains `log_position`, and `payload` becomes nullable. New rows store the position and read the payload through `triad_log`; old rows keep their payload. `pending_outbox` returns the payload either way. **A consumer that reads `triad_outbox.payload` with its own SQL must join `triad_log` on `log_position`** (or use `pending_outbox`).
 - An index on `triad_outbox (published_at)` makes `prune_published_outbox` cheap.
 
-`read_all` no longer skips an event whose transaction committed after a later one (0.1.0 could; see the CHANGELOG). Writers do not take a global lock. A reader stops at the first missing position and skips it only once Postgres can prove no open transaction could fill it. A session left idle in a transaction holds readers there; set `idle_in_transaction_session_timeout` (see [infra.md](infra.md)).
+`read_all` no longer skips an event whose transaction committed after a later one (0.1.0 could; see the CHANGELOG). Writers do not take a global lock. A reader stops at the first missing position and skips it only once Postgres can prove no open transaction could fill it. The dev dashboard's filtered log stops at that same open hole. A session left idle in a transaction holds readers there; set `idle_in_transaction_session_timeout` (see [infra.md](infra.md)).
+
+Migration `20261205000008` adds indexes on `triad_log` for the dev dashboard (aggregate and stream, event type, recorded time, correlation, causation, event id). It does not rewrite a row. Creating the indexes is safe while a previous release is still writing.
 
 The pool's 2-second acquire timeout is the other operational change. A readiness check that used to wait half a minute for a connection now fails in about 2 seconds.
 

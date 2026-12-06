@@ -3445,7 +3445,10 @@ version = "0.2.0"
 dependencies = [
  "axum",
  "bank",
+ "bytes",
+ "futures-util",
  "http-body-util",
+ "maud",
  "schemars",
  "serde",
  "serde_json",

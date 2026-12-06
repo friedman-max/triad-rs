@@ -16,6 +16,8 @@
 mod api;
 pub mod code;
 mod endpoint;
+mod explore;
+mod explore_view;
 pub mod flow;
 
 pub use api::{Api, QueryRoute};

@@ -199,7 +199,8 @@ The declaration is in the catalog and the gate whether or not HTTP serves it. `d
 `Api::query("Balance")` or `Api::query_route`. `QueryRoute::authorize` rejects a request, and
 `QueryRoute::scope` rewrites parameters (a tenant-scoped id, the same job as
 `AggregateRoute::map_id` for commands). The server's `/openapi.json` lists only the queries
-that were mounted. The dev dashboard has a form for each declared query. The gate fails a
+that were mounted. The dev dashboard has a form for each declared query, and a parameter that
+is an id is a picker of streams or projection rows. The gate fails a
 query that has no scenario. The scenario folds the events through the projection and runs the
 function, with no database.
 

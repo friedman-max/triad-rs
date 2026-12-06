@@ -263,6 +263,49 @@ impl PostgresStore {
             .collect()
     }
 
+    pub(crate) async fn projection_rows_page(
+        &self,
+        query: &triad_runtime::ProjectionRowsQuery,
+    ) -> Result<Vec<(String, serde_json::Value)>, StoreError> {
+        let limit = i64::from(triad_runtime::page_limit(query.limit));
+        let after = if query.after_key.is_empty() {
+            None
+        } else {
+            Some(query.after_key.as_str())
+        };
+        let search = if query.search.is_empty() {
+            None
+        } else {
+            Some(triad_runtime::like_contains(&query.search))
+        };
+        if let Some(table) = query.table.as_deref() {
+            return read_table_page(self.pool(), table, after, search.as_deref(), limit).await;
+        }
+        let rows = sqlx::query(
+            "SELECT row_key, doc FROM triad_projection_rows \
+             WHERE projection = $1 AND version = $2 \
+               AND ($3::text IS NULL OR row_key > $3) \
+               AND ($4::text IS NULL OR row_key ILIKE $4 ESCAPE '\\' OR doc::text ILIKE $4 ESCAPE '\\') \
+             ORDER BY row_key LIMIT $5",
+        )
+        .bind(&query.name)
+        .bind(i32::try_from(query.version).map_err(backend)?)
+        .bind(after)
+        .bind(search)
+        .bind(limit)
+        .fetch_all(self.pool())
+        .await
+        .map_err(backend)?;
+        rows.iter()
+            .map(|row| {
+                Ok((
+                    row.try_get("row_key").map_err(backend)?,
+                    row.try_get("doc").map_err(backend)?,
+                ))
+            })
+            .collect()
+    }
+
     pub(crate) async fn projection_aside(
         &self,
         name: &str,
@@ -769,6 +812,52 @@ fn column_text(value: Option<&serde_json::Value>) -> Option<String> {
         Some(serde_json::Value::Bool(flag)) => Some(flag.to_string()),
         Some(other) => Some(other.to_string()),
     }
+}
+
+async fn read_table_page(
+    pool: &sqlx::PgPool,
+    table: &str,
+    after: Option<&str>,
+    search: Option<&str>,
+    limit: i64,
+) -> Result<Vec<(String, serde_json::Value)>, StoreError> {
+    ident(table)?;
+    let columns = live_columns(pool, table).await?;
+    let mut select = "triad_key".to_owned();
+    let mut search_sql = String::from("triad_key ILIKE $2 ESCAPE '\\'");
+    for column in &columns {
+        ident(&column.name)?;
+        let quoted = q(&column.name);
+        select.push_str(&format!(", {quoted}::text AS {quoted}"));
+        search_sql.push_str(&format!(" OR {quoted}::text ILIKE $2 ESCAPE '\\'"));
+    }
+    let sql = format!(
+        "SELECT {select} FROM {} \
+         WHERE ($1::text IS NULL OR triad_key > $1) \
+           AND ($2::text IS NULL OR {search_sql}) \
+         ORDER BY triad_key LIMIT $3",
+        q(table)
+    );
+    let rows = sqlx::query(&sql)
+        .bind(after)
+        .bind(search)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+        .map_err(backend)?;
+    rows.iter()
+        .map(|row| {
+            let key: String = row.try_get("triad_key").map_err(backend)?;
+            let mut doc = serde_json::Map::new();
+            for column in &columns {
+                let text: Option<String> = row.try_get(column.name.as_str()).map_err(backend)?;
+                if let Some(text) = text {
+                    doc.insert(column.name.clone(), text_to_json(&column.sql_type, &text));
+                }
+            }
+            Ok((key, serde_json::Value::Object(doc)))
+        })
+        .collect()
 }
 
 async fn read_table(

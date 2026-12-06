@@ -22,8 +22,12 @@ role = "adapter"
 triad-core.workspace = true
 triad-runtime.workspace = true
 axum = { version = "0.8", default-features = false, features = ["json", "tokio", "http1", "query"] }
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+maud = { version = "0.27", features = ["axum"] }
 serde.workspace = true
 serde_json.workspace = true
+tokio = { version = "1", features = ["macros", "sync", "time"] }
 tracing = "0.1"
 
 [dev-dependencies]

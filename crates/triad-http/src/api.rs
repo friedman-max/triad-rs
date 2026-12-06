@@ -213,12 +213,16 @@ impl<S: Store + 'static> Api<S> {
                 async move { Json(document.as_ref().clone()) }
             }),
         );
+        let queries = self.queries.clone();
         router = router.merge(query_routes::<S>(self.runtime.catalog(), self.queries));
         if self.dashboard {
             tracing::warn!(
                 "triad dev dashboard is mounted at /_triad; it is unauthenticated, do not deploy it"
             );
-            router = router.merge(dashboard_routes::<S>(Arc::new(self.mounted)));
+            router = router.merge(dashboard_routes::<S>(
+                Arc::new(self.mounted),
+                Arc::new(queries),
+            ));
         }
         router.with_state(self.runtime)
     }
@@ -232,14 +236,15 @@ pub struct QueryRoute<S> {
     _store: std::marker::PhantomData<S>,
 }
 
-type QueryAuthorize = Arc<dyn Fn(&HeaderMap) -> Result<(), Problem> + Send + Sync>;
-type QueryScope =
+pub(crate) type QueryAuthorize = Arc<dyn Fn(&HeaderMap) -> Result<(), Problem> + Send + Sync>;
+pub(crate) type QueryScope =
     Arc<dyn Fn(&HeaderMap, &mut Map<String, Value>) -> Result<(), Problem> + Send + Sync>;
 
-struct MountedQuery {
-    name: String,
-    authorize: QueryAuthorize,
-    scope: QueryScope,
+#[derive(Clone)]
+pub(crate) struct MountedQuery {
+    pub(crate) name: String,
+    pub(crate) authorize: QueryAuthorize,
+    pub(crate) scope: QueryScope,
 }
 
 impl<S> Clone for QueryRoute<S> {
@@ -311,7 +316,7 @@ impl<S> QueryRoute<S> {
     }
 }
 
-fn header_view(headers: &HeaderMap) -> HeaderView {
+pub(crate) fn header_view(headers: &HeaderMap) -> HeaderView {
     HeaderView::new(headers.iter().filter_map(|(name, value)| {
         value
             .to_str()
@@ -379,7 +384,7 @@ fn query_routes<S: Store + 'static>(
     router
 }
 
-async fn run_query<S: Store>(
+pub(crate) async fn run_query<S: Store>(
     rt: Shared<S>,
     name: &str,
     headers: &HeaderMap,
@@ -445,7 +450,11 @@ const DASHBOARD_HTML: &str = include_str!("dashboard.html");
 /// The dashboard's script, a file of its own so a `script-src 'self'` policy allows it.
 const DASHBOARD_JS: &str = include_str!("dashboard.js");
 
-fn dashboard_routes<S: Store + 'static>(mounted: Arc<Vec<(String, String)>>) -> Router<Shared<S>> {
+fn dashboard_routes<S: Store + 'static>(
+    mounted: Arc<Vec<(String, String)>>,
+    queries: Arc<Vec<MountedQuery>>,
+) -> Router<Shared<S>> {
+    let explore_mounted = Arc::clone(&mounted);
     Router::new()
         .route(
             "/_triad",
@@ -479,6 +488,7 @@ fn dashboard_routes<S: Store + 'static>(mounted: Arc<Vec<(String, String)>>) -> 
                 }
             }),
         )
+        .merge(crate::explore::routes::<S>(explore_mounted, queries))
         .route("/_triad/streams/{aggregate}/{id}", get(stream::<S>))
         .route("/_triad/log", get(log::<S>))
         .route("/_triad/projections", get(projections::<S>))
@@ -633,18 +643,22 @@ async fn source<S: Store + 'static>(
     })))
 }
 
-/// How far either side of an event the trace looks for its causes and effects.
-const TRACE_WINDOW: u64 = 2_000;
 /// The most events a trace returns.
 const TRACE_MAX: usize = 200;
 
 /// One event's chain: walk `causation_id` up to the event a person or the seed caused, then
 /// down to everything that followed from it. Each event says which commands may have emitted
 /// it, which process sent it, and which projections and queries read it.
+///
+/// The walk is a lookup by event id and causation id, not a window of positions.
 async fn trace<S: Store + 'static>(
     State(rt): State<Shared<S>>,
     Path(position): Path<u64>,
 ) -> Result<Json<Value>, Problem> {
+    Ok(Json(trace_value(&rt, position).await?))
+}
+
+pub(crate) async fn trace_value<S: Store>(rt: &Shared<S>, position: u64) -> Result<Value, Problem> {
     let unavailable = |e: triad_runtime::StoreError| {
         problem(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -652,123 +666,159 @@ async fn trace<S: Store + 'static>(
             e.to_string(),
         )
     };
-    let head = rt.store().log_head().await.map_err(unavailable)?;
-    if position == 0 || position > head {
+    let Some(focus) = log_at(rt.store(), position).await.map_err(unavailable)? else {
+        let head = rt.store().log_head().await.unwrap_or(0);
         return Err(problem(
             StatusCode::NOT_FOUND,
             "triad.not_found",
             format!("no event at position {position}; the log ends at {head}"),
         ));
-    }
-    let from = position.saturating_sub(TRACE_WINDOW);
-    let to = position.saturating_add(TRACE_WINDOW).min(head);
-    let mut records: Vec<LogRecord> = Vec::new();
-    let mut after = from;
-    while after < to {
-        let page = rt.store().read_all(after, 500).await.map_err(unavailable)?;
-        let Some(last) = page.last().map(|record| record.position) else {
+    };
+    let mut ancestors = vec![focus.clone()];
+    for _ in 0..64 {
+        let Some(cause_id) = ancestors
+            .last()
+            .and_then(|record| record.meta.causation_id.clone())
+        else {
             break;
         };
-        records.extend(page.into_iter().filter(|record| record.position <= to));
-        after = last;
-    }
-    let by_id: HashMap<&str, usize> = records
-        .iter()
-        .enumerate()
-        .map(|(index, record)| (record.event_id.as_str(), index))
-        .collect();
-    let Some(focus) = records
-        .iter()
-        .position(|record| record.position == position)
-    else {
-        return Err(problem(
-            StatusCode::NOT_FOUND,
-            "triad.not_found",
-            format!("no event at position {position}"),
-        ));
-    };
-    let mut root = focus;
-    for _ in 0..64 {
-        match records[root]
-            .meta
-            .causation_id
-            .as_deref()
-            .and_then(|id| by_id.get(id))
+        match log_by_event(rt.store(), &cause_id)
+            .await
+            .map_err(unavailable)?
         {
-            Some(&cause) => root = cause,
+            Some(cause) => ancestors.push(cause),
             None => break,
         }
     }
-    let mut children: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (index, record) in records.iter().enumerate() {
-        if let Some(cause) = record.meta.causation_id.as_deref() {
-            children.entry(cause).or_default().push(index);
+    ancestors.reverse();
+    let root = ancestors[0].clone();
+    let focus_id = focus.event_id.clone();
+    let mut ordered: Vec<(LogRecord, usize)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![(root.clone(), 0_usize)];
+    while let Some((record, depth)) = stack.pop() {
+        if !seen.insert(record.event_id.clone()) {
+            continue;
         }
-    }
-    let mut ordered: Vec<(usize, usize)> = Vec::new();
-    let mut stack = vec![(root, 0)];
-    while let Some((index, depth)) = stack.pop() {
         if ordered.len() >= TRACE_MAX {
             break;
         }
-        ordered.push((index, depth));
-        if let Some(next) = children.get(records[index].event_id.as_str()) {
-            stack.extend(next.iter().rev().map(|&child| (child, depth + 1)));
-        }
+        let id = record.event_id.clone();
+        ordered.push((record, depth));
+        let mut children = log_caused_by(rt.store(), &id).await.map_err(unavailable)?;
+        children.sort_by_key(|child| child.position);
+        stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
     }
     let catalog = rt.catalog();
     let events: Vec<Value> = ordered
         .iter()
-        .map(|&(index, depth)| {
-            let record = &records[index];
-            let mut body = log_record(record);
-            let read_name = format!("{}.{}", record.aggregate, record.event_type);
-            let projections: Vec<_> = catalog
-                .projections
-                .iter()
-                .filter(|projection| projection.reads.contains(&read_name))
-                .collect();
-            let queries: Vec<Value> = catalog
-                .queries
-                .iter()
-                .filter(|query| projections.iter().any(|p| p.name == query.projection))
-                .map(|query| json!({ "name": query.name, "route": query.route, "live": query.live, "projection": query.projection }))
-                .collect();
-            let commands: Vec<String> = catalog
-                .aggregate(&record.aggregate)
-                .map(|model| {
-                    model
-                        .commands
-                        .iter()
-                        .filter(|command| command.emits.contains(&record.event_type))
-                        .map(|command| format!("{}.{}", model.name, command.name))
-                        .collect()
-                })
-                .unwrap_or_default();
-            if let Value::Object(map) = &mut body {
-                map.insert("depth".into(), json!(depth));
-                map.insert("focus".into(), json!(index == focus));
-                map.insert("commands".into(), json!(commands));
-                map.insert(
-                    "process".into(),
-                    json!(record.meta.actor.as_deref().and_then(|actor| actor.strip_prefix("process:"))),
-                );
-                map.insert(
-                    "projections".into(),
-                    json!(projections.iter().map(|p| json!({ "name": p.name, "lifecycle": p.lifecycle })).collect::<Vec<_>>()),
-                );
-                map.insert("queries".into(), json!(queries));
-            }
-            body
-        })
+        .map(|(record, depth)| annotate(catalog, record, *depth, record.event_id == focus_id))
         .collect();
-    Ok(Json(json!({
+    Ok(json!({
         "position": position,
-        "root": records[root].position,
-        "complete": records[root].meta.causation_id.is_none(),
+        "root": root.position,
+        "complete": root.meta.causation_id.is_none(),
         "truncated": ordered.len() >= TRACE_MAX,
         "events": events,
-    })))
+    }))
+}
+
+pub(crate) async fn log_at<S: Store>(
+    store: &S,
+    position: u64,
+) -> Result<Option<LogRecord>, triad_runtime::StoreError> {
+    if position == 0 {
+        return Ok(None);
+    }
+    let rows = store
+        .read_filtered(&triad_runtime::LogFilter {
+            after_position: position - 1,
+            before_position: Some(position + 1),
+            limit: 5,
+            ..triad_runtime::LogFilter::default()
+        })
+        .await?;
+    Ok(rows.into_iter().find(|record| record.position == position))
+}
+
+pub(crate) async fn log_by_event<S: Store>(
+    store: &S,
+    event_id: &str,
+) -> Result<Option<LogRecord>, triad_runtime::StoreError> {
+    let rows = store
+        .read_filtered(&triad_runtime::LogFilter {
+            event_id: Some(event_id.to_owned()),
+            limit: 1,
+            ..triad_runtime::LogFilter::default()
+        })
+        .await?;
+    Ok(rows.into_iter().next())
+}
+
+pub(crate) async fn log_caused_by<S: Store>(
+    store: &S,
+    event_id: &str,
+) -> Result<Vec<LogRecord>, triad_runtime::StoreError> {
+    store
+        .read_filtered(&triad_runtime::LogFilter {
+            causation_id: Some(event_id.to_owned()),
+            limit: 200,
+            ..triad_runtime::LogFilter::default()
+        })
+        .await
+}
+
+fn annotate(catalog: &Catalog, record: &LogRecord, depth: usize, focus: bool) -> Value {
+    let mut body = log_record(record);
+    let read_name = format!("{}.{}", record.aggregate, record.event_type);
+    let projections: Vec<_> = catalog
+        .projections
+        .iter()
+        .filter(|projection| projection.reads.contains(&read_name))
+        .collect();
+    let queries: Vec<Value> = catalog
+        .queries
+        .iter()
+        .filter(|query| projections.iter().any(|p| p.name == query.projection))
+        .map(|query| {
+            json!({ "name": query.name, "route": query.route, "live": query.live, "projection": query.projection })
+        })
+        .collect();
+    let commands: Vec<String> = catalog
+        .aggregate(&record.aggregate)
+        .map(|model| {
+            model
+                .commands
+                .iter()
+                .filter(|command| command.emits.contains(&record.event_type))
+                .map(|command| format!("{}.{}", model.name, command.name))
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Value::Object(map) = &mut body {
+        map.insert("depth".into(), json!(depth));
+        map.insert("focus".into(), json!(focus));
+        map.insert("commands".into(), json!(commands));
+        map.insert(
+            "process".into(),
+            json!(
+                record
+                    .meta
+                    .actor
+                    .as_deref()
+                    .and_then(|actor| actor.strip_prefix("process:"))
+            ),
+        );
+        map.insert(
+            "projections".into(),
+            json!(projections
+                .iter()
+                .map(|projection| json!({ "name": projection.name, "lifecycle": projection.lifecycle }))
+                .collect::<Vec<_>>()),
+        );
+        map.insert("queries".into(), json!(queries));
+    }
+    body
 }
 
 async fn projections<S: Store + 'static>(
@@ -966,5 +1016,6 @@ fn log_record(record: &LogRecord) -> Value {
         "schema_version": record.schema_version,
         "payload": record.payload,
         "meta": meta(&record.meta),
+        "recorded_at_ms": record.recorded_at_ms,
     })
 }

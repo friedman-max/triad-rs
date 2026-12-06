@@ -17,8 +17,8 @@
            border-bottom: 1px solid var(--line); }
   header h1 { font-size: 1rem; margin: 0; }
   header .warn { color: var(--err); font-size: .8rem; }
-  nav button { background: none; border: 0; padding: .25rem .5rem; color: var(--muted); cursor: pointer;
-               font: inherit; border-bottom: 2px solid transparent; }
+  nav button, nav a { background: none; border: 0; padding: .25rem .5rem; color: var(--muted); cursor: pointer;
+               font: inherit; border-bottom: 2px solid transparent; text-decoration: none; }
   nav button.on { color: var(--fg); border-color: var(--accent); }
   main { display: grid; grid-template-columns: 16rem 1fr; min-height: calc(100vh - 3rem); }
   /* The sidebar picks what the Model tab shows; the other tabs use the full width. */
@@ -100,11 +100,12 @@
   <nav>
     <button data-tab="guide" class="on">Guide</button>
     <button data-tab="model">Model</button>
-    <button data-tab="queries">Queries</button>
-    <button data-tab="projections">Projections</button>
-    <button data-tab="streams">Streams</button>
-    <button data-tab="log">Log</button>
-    <button data-tab="trace">Trace</button>
+    <a href="/_triad/x/queries">Queries</a>
+    <a href="/_triad/x/projections">Projections</a>
+    <a href="/_triad/x/streams">Streams</a>
+    <a href="/_triad/x/events">Events</a>
+    <a href="/_triad/x/log">Log</a>
+    <a href="/_triad/x/trace">Trace</a>
     <button data-tab="tour" id="tour-tab" hidden>Tour</button>
     <button data-tab="components" id="components-tab" hidden>Components</button>
   </nav>
@@ -124,26 +125,10 @@
       <ol class="steps" id="steps"></ol>
     </div>
     <div id="tab-model" class="hidden"></div>
-    <div id="tab-queries" class="hidden">
-      <h2>Queries</h2>
-      <p class="doc">Each declared query is a GET. Fill its parameters and run it.</p>
-      <div id="query-list"></div>
-    </div>
-    <div id="tab-projections" class="hidden">
-      <h2>Projections</h2>
-      <p class="doc">Position, lag, the runner that holds the projection, events set aside, and leftover versions still stored beside the one this code writes.</p>
-      <div id="projection-list"></div>
-    </div>
-    <div id="tab-streams" class="hidden">
-      <h2>Stream</h2>
-      <p class="doc">Events (event-sourced) or the state row (state-stored) of one instance, as stored.</p>
-      <div class="row">
-        <select id="stream-agg"></select>
-        <input id="stream-id" placeholder="id" size="30">
-        <button class="go" id="stream-load">Load</button>
-      </div>
-      <div id="stream-out"></div>
-    </div>
+    <div id="tab-queries" class="hidden"></div>
+    <div id="tab-projections" class="hidden"></div>
+    <div id="tab-streams" class="hidden"></div>
+    <select id="stream-agg" hidden></select>
     <div id="tab-trace" class="hidden">
       <h2>Trace an event</h2>
       <p class="doc">An event remembers the event that caused it (<code>causation_id</code>), set when a
@@ -154,6 +139,7 @@
         <button class="go" id="trace-load">Trace</button>
         <button class="go" id="trace-latest">Newest event</button>
       </div>
+      <div class="row" id="trace-recent"></div>
       <div id="trace-out"></div>
     </div>
     <div id="tab-tour" class="hidden">
@@ -162,18 +148,7 @@
     <div id="tab-components" class="hidden">
       <iframe id="components-frame" title="Component gallery" class="gallery"></iframe>
     </div>
-    <div id="tab-log" class="hidden">
-      <h2>Global log</h2>
-      <p class="doc">Every stored event, in position order. A missing position is a gap: readers wait there until it is filled or provably empty.</p>
-      <div class="row">
-        <label>after position <input id="log-after" value="0" size="8"></label>
-        <button class="go" id="log-load">Read</button>
-        <label><input type="checkbox" id="log-follow"> follow</label>
-        <span id="log-lag" class="doc"></span>
-      </div>
-      <table><thead><tr><th>#</th><th></th><th>stream</th><th>event</th><th>payload</th><th>meta</th></tr></thead>
-        <tbody id="log-rows"></tbody></table>
-    </div>
+    <div id="tab-log" class="hidden"></div>
   </section>
 </main>
 <script src="/_triad/dashboard.js" defer></script>

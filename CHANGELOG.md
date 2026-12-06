@@ -20,6 +20,7 @@ Breaking relative to crates.io 0.1.0. Approved for release; Justin publishes it 
 - `cargo triad new` from this binary pins `=0.2.0`. That version is not on crates.io yet.
 - Event ids are UUIDv7 strings (they were process-local `<nanos>-<counter>`). Migration `20261204000005` dedupes old ids and adds unique indexes.
 - `triad_outbox.payload` is nullable; new rows read it through `triad_log` via `log_position`. SQL that reads the outbox table directly must join the log (`pending_outbox` does).
+- `LogRecord` has `recorded_at_ms`. A struct literal that named every field needs it. It is when the store recorded the event. `0` is a record rebuilt from a set-aside row.
 
 ### Fixed
 
@@ -40,6 +41,7 @@ Breaking relative to crates.io 0.1.0. Approved for release; Justin publishes it 
 - Postgres tests in CI, including migration coexistence and the 0.1.0 upgrade.
 - `#[derive(Variants)]` and `#[derive(DomainError)]` (crate `triad-rs-macros`, re-exported by `triad-core`), with `Declaration::command_docs_of`, `events_of` and `errors_of`.
 - `triad_http::Api`: one builder for every aggregate route, `GET /model`, `GET /openapi.json`, and an opt-in dev dashboard at `/_triad`.
+- The dev dashboard explorer at `/_triad/x` (streams, queries, projection rows, the log, and a causation trace). Migration `20261205000008` adds indexes on `triad_log` for those pages. It does not rewrite a row.
 - `describe --openapi` (OpenAPI 3.1) and `describe --mermaid`; `triad_core::openapi` and `triad_core::mermaid`.
 - `triad mcp` / `cargo triad mcp`: an MCP server exposing describe, check and query as tools.
 - A `triad.command` tracing span around every command.

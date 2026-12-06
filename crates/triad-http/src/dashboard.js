@@ -222,9 +222,20 @@ function showQuery(name) {
     ])));
 }
 
-function compose(agg, name) {
+async function compose(agg, name, preset) {
   const base = routes[agg.name];
-  const id = el("input", { placeholder: "id", size: 24, value: localStorage.getItem("triad.id." + agg.name) || "" });
+  const picked = el("select", { "aria-label": "stream" });
+  const typed = el("input", { placeholder: "or a new id", size: 18 });
+  const known = await getJson("/_triad/x/ids?aggregate=" + encodeURIComponent(agg.name));
+  const ids = known.ok && known.body && Array.isArray(known.body.ids) ? known.body.ids : [];
+  picked.append(el("option", { value: "" }, ids.length ? "pick a stream" : "no streams yet"));
+  for (const streamId of ids) picked.append(el("option", { value: streamId }, streamId));
+  const wanted = preset || localStorage.getItem("triad.id." + agg.name) || "";
+  if (ids.includes(wanted)) picked.value = wanted;
+  else if (wanted) typed.value = wanted;
+  picked.addEventListener("change", () => { if (picked.value) typed.value = ""; });
+  const id = {};
+  Object.defineProperty(id, "value", { get() { return picked.value || typed.value; } });
   const version = el("input", { placeholder: "x-expected-version (optional)", size: 26 });
   const key = el("input", { placeholder: "idempotency-key (optional)", size: 26 });
   const body = el("textarea", {}, pretty(commandBody(agg, name)));
@@ -251,7 +262,7 @@ function compose(agg, name) {
       el("div", {}, `POST ${url} → ${result.status}`), el("pre", {}, pretty(result.body))));
   };
   $("composer").replaceChildren(el("h3", {}, "Send ", el("code", {}, name)),
-    el("div", { class: "row" }, id, version, key), body,
+    el("div", { class: "row" }, picked, typed, version, key), body,
     el("div", { class: "row" }, el("button", { class: "go", onclick: send }, "Send")), out);
 }
 
@@ -304,11 +315,12 @@ function openTab(tab) {
   document.querySelector("main").classList.toggle("wide", tab !== "model");
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);
   for (const name of TABS()) $("tab-" + name).classList.toggle("hidden", name !== tab);
-  if (tab === "log") loadLog();
+  if (tab === "log" && $("log-rows")) loadLog();
+  if (tab === "trace") loadRecentTraces();
   if (tab === "components" && !$("components-frame").src) $("components-frame").src = "/_triad/components";
   if (tab === "tour" && !$("tour-frame").src) $("tour-frame").src = "/_triad/tour";
-  if (tab === "queries") renderQueries();
-  if (tab === "projections") loadProjections();
+  if (tab === "queries" && $("query-list")) renderQueries();
+  if (tab === "projections" && $("projection-list")) loadProjections();
 }
 for (const button of document.querySelectorAll("nav button")) {
   button.addEventListener("click", () => openTab(button.dataset.tab));
@@ -366,9 +378,11 @@ async function loadProjections() {
       el("td", {}, (row.stale_versions || []).join(", ")),
       el("td", {}, el("pre", {}, pretty(row.set_aside))))))));
 }
-$("stream-load").addEventListener("click", loadStream);
-$("log-load").addEventListener("click", loadLog);
-setInterval(() => { if ($("log-follow").checked) loadLog(); }, 1500);
+const streamLoad = $("stream-load");
+if (streamLoad) streamLoad.addEventListener("click", loadStream);
+const logLoad = $("log-load");
+if (logLoad) logLoad.addEventListener("click", loadLog);
+setInterval(() => { const follow = $("log-follow"); if (follow && follow.checked) loadLog(); }, 1500);
 
 // What each step of the flow is called in this app.
 function here(id) {
@@ -464,10 +478,27 @@ async function loadTrace(position) {
         : el("div", { class: "why" }, "no projection reads it")))));
 }
 
+async function loadRecentTraces() {
+  const box = $("trace-recent");
+  if (!box || box.childElementCount) return;
+  const result = await getJson("/_triad/log?limit=20");
+  if (!result.ok || !result.body.records) return;
+  box.replaceChildren(...result.body.records.slice().reverse().map((record) =>
+    el("a", { href: "#trace=" + record.position },
+      "#" + record.position + " " + record.aggregate + "/" + record.stream_id + " " + record.event_type)));
+}
+
 function route() {
   const hash = decodeURIComponent(location.hash.slice(1));
   const trace = /^trace=(\d+)$/.exec(hash);
   if (trace) { openTab("trace"); loadTrace(trace[1]); return; }
+  const tried = /^try=([^/]+)\/([^/]+)(?:\/(.*))?$/.exec(hash);
+  if (tried && model) {
+    openTab("model");
+    const agg = model.aggregates.find((item) => item.name === tried[1]);
+    if (agg) { show(agg.name); compose(agg, tried[2], tried[3] || ""); }
+    return;
+  }
   if (TABS().includes(hash)) openTab(hash);
 }
 window.addEventListener("hashchange", route);

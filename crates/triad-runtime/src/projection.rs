@@ -1441,6 +1441,7 @@ fn record_of_aside(
             correlation_id: event.correlation_id.clone(),
             causation_id: event.causation_id.clone(),
         },
+        recorded_at_ms: 0,
     };
     record_of(&record, declarations)
 }

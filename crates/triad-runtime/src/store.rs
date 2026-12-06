@@ -107,6 +107,10 @@ pub struct LogRecord {
     pub payload: Value,
     /// Actor, tenant and correlation stored with the event.
     pub meta: EventMeta,
+    /// When the store recorded the event, milliseconds since the Unix epoch.
+    ///
+    /// `0` only on a record rebuilt from a set-aside row, which does not keep the original time.
+    pub recorded_at_ms: i64,
 }
 
 /// A new id for one stored event: a UUIDv7 in its hyphenated text form.
@@ -395,6 +399,71 @@ pub trait Store: Send + Sync {
         }
     }
 
+    /// Streams of one aggregate, in stream-id order, one page at a time.
+    ///
+    /// Includes state-stored streams that have a state row and no log events. The default
+    /// fails: a store that cannot see its streams must say so. [`MemoryStore`](crate::MemoryStore)
+    /// and `PostgresStore` implement it.
+    fn list_streams(
+        &self,
+        query: &crate::read::StreamQuery,
+    ) -> impl Future<Output = Result<Vec<crate::read::StreamSummary>, StoreError>> + Send {
+        async move {
+            let _ = query;
+            Err(StoreError::Backend(
+                "list_streams is not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// Log rows matching `filter`, oldest position first, at most one page.
+    ///
+    /// This is the filtered page the dev dashboard reads. `PostgresStore` drops any row at or
+    /// after an open hole and notes that hole, so [`gap_wait`](Self::gap_wait) reports it.
+    /// A hole that no open transaction can fill is skipped. Projections keep using
+    /// [`read_all`](Self::read_all), which waits and then continues. [`MemoryStore`](crate::MemoryStore)
+    /// has no holes. The default fails. Both stores implement this method.
+    fn read_filtered(
+        &self,
+        filter: &crate::read::LogFilter,
+    ) -> impl Future<Output = Result<Vec<LogRecord>, StoreError>> + Send {
+        async move {
+            let _ = filter;
+            Err(StoreError::Backend(
+                "read_filtered is not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// Counts of matching log rows by recorded time.
+    ///
+    /// `buckets` is a request; the store uses at most [`crate::read::HISTOGRAM_CAP`].
+    /// The position cursor on `filter` is honoured, so a chart of the whole selection passes
+    /// `after_position: 0`. The default fails.
+    fn log_histogram(
+        &self,
+        filter: &crate::read::LogFilter,
+        buckets: u32,
+    ) -> impl Future<Output = Result<crate::read::LogHistogram, StoreError>> + Send {
+        async move {
+            let _ = (filter, buckets);
+            Err(StoreError::Backend(
+                "log_histogram is not implemented by this store".into(),
+            ))
+        }
+    }
+
+    /// Distinct actors and tenants, for filter pickers. The default fails.
+    fn log_facets(
+        &self,
+    ) -> impl Future<Output = Result<crate::read::LogFacets, StoreError>> + Send {
+        async {
+            Err(StoreError::Backend(
+                "log_facets is not implemented by this store".into(),
+            ))
+        }
+    }
+
     /// Lowest log position a reader of this store is waiting on, if a missing position might
     /// still be filled by an open transaction.
     ///
@@ -660,6 +729,26 @@ pub trait Store: Send + Sync {
         }
     }
 
+    /// One page of a projection's rows, in row-key order, optionally filtered by a substring.
+    ///
+    /// The default loads [`projection_rows`](Self::projection_rows) and pages that. Stores with
+    /// a large table override it and push the limit into the query.
+    fn projection_rows_page(
+        &self,
+        query: &crate::read::ProjectionRowsQuery,
+    ) -> impl Future<Output = Result<Vec<(String, serde_json::Value)>, StoreError>> + Send {
+        let name = query.name.clone();
+        let version = query.version;
+        let table = query.table.clone();
+        let owned = query.clone();
+        async move {
+            let rows = self
+                .projection_rows(&name, version, table.as_deref())
+                .await?;
+            Ok(crate::read::page_projection_rows(rows, &owned))
+        }
+    }
+
     /// Set-aside events that are not dropped, oldest first.
     fn projection_aside(
         &self,
@@ -818,6 +907,32 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
         self.as_ref().read_all(after_position, limit).await
     }
 
+    async fn list_streams(
+        &self,
+        query: &crate::read::StreamQuery,
+    ) -> Result<Vec<crate::read::StreamSummary>, StoreError> {
+        self.as_ref().list_streams(query).await
+    }
+
+    async fn read_filtered(
+        &self,
+        filter: &crate::read::LogFilter,
+    ) -> Result<Vec<LogRecord>, StoreError> {
+        self.as_ref().read_filtered(filter).await
+    }
+
+    async fn log_histogram(
+        &self,
+        filter: &crate::read::LogFilter,
+        buckets: u32,
+    ) -> Result<crate::read::LogHistogram, StoreError> {
+        self.as_ref().log_histogram(filter, buckets).await
+    }
+
+    async fn log_facets(&self) -> Result<crate::read::LogFacets, StoreError> {
+        self.as_ref().log_facets().await
+    }
+
     fn waiting_position(&self) -> Option<u64> {
         self.as_ref().waiting_position()
     }
@@ -974,6 +1089,13 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
         table: Option<&str>,
     ) -> Result<Vec<(String, serde_json::Value)>, StoreError> {
         self.as_ref().projection_rows(name, version, table).await
+    }
+
+    async fn projection_rows_page(
+        &self,
+        query: &crate::read::ProjectionRowsQuery,
+    ) -> Result<Vec<(String, serde_json::Value)>, StoreError> {
+        self.as_ref().projection_rows_page(query).await
     }
 
     async fn projection_aside(
