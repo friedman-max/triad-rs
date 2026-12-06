@@ -44,6 +44,30 @@ pub enum Phrase {
     SendsNoCommands,
 }
 
+/// The HTTP status a phrase asserts, when the phrase is exactly `response status is <N>`.
+///
+/// A longer phrase such as `response status is 2000` is status 2000, not 200. A phrase the
+/// parser does not accept is not a status, so it cannot count as coverage.
+pub fn response_status(phrase: &str) -> Option<u16> {
+    match parse(phrase) {
+        Ok(Phrase::ResponseStatus(status)) => Some(status),
+        _ => None,
+    }
+}
+
+/// Renders a JSON value the way [`parse_value`] reads it back.
+pub fn format_phrase_value(value: &Value) -> Option<String> {
+    match value {
+        Value::Bool(true) => Some("true".to_owned()),
+        Value::Bool(false) => Some("false".to_owned()),
+        Value::Number(number) => Some(number.to_string()),
+        // Escape quotes only. `parse_value` turns `\"` back into `"`. A backslash is
+        // stored as itself; escaping it to `\\` would assert two backslashes.
+        Value::String(text) => Some(format!("\"{}\"", text.replace('"', "\\\""))),
+        _ => None,
+    }
+}
+
 /// Parses one phrase.
 ///
 /// # Errors
@@ -445,6 +469,48 @@ mod tests {
         assert!(error.starts_with("Unrecognized assertion"));
         assert!(error.contains("command emits <Event>"));
         assert!(error.contains("sends no commands"));
+    }
+
+    #[test]
+    fn a_longer_status_is_not_a_shorter_one() {
+        assert_eq!(response_status("response status is 200"), Some(200));
+        assert_eq!(response_status("response status is 2000"), Some(2000));
+        assert_eq!(response_status("response status is 200 extra"), None);
+        assert_eq!(
+            response_status("note: response status is 200 eventually"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_field_value_round_trips_through_the_phrase() {
+        let phrase = format!(
+            "event has balance_after_cents {}",
+            format_phrase_value(&json!(-70)).unwrap()
+        );
+        assert_eq!(
+            parse(&phrase).unwrap(),
+            Phrase::EventHas {
+                path: "balance_after_cents".into(),
+                value: json!(-70)
+            }
+        );
+        for text in ["a\\b", "say \"hi\"", "a\\\"b", "plain"] {
+            let rendered = format_phrase_value(&json!(text)).unwrap();
+            assert_eq!(
+                parse_value(&rendered),
+                Some(json!(text)),
+                "phrase value {rendered}"
+            );
+            let phrase = format!("event has note {rendered}");
+            assert_eq!(
+                parse(&phrase).unwrap(),
+                Phrase::EventHas {
+                    path: "note".into(),
+                    value: json!(text)
+                }
+            );
+        }
     }
 
     #[test]

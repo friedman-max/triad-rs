@@ -29,6 +29,8 @@ cd my-app && cargo triad check
 | `cargo triad doctor [--build]` | check the toolchain and the project wiring (exit 1 on a failure) |
 | `cargo triad [-p PKG] describe\|check\|query\|mcp ...` | build and run the project's model binary and pass its exit code through |
 
+When the project depends on `triad-rs-web`, `doctor` also checks that `maud` is a dependency and that a test calls `assert_forms`. A path dependency is checked for axum's `http2` feature and for the vendored Datastar file matching `DATASTAR_SHA256`. A crates.io dependency leaves those two checks to that crate's own tests.
+
 The model binary is the app's own tiny `triad` binary. It is the thing that knows your model, and it is two lines of code:
 
 ```rust
@@ -125,7 +127,7 @@ The human summary:
 
 ```console
 $ cargo triad -p bank-triad describe
-bank (fnv1a64:2ddc514e5397301e)
+bank (fnv1a64:9e7638f9f57b577b)
 - Account [event_sourced]: A customer's bank account. The balance may go negative down to the overdraft limit.
     commands: Open, Deposit, Withdraw
     events:   Opened, Deposited, Withdrawn
@@ -149,7 +151,7 @@ $ cargo triad -p bank-triad describe --json --no-schemas --aggregate Account | h
   "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "bank",
-  "model_hash": "fnv1a64:2ddc514e5397301e",
+  "model_hash": "fnv1a64:9e7638f9f57b577b",
   "aggregates": [
     {
       "name": "Account",
@@ -224,7 +226,7 @@ Modes:
 ```console
 $ cargo triad -p bank-triad check --json | head -12
 {
-  "model_hash": "fnv1a64:2ddc514e5397301e",
+  "model_hash": "fnv1a64:9e7638f9f57b577b",
   "passed": true,
   "scenarios_run": 16,
   "scenarios_failed": 0,

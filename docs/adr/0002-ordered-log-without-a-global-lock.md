@@ -76,11 +76,15 @@ the reader's. That is true only if the writer had its id before `nextval` drew t
 into `triad_log` must do the same, or a reader can skip that row.
 
 **Why not just note a snapshot.** The first version of this ADR noted the reader's snapshot and
-waited for `pg_snapshot_xmin(now) >= pg_snapshot_xmax(noted)`. That is not safe. A snapshot's
-`xmax` is the newest *finished* transaction plus one, and the snapshot lists only open
-transactions older than that. The holder of a gap is often newer: a transaction gets its id at its
-first write and its position at its last. Such a holder is missing from the snapshot, the check
-passes while it is still open, and its event is lost. A test now covers that order.
+waited for `pg_snapshot_xmin(now) >= pg_snapshot_xmax(noted)`. That is not safe. On PostgreSQL 16
+the snapshot taken while a hole is open is `xmin:xmin:` with an empty xip list. `xmin` is the
+oldest still-open transaction, so the comparison is already true while that holder is open, not
+only when a newer id was dropped from the list. A holder is often newer anyway: a transaction
+gets its id at its first write and its position at its last. Either way the check can pass while
+the holder is still open, and its event is lost. The fence is a fresh `pg_current_xact_id()`, and
+readers wait until `pg_snapshot_xmin(pg_current_snapshot())` is greater than that id. A test
+covers a holder whose id is newer than the transaction that commits past the hole, and it reads
+again after that holder commits.
 
 **Where the code goes.** All of it lives inside `PostgresStore`. The store keeps a small in-memory
 list of the gaps it is waiting on. After a restart it simply finds them again. `MemoryStore` needs

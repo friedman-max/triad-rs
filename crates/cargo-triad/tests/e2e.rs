@@ -698,6 +698,21 @@ fn new_with_web_adds_a_web_app_whose_form_check_passes() {
     assert!(tested.status.success(), "{stdout}{stderr}");
     assert!(stdout.contains("1 passed"), "{stdout}");
     assert_supply_chain(&project);
+
+    let (code, stdout, _) = triad(&project, &["doctor"]);
+    assert_eq!(code, 0, "{stdout}");
+    assert!(
+        stdout.contains("web: a test calls assert_forms"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("web: HTTP/2 is enabled on triad-rs-web"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("web: Datastar bundle matches DATASTAR_SHA256"),
+        "{stdout}"
+    );
 }
 
 /// The files `cargo triad new` writes for the supply-chain check, and the quick

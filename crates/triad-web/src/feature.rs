@@ -904,7 +904,20 @@ impl<S: Store + 'static> WebApp<S> {
     }
 
     /// The router: features, `/_triad/web/*` assets, and (debug builds) auto-reload.
+    ///
+    /// Logs the store type and the mounted features. The binary logs the URL: this method does
+    /// not bind a port.
     pub fn build(self) -> Router {
+        let features: Vec<&str> = self
+            .mounted
+            .iter()
+            .map(|(aggregate, _)| aggregate.as_str())
+            .collect();
+        tracing::info!(
+            store = std::any::type_name::<S>(),
+            ?features,
+            "triad-web routes ready"
+        );
         let mut assets = crate::assets::routes(self.shutdown.subscribe());
         for asset in self.assets {
             let asset = std::sync::Arc::new(asset);

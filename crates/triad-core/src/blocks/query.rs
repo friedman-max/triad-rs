@@ -238,7 +238,7 @@ impl<R: Serialize> QueryDraft<R> {
     pub fn then(mut self, phrase: impl Into<String>) -> QueryBehavior<R> {
         self.source.get_or_insert(std::panic::Location::caller());
         let phrase = phrase.into();
-        if phrase.contains("response status is 404") {
+        if super::phrase::response_status(&phrase) == Some(404) {
             self.not_found = true;
         }
         self.phrases.push(phrase);
@@ -251,7 +251,7 @@ impl<R> QueryBehavior<R> {
     #[must_use]
     pub fn and(mut self, phrase: impl Into<String>) -> Self {
         let phrase = phrase.into();
-        if phrase.contains("response status is 404") {
+        if super::phrase::response_status(&phrase) == Some(404) {
             self.draft.not_found = true;
         }
         self.draft.phrases.push(phrase);

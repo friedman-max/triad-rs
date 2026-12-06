@@ -3,7 +3,7 @@
   "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "bank",
-  "model_hash": "fnv1a64:2ddc514e5397301e",
+  "model_hash": "fnv1a64:9e7638f9f57b577b",
   "aggregates": [
     {
       "name": "Account",
@@ -687,7 +687,7 @@
               "then": [
                 {
                   "phrases": [
-                    "command is rejected with insufficient_funds",
+                    "command is rejected with account.insufficient_funds",
                     "response status is 422",
                     "response body has code \"account.insufficient_funds\""
                   ]

@@ -91,8 +91,8 @@ pub struct PostgresStore {
     pool: PgPool,
     /// Started on the first call to [`Store::changes`]: one `LISTEN` connection per store.
     changes: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<tokio::sync::watch::Sender<u64>>>>,
-    /// Missing log positions this process has noticed, and the snapshot taken the first time
-    /// each one was seen.
+    /// Missing log positions this process has noticed, and the transaction id taken the first
+    /// time each one was seen.
     ///
     /// Not stored in the database. After a restart the map is empty; the next [`Store::read_all`]
     /// from the caller's checkpoint (the last position it consumed) finds the same holes again.
@@ -110,7 +110,7 @@ pub struct PostgresStore {
 
 /// One missing log position, and a fresh transaction id taken when it was first seen.
 struct OpenGap {
-    snapshot: String,
+    xid: String,
     noted_at: Instant,
     /// A warning was already logged for a long wait on this hole.
     warned: bool,
@@ -365,12 +365,14 @@ impl PostgresStore {
 
     /// A transaction id newer than every transaction running now, as text.
     ///
-    /// A snapshot is not enough here. Its `xmax` is the newest *finished* id plus one, and it
-    /// lists only open transactions below that, so an open transaction with a newer id (the
-    /// usual case for the holder of a hole: ids are taken at a transaction's first write,
-    /// log positions at its last) is in neither. `pg_current_xact_id()` in its own one-statement
-    /// transaction assigns a fresh id, which is newer than every id already handed out.
-    async fn current_snapshot(&self) -> Result<String, StoreError> {
+    /// Noting `pg_current_snapshot()` is not enough. On PostgreSQL 16 the snapshot taken while
+    /// a hole is open is `xmin:xmin:` with an empty xip list. `xmin` is the oldest still-open
+    /// transaction, so `pg_snapshot_xmin(now) >= pg_snapshot_xmax(noted)` is already true while
+    /// that holder is open, not only when a newer id was left out of the list. A holder is often
+    /// newer anyway: ids are taken at a transaction's first write and log positions at its last.
+    /// `pg_current_xact_id()` in its own one-statement transaction assigns a fresh id, which is
+    /// newer than every id already handed out. Readers wait until `xmin` is past that id.
+    async fn current_xid(&self) -> Result<String, StoreError> {
         let fence: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
             .fetch_one(&self.pool)
             .await
@@ -380,11 +382,10 @@ impl PostgresStore {
 
     /// Every transaction that was running when the hole was first seen has finished.
     ///
-    /// `noted` is the fresh id from [`Self::current_snapshot`]. That id has finished, so every
-    /// later snapshot's `xmax` is above it and lists every older open transaction. Once the
+    /// `noted` is the fresh id from [`Self::current_xid`]. That id has finished. Once the
     /// oldest open transaction (`xmin`) is newer than `noted`, every transaction that could
-    /// hold the hole is done.
-    async fn snapshot_is_closed(&self, noted: &str) -> Result<bool, StoreError> {
+    /// hold the hole is done. The comparison stays false while the holder is still open.
+    async fn xid_is_closed(&self, noted: &str) -> Result<bool, StoreError> {
         let closed: bool =
             sqlx::query_scalar("SELECT pg_snapshot_xmin(pg_current_snapshot()) > $1::xid8")
                 .bind(noted)
@@ -406,28 +407,28 @@ impl PostgresStore {
     }
 
     /// Notes `position` the first time it is missing, and skips it only once the noted
-    /// snapshot is closed and a re-read still does not find the row.
+    /// transaction id is closed and a re-read still does not find the row.
     ///
     /// The re-read matters: the row can commit after the page was read and before the
-    /// snapshot was taken. Skipping on the page alone would lose that event.
+    /// id was taken. Skipping on the page alone would lose that event.
     async fn consider_gap(&self, position: u64) -> Result<GapDecision, StoreError> {
         let noted = {
             let guard = self.gap_lock();
-            guard.get(&position).map(|gap| gap.snapshot.clone())
+            guard.get(&position).map(|gap| gap.xid.clone())
         };
         let noted = if let Some(noted) = noted {
             noted
         } else {
-            let snap = self.current_snapshot().await?;
+            let xid = self.current_xid().await?;
             let mut guard = self.gap_lock();
             guard.entry(position).or_insert(OpenGap {
-                snapshot: snap,
+                xid,
                 noted_at: Instant::now(),
                 warned: false,
             });
             let noted = guard
                 .get(&position)
-                .map(|gap| gap.snapshot.clone())
+                .map(|gap| gap.xid.clone())
                 .ok_or_else(|| {
                     StoreError::Backend("gap list lost a position just inserted".into())
                 })?;
@@ -439,7 +440,7 @@ impl PostgresStore {
             noted
         };
         self.warn_if_waiting_long(position);
-        if !self.snapshot_is_closed(&noted).await? {
+        if !self.xid_is_closed(&noted).await? {
             return Ok(GapDecision::Wait);
         }
         if let Some(record) = self.fetch_position(position).await? {
@@ -492,11 +493,11 @@ impl PostgresStore {
         let notes: Vec<(u64, String)> = self
             .gap_lock()
             .iter()
-            .map(|(position, gap)| (*position, gap.snapshot.clone()))
+            .map(|(position, gap)| (*position, gap.xid.clone()))
             .collect();
-        for (position, snapshot) in notes {
+        for (position, xid) in notes {
             self.warn_if_waiting_long(position);
-            if self.snapshot_is_closed(&snapshot).await.unwrap_or(false) {
+            if self.xid_is_closed(&xid).await.unwrap_or(false) {
                 return true;
             }
             if self.fetch_position(position).await.ok().flatten().is_some() {
@@ -753,8 +754,9 @@ async fn listen_loop(pool: PgPool, sender: std::sync::Weak<tokio::sync::watch::S
 /// The skip check is safe only if this transaction already has an id before `nextval` draws
 /// `triad_log.position`. [`pg_current_xact_id`](https://www.postgresql.org/docs/current/functions-info.html)
 /// assigns that id. A later transaction can then commit a higher position and still be newer
-/// than this one, so a reader who looks after that commit still sees this transaction in the
-/// noted snapshot. Any other insert into `triad_log` must do the same before it takes a position.
+/// than this one, so a reader who looks after that commit still sees this transaction as older
+/// than the noted transaction id. Any other insert into `triad_log` must do the same before it
+/// takes a position.
 async fn deliver_and_commit(
     mut tx: Transaction<'_, Postgres>,
     aggregate: &str,

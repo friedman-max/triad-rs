@@ -1126,7 +1126,7 @@ async fn a_rollback_wakes_readers_and_an_empty_page_is_not_caught_up() {
         .unwrap();
 }
 
-/// One reader moving past a hole must not throw away the snapshot another reader noted.
+/// One reader moving past a hole must not throw away the transaction id another reader noted.
 #[tokio::test]
 async fn an_ahead_reader_does_not_forget_a_gap_another_reader_is_waiting_on() {
     let Some(store) = store().await else { return };
@@ -1163,9 +1163,10 @@ async fn an_ahead_reader_does_not_forget_a_gap_another_reader_is_waiting_on() {
 }
 
 /// The transaction holding the hole can have a *newer* transaction id than the one that commits
-/// past it: ids are handed out at a transaction's first write, positions at its last. A snapshot
-/// only lists open transactions below its `xmax` (the newest finished id + 1), so the holder can
-/// be missing from the snapshot the reader notes. Readers must still wait.
+/// past it: ids are handed out at a transaction's first write, positions at its last. On
+/// PostgreSQL 16 the snapshot taken here is `xmin:xmin:` with an empty list, so a comparison
+/// against that snapshot is true while the holder is still open. Readers must still wait, and
+/// they must see the hole's row after the holder commits.
 #[tokio::test]
 async fn read_all_waits_on_a_gap_held_by_a_newer_open_transaction() {
     let Some(store) = store().await else { return };
@@ -1197,6 +1198,16 @@ async fn read_all_waits_on_a_gap_held_by_a_newer_open_transaction() {
     assert!(
         !skipped,
         "reader skipped gap {gap} while the transaction holding it was still open: {page:?}"
+    );
+
+    let closed = store.read_all(gap - 1, 50).await.unwrap();
+    assert!(
+        closed.iter().any(|record| record.position == gap),
+        "the hole did not close after its holder committed: {closed:?}"
+    );
+    assert!(
+        closed.iter().any(|record| record.position == past),
+        "the later row stayed hidden after the hole closed: {closed:?}"
     );
 }
 

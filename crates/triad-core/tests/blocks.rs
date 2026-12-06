@@ -95,9 +95,9 @@ fn open_jar() -> triad_core::blocks::Command<Jar, Open> {
                     .when(Open {
                         owner: "ada".into(),
                     })
-                    .then("command emits Opened")
-                    .and("state has open true")
-                    .and("response status is 200"),
+                    .then_emits::<Opened>()
+                    .and_state_has("open", true)
+                    .and_status(200),
             ]
         })
 }
@@ -124,16 +124,16 @@ fn add() -> triad_core::blocks::Command<Jar, Add> {
                     .when(Add {
                         cents: NonZeroU64::new(5).unwrap(),
                     })
-                    .then("command emits Added")
-                    .and("event has cents 5")
-                    .and("state has cents 5")
-                    .and("response status is 200"),
+                    .then_emits::<Added>()
+                    .and_event_has("cents", 5)
+                    .and_state_has("cents", 5)
+                    .and_status(200),
                 scenario("closed")
                     .when(Add {
                         cents: NonZeroU64::new(1).unwrap(),
                     })
-                    .then("command is rejected with closed")
-                    .and("response status is 409")
+                    .then_rejected(JarError::Closed)
+                    .and_status(409)
                     .and(r#"response body has code "jar.closed""#),
             ]
         })

@@ -779,8 +779,8 @@ impl QueryScenario {
 /// `401` or `403` when a phrase expects authorize or scope to refuse the request.
 fn expected_refusal(phrases: &[String]) -> Option<u16> {
     for phrase in phrases {
-        for status in [401, 403] {
-            if phrase.contains(&format!("response status is {status}")) {
+        if let Some(status) = crate::blocks::response_status(phrase) {
+            if status == 401 || status == 403 {
                 return Some(status);
             }
         }

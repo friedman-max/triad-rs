@@ -546,6 +546,32 @@ pub fn doctor(
                      `extern crate maud`, so add `maud = \"0.27\"` to [dependencies]",
                 );
             }
+            let package_dir = Path::new(
+                package_json["manifest_path"]
+                    .as_str()
+                    .unwrap_or(".")
+                    .trim_end_matches("Cargo.toml"),
+            );
+            if test_calls_assert_forms(package_dir) {
+                Report::ok("web: a test calls assert_forms");
+            } else {
+                report.fail(
+                    "web: no test calls `.assert_forms()`; add `WebApp::assert_forms()` in a \
+                     `#[test]` so a renamed command field fails before a user sees it",
+                );
+            }
+            match dependency_path(package_json, "triad-rs-web") {
+                Some(crate_dir) => match web_crate_checks(&crate_dir) {
+                    Ok(()) => {
+                        Report::ok("web: HTTP/2 is enabled on triad-rs-web");
+                        Report::ok("web: Datastar bundle matches DATASTAR_SHA256");
+                    }
+                    Err(message) => report.fail(&format!("web: {message}")),
+                },
+                None => Report::ok(
+                    "web: HTTP/2 and the Datastar checksum are tested inside the published triad-rs-web crate",
+                ),
+            }
         }
         match package_json["rust_version"].as_str() {
             Some(declared) => {
@@ -594,6 +620,150 @@ pub fn doctor(
     Ok(finish(&report))
 }
 
+fn dependency_path(package_json: &Value, name: &str) -> Option<PathBuf> {
+    let path = package_json["dependencies"]
+        .as_array()?
+        .iter()
+        .find(|dep| dep["name"] == name)?
+        .get("path")?
+        .as_str()?;
+    Some(PathBuf::from(path))
+}
+
+/// A real test calls `.assert_forms()`. A comment or a non-test file that merely
+/// mentions the name does not count.
+fn test_calls_assert_forms(dir: &Path) -> bool {
+    fn walk(dir: &Path) -> bool {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                let name = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("");
+                if name == "target" || name.starts_with('.') {
+                    continue;
+                }
+                if walk(&path) {
+                    return true;
+                }
+                continue;
+            }
+            if path.extension().is_some_and(|ext| ext == "rs")
+                && std::fs::read_to_string(&path).is_ok_and(|text| file_calls_assert_forms(&text))
+            {
+                return true;
+            }
+        }
+        false
+    }
+    walk(dir)
+}
+
+fn file_calls_assert_forms(text: &str) -> bool {
+    let is_test = text.contains("#[test]") || text.contains("#[tokio::test]");
+    is_test && text.contains(".assert_forms()")
+}
+
+/// `http2` is one quoted feature of the `axum` dependency, not any occurrence of the word.
+fn axum_enables_http2(manifest: &str) -> bool {
+    let Some(start) = manifest.find("\naxum") else {
+        return false;
+    };
+    let rest = &manifest[start + 1..];
+    let mut block = String::new();
+    let mut depth = 0i32;
+    let mut saw_brace = false;
+    for line in rest.lines() {
+        block.push_str(line);
+        block.push('\n');
+        for ch in line.chars() {
+            match ch {
+                '{' => {
+                    depth += 1;
+                    saw_brace = true;
+                }
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        if !saw_brace {
+            break;
+        }
+        if depth <= 0 {
+            break;
+        }
+    }
+    let Some(features_at) = block.find("features") else {
+        return false;
+    };
+    let after = &block[features_at..];
+    let Some(open) = after.find('[') else {
+        return false;
+    };
+    let Some(close) = after[open..].find(']') else {
+        return false;
+    };
+    after[open + 1..open + close]
+        .split(',')
+        .any(|item| item.trim().trim_matches('"') == "http2")
+}
+
+fn assigned_string<'a>(source: &'a str, constant: &str) -> Option<&'a str> {
+    let start = source.find(constant)?;
+    let after_eq = source[start..].find('=')?;
+    let after = &source[start + after_eq + 1..];
+    let open = after.find('"')?;
+    let body = &after[open + 1..];
+    let close = body.find('"')?;
+    Some(&body[..close])
+}
+
+/// HTTP/2 is on, and the vendored Datastar file matches the checksum in its source.
+fn web_crate_checks(crate_dir: &Path) -> Result<(), String> {
+    let manifest = std::fs::read_to_string(crate_dir.join("Cargo.toml"))
+        .map_err(|error| format!("read triad-rs-web Cargo.toml: {error}"))?;
+    if !axum_enables_http2(&manifest) {
+        return Err(
+            "triad-rs-web does not list \"http2\" in axum's features, so a live stream can block other requests"
+                .into(),
+        );
+    }
+    let assets = std::fs::read_to_string(crate_dir.join("src/assets.rs"))
+        .map_err(|error| format!("read assets.rs: {error}"))?;
+    let expected = assigned_string(&assets, "const DATASTAR_SHA256")
+        .filter(|hash| hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()))
+        .ok_or("DATASTAR_SHA256 is missing from triad-rs-web/src/assets.rs")?;
+    let version = assigned_string(&assets, "const DATASTAR_VERSION")
+        .filter(|version| !version.is_empty() && !version.contains(['/', '\\', '"']))
+        .ok_or("DATASTAR_VERSION is missing from triad-rs-web/src/assets.rs")?;
+    let bytes = std::fs::read(crate_dir.join(format!("assets/datastar-{version}.js")))
+        .map_err(|error| format!("read Datastar bundle: {error}"))?;
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(&bytes);
+    let actual = to_hex(digest.as_ref());
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "Datastar bundle sha256 is {actual}, assets.rs says {expected}"
+        ))
+    }
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
 fn finish(report: &Report) -> u8 {
     if report.problems == 0 {
         println!("doctor: no problems");
@@ -608,6 +778,38 @@ fn finish(report: &Report) -> u8 {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_vendored_datastar_bundle_matches_and_http2_is_on() {
+        let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../triad-web");
+        web_crate_checks(&crate_dir).unwrap();
+    }
+
+    #[test]
+    fn http2_is_an_axum_feature_not_a_substring() {
+        assert!(axum_enables_http2(
+            "\naxum = { version = \"0.8\", features = [\"http1\", \"http2\", \"query\"] }\n"
+        ));
+        assert!(!axum_enables_http2(
+            "\n# the word http2 is not a feature\naxum = { features = [\"http1\"] }\n"
+        ));
+        assert!(!axum_enables_http2(
+            "\nserde = { features = [\"http2\"] }\naxum = \"0.8\"\n"
+        ));
+    }
+
+    #[test]
+    fn only_a_test_that_calls_assert_forms_counts() {
+        assert!(file_calls_assert_forms(
+            "#[test]\nfn forms() { app.assert_forms(); }\n"
+        ));
+        assert!(!file_calls_assert_forms(
+            "#[test]\nfn forms() { let _ = \"assert_forms\"; }\n"
+        ));
+        assert!(!file_calls_assert_forms(
+            "fn main() { app.assert_forms(); }\n"
+        ));
+    }
 
     fn package(name: &str, dir: &str, bins: &[&str], declared: Option<&str>) -> Value {
         let mut p = json!({

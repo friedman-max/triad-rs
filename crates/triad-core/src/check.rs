@@ -739,7 +739,10 @@ fn check_block_http(catalog: &Catalog, violations: &mut Vec<Violation>) {
             let phrases = command_phrases(aggregate, &command.name);
             for status in required {
                 let needle = format!("response status is {status}");
-                if !phrases.iter().any(|phrase| phrase.contains(&needle)) {
+                if !phrases
+                    .iter()
+                    .any(|phrase| crate::blocks::response_status(phrase) == Some(status))
+                {
                     violations.push(
                         Violation::error(
                             ViolationKind::StatusUncovered,
@@ -773,7 +776,10 @@ fn check_block_http(catalog: &Catalog, violations: &mut Vec<Violation>) {
             .collect();
         for status in required {
             let needle = format!("response status is {status}");
-            if !phrases.iter().any(|phrase| phrase.contains(&needle)) {
+            if !phrases
+                .iter()
+                .any(|phrase| crate::blocks::response_status(phrase) == Some(status))
+            {
                 violations.push(Violation::error(
                     ViolationKind::StatusUncovered,
                     format!("query `{}`: no scenario checks `{needle}`", query.name),

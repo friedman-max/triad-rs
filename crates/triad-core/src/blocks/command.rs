@@ -494,6 +494,90 @@ impl<A, I> Behavior<A, I> {
     pub fn and(self, phrase: impl Into<String>) -> Self {
         self.then(phrase)
     }
+
+    /// Records `command emits <E::NAME>` from the event type.
+    ///
+    /// The compiler sees the event. The gate and the phrase checker see the canonical phrase,
+    /// so a typo in a hand-written string cannot be counted as that event.
+    #[must_use]
+    pub fn then_emits<E: Event>(self) -> Self {
+        self.and_emits::<E>()
+    }
+
+    /// Another [`then_emits`](Self::then_emits).
+    #[must_use]
+    pub fn and_emits<E: Event>(mut self) -> Self {
+        self.phrases.push(format!("command emits {}", E::NAME));
+        self
+    }
+
+    /// Records `command is rejected with <code>` from [`DomainError::code`](crate::DomainError::code).
+    #[must_use]
+    pub fn then_rejected(self, error: impl DomainError) -> Self {
+        self.and_rejected(error)
+    }
+
+    /// Another [`then_rejected`](Self::then_rejected).
+    #[must_use]
+    pub fn and_rejected(mut self, error: impl DomainError) -> Self {
+        self.phrases
+            .push(format!("command is rejected with {}", error.code()));
+        self
+    }
+
+    /// Records `response status is <status>`. The number is the assertion, not a substring.
+    #[must_use]
+    pub fn then_status(self, status: u16) -> Self {
+        self.and_status(status)
+    }
+
+    /// Another [`then_status`](Self::then_status).
+    #[must_use]
+    pub fn and_status(mut self, status: u16) -> Self {
+        self.phrases.push(format!("response status is {status}"));
+        self
+    }
+
+    /// Records `event has <path> <value>`. `value` is rendered the way the phrase parser reads it.
+    #[must_use]
+    pub fn then_event_has(self, path: &str, value: impl Serialize) -> Self {
+        self.field_phrase("event has", path, value)
+    }
+
+    /// Another [`then_event_has`](Self::then_event_has).
+    #[must_use]
+    pub fn and_event_has(self, path: &str, value: impl Serialize) -> Self {
+        self.then_event_has(path, value)
+    }
+
+    /// Records `state has <path> <value>`.
+    #[must_use]
+    pub fn then_state_has(self, path: &str, value: impl Serialize) -> Self {
+        self.field_phrase("state has", path, value)
+    }
+
+    /// Another [`then_state_has`](Self::then_state_has).
+    #[must_use]
+    pub fn and_state_has(self, path: &str, value: impl Serialize) -> Self {
+        self.then_state_has(path, value)
+    }
+
+    fn field_phrase(mut self, kind: &str, path: &str, value: impl Serialize) -> Self {
+        let rendered = serde_json::to_value(&value)
+            .ok()
+            .as_ref()
+            .and_then(super::phrase::format_phrase_value);
+        match rendered {
+            Some(text) if super::phrase::parse(&format!("{kind} {path} {text}")).is_ok() => {
+                self.phrases.push(format!("{kind} {path} {text}"));
+            }
+            _ => {
+                // An unparsable phrase fails the scenario and lists the table.
+                self.phrases.push(format!("{kind} {path} <value>"));
+            }
+        }
+        self
+    }
 }
 
 impl<A, I> From<Behavior<A, I>> for StoredBehavior {

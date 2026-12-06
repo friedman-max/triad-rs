@@ -15,8 +15,8 @@
 //!     .behaviors(|scenario| vec![
 //!         scenario("rejected when closed")
 //!             .when(Withdraw { amount_cents: cents(1) })
-//!             .then("command is rejected with not_open")
-//!             .and("response status is 409"),
+//!             .then_rejected(AccountError::NotOpen)
+//!             .and_status(409),
 //!     ])
 //! ```
 
@@ -45,6 +45,7 @@ pub use query::{Problem, Query, QueryBehavior, QueryDraft, query};
 pub(crate) use aggregate::response_for;
 pub use phrase::check_http;
 pub(crate) use phrase::check_outcome;
+pub(crate) use phrase::response_status;
 pub use process::ProcessModel;
 
 /// Builds the event enum and implements [`Event`](self::Event) for each payload.
