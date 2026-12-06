@@ -82,32 +82,91 @@ impl PostgresStore {
         } else {
             Some(query.after_id.as_str())
         };
+        // A keyset, not `DISTINCT ON` over every row of the aggregate. Each step asks the
+        // `(aggregate, stream_id, position DESC)` index for the next id, then that id's latest
+        // row. State rows with no log event are merged in the same id order.
         let rows = sqlx::query(
-            "SELECT id, version, last_event, updated_at_ms, position FROM ( \
-               SELECT DISTINCT ON (stream_id) \
-                      stream_id AS id, \
-                      stream_version AS version, \
+            "WITH RECURSIVE ids AS ( \
+               ( \
+                 SELECT id, 1 AS n FROM ( \
+                   ( \
+                     SELECT stream_id AS id FROM triad_log \
+                     WHERE aggregate = $1 \
+                       AND ($3::text IS NULL OR stream_id > $3) \
+                       AND ($2::text IS NULL OR stream_id ILIKE $2 ESCAPE '\\') \
+                     ORDER BY stream_id \
+                     LIMIT 1 \
+                   ) \
+                   UNION ALL \
+                   ( \
+                     SELECT stream_id FROM triad_states \
+                     WHERE aggregate = $1 \
+                       AND ($3::text IS NULL OR stream_id > $3) \
+                       AND ($2::text IS NULL OR stream_id ILIKE $2 ESCAPE '\\') \
+                       AND NOT EXISTS ( \
+                         SELECT 1 FROM triad_log l \
+                         WHERE l.aggregate = triad_states.aggregate \
+                           AND l.stream_id = triad_states.stream_id \
+                       ) \
+                     ORDER BY stream_id \
+                     LIMIT 1 \
+                   ) \
+                 ) first_id \
+                 ORDER BY id \
+                 LIMIT 1 \
+               ) \
+               UNION ALL \
+               SELECT next.id, ids.n + 1 \
+               FROM ids \
+               JOIN LATERAL ( \
+                 SELECT id FROM ( \
+                   ( \
+                     SELECT stream_id AS id FROM triad_log \
+                     WHERE aggregate = $1 \
+                       AND stream_id > ids.id \
+                       AND ($2::text IS NULL OR stream_id ILIKE $2 ESCAPE '\\') \
+                     ORDER BY stream_id \
+                     LIMIT 1 \
+                   ) \
+                   UNION ALL \
+                   ( \
+                     SELECT stream_id FROM triad_states \
+                     WHERE aggregate = $1 \
+                       AND stream_id > ids.id \
+                       AND ($2::text IS NULL OR stream_id ILIKE $2 ESCAPE '\\') \
+                       AND NOT EXISTS ( \
+                         SELECT 1 FROM triad_log l \
+                         WHERE l.aggregate = triad_states.aggregate \
+                           AND l.stream_id = triad_states.stream_id \
+                       ) \
+                     ORDER BY stream_id \
+                     LIMIT 1 \
+                   ) \
+                 ) step_id \
+                 ORDER BY id \
+                 LIMIT 1 \
+               ) next ON true \
+               WHERE ids.n < $4 \
+             ) \
+             SELECT ids.id AS id, \
+                    COALESCE(latest.version, states.version) AS version, \
+                    latest.last_event AS last_event, \
+                    COALESCE(latest.updated_at_ms, 0)::bigint AS updated_at_ms, \
+                    COALESCE(latest.position, 0)::bigint AS position \
+             FROM ids \
+             LEFT JOIN LATERAL ( \
+               SELECT stream_version AS version, \
                       event_type AS last_event, \
                       (EXTRACT(EPOCH FROM recorded_at) * 1000)::bigint AS updated_at_ms, \
                       position \
                FROM triad_log \
-               WHERE aggregate = $1 \
-               ORDER BY stream_id, position DESC \
-             ) latest \
-             WHERE ($2::text IS NULL OR id ILIKE $2 ESCAPE '\\') \
-               AND ($3::text IS NULL OR id > $3) \
-             UNION ALL \
-             SELECT stream_id, version, NULL::text, 0::bigint, 0::bigint \
-             FROM triad_states \
-             WHERE aggregate = $1 \
-               AND NOT EXISTS ( \
-                 SELECT 1 FROM triad_log l \
-                 WHERE l.aggregate = triad_states.aggregate AND l.stream_id = triad_states.stream_id \
-               ) \
-               AND ($2::text IS NULL OR stream_id ILIKE $2 ESCAPE '\\') \
-               AND ($3::text IS NULL OR stream_id > $3) \
-             ORDER BY id \
-             LIMIT $4",
+               WHERE aggregate = $1 AND stream_id = ids.id \
+               ORDER BY position DESC \
+               LIMIT 1 \
+             ) latest ON true \
+             LEFT JOIN triad_states states \
+               ON states.aggregate = $1 AND states.stream_id = ids.id \
+             ORDER BY ids.id",
         )
         .bind(&query.aggregate)
         .bind(search)

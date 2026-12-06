@@ -141,3 +141,39 @@ async fn home_new_account_api_and_dashboard_live_side_by_side() {
     let (status, _) = send(&app, Request::get("/_triad").body(Body::empty()).unwrap()).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// Try's Send posts JSON at the app's own command route. WebApp rejects that POST unless it
+/// carries `Datastar-Request: true`, the same check the app's forms pass.
+#[tokio::test]
+async fn try_send_reaches_a_webapp_route_only_with_the_datastar_header() {
+    let app = bank_web::router(runtime());
+    let body = r#"{"Open":{"owner":"ada","overdraft_limit_cents":0}}"#;
+    let denied = Request::post("/api/accounts/try-1/commands")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_owned()))
+        .unwrap();
+    let (status, text) = send(&app, denied).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{text}");
+    assert!(text.contains("Datastar-Request"), "{text}");
+
+    let allowed = Request::post("/api/accounts/try-1/commands")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("datastar-request", "true")
+        .body(Body::from(body.to_owned()))
+        .unwrap();
+    let (status, text) = send(&app, allowed).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+
+    let (status, script) = send(
+        &app,
+        Request::get("/_triad/dashboard.js")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        script.contains("\"Datastar-Request\": \"true\""),
+        "the explorer script served by WebApp sets the header"
+    );
+}

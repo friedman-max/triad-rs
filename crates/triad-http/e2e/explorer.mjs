@@ -52,10 +52,25 @@ try {
   await page.getByRole("link", { name: "Opened", exact: true }).waitFor();
   await page.screenshot({ path: `${out}/explorer-trace.png`, fullPage: true });
 
+  await page.goto(`${base}/_triad#stream/Account/acc-e2e`);
+  await page.getByRole("heading", { name: "acc-e2e" }).waitFor();
+  await page.screenshot({ path: `${out}/explorer-hash-stream.png`, fullPage: true });
+  await page.getByRole("link", { name: "Opened", exact: true }).first().click();
+  await page.waitForURL(/#event\//);
+  const failed = await page.getByText("This view failed").count();
+  if (failed) throw new Error("hash event view crashed");
+  await page.getByRole("heading", { name: "Opened" }).waitFor();
+  await page.screenshot({ path: `${out}/explorer-hash-event.png`, fullPage: true });
+  await page.waitForTimeout(400);
+
   await page.goto(`${base}/_triad/x/queries`);
   await page.getByRole("link", { name: "Balance", exact: true }).click();
   await page.waitForURL("**/_triad/x/queries/Balance");
-  await page.getByLabel("id", { exact: true }).selectOption("acc-e2e");
+  const idPicker = page.getByLabel("id", { exact: true });
+  await idPicker.waitFor();
+  const options = await idPicker.locator("option").allTextContents();
+  if (!options.includes("acc-e2e")) throw new Error(`id picker has no acc-e2e: ${options.join(", ")}`);
+  await idPicker.selectOption("acc-e2e");
   let balance = "";
   for (let attempt = 0; attempt < 20; attempt++) {
     await page.getByRole("button", { name: "Run" }).click();

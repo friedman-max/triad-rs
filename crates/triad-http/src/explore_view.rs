@@ -1126,3 +1126,28 @@ pub fn preserved(pairs: &[(&str, &str)]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stream_page_names_an_open_hole() {
+        let html = stream_detail(&StreamDetail {
+            aggregate: "Account",
+            id: "a1",
+            persistence: "event sourced",
+            state: None,
+            version: 2,
+            events: &[],
+            event_types: &[],
+            selected_type: "",
+            from: "",
+            to: "",
+            more_href: None,
+            waiting: Some((12, 2_500)),
+        })
+        .into_string();
+        assert!(html.contains("waiting at position 12 for 2s"), "{html}");
+    }
+}

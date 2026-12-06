@@ -531,6 +531,9 @@ async fn dev_dashboard_shows_streams_and_the_log() {
     assert_eq!(records.len(), 2, "the stream's log records, with positions");
     assert_eq!(records[1]["position"], 2);
     assert_eq!(records[1]["stream_version"], 2);
+    assert_eq!(stream["truncated"], false);
+    assert!(stream["waiting_at"].is_null(), "{stream}");
+    assert!(stream["waiting_ms"].is_null(), "{stream}");
 
     let (status, _, streams) = send(&app, "GET", "/_triad/streams", None).await;
     assert_eq!(status, StatusCode::OK, "{streams}");
@@ -552,6 +555,74 @@ async fn dev_dashboard_shows_streams_and_the_log() {
     let (status, ct, _) = send(&app, "GET", "/_triad/streams/Nope/a1", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(ct, "application/problem+json");
+}
+
+/// One filtered page is 500 rows. A longer stream still returns every record, and its version
+/// comes from the stream, not from the last row of the first page.
+#[tokio::test]
+async fn a_stream_longer_than_one_page_keeps_every_record_and_its_version() {
+    let store = Arc::new(MemoryStore::new());
+    let rt = Arc::new(Runtime::new(&bank::app(), Arc::clone(&store)));
+    let app = triad_http::Api::new(Arc::clone(&rt))
+        .aggregate::<Account>()
+        .dev_dashboard()
+        .build();
+    rt.execute::<Account>(
+        &"long".to_owned(),
+        &AccountCommand::Open {
+            owner: "ada".into(),
+            overdraft_limit_cents: 0,
+        },
+        &Ctx::new(0),
+    )
+    .await
+    .unwrap();
+    let deposit = AccountCommand::Deposit {
+        amount_cents: std::num::NonZeroU64::new(1).unwrap(),
+    };
+    for _ in 0..500 {
+        rt.execute::<Account>(&"long".to_owned(), &deposit, &Ctx::new(0))
+            .await
+            .unwrap();
+    }
+
+    let (status, _, stream) = send(&app, "GET", "/_triad/streams/Account/long", None).await;
+    assert_eq!(status, StatusCode::OK, "{stream}");
+    assert_eq!(stream["version"], 501, "{stream}");
+    assert_eq!(stream["truncated"], false, "{stream}");
+    assert!(stream["waiting_at"].is_null(), "{stream}");
+    let records = stream["records"].as_array().unwrap();
+    assert_eq!(records.len(), 501, "both pages, not a single page of 500");
+    assert_eq!(records[0]["stream_version"], 1);
+    assert_eq!(records[500]["stream_version"], 501);
+    assert_eq!(stream["events"].as_array().unwrap().len(), 501);
+    assert_eq!(stream["events"][500]["event_type"], "Deposited");
+}
+
+/// The timeline stops at 5,000 records and says so. The version is still the stream's.
+#[tokio::test]
+async fn a_stream_past_the_record_cap_says_it_was_cut() {
+    let store = Arc::new(MemoryStore::new());
+    let events: Vec<triad_runtime::NewEvent> = (1..=5_001)
+        .map(|n| triad_runtime::NewEvent {
+            event_type: "Deposited".into(),
+            payload: json!({ "Deposited": { "amount_cents": n } }),
+        })
+        .collect();
+    Store::append_events(store.as_ref(), "Account", "cap", 0, &events)
+        .await
+        .unwrap();
+    let app = triad_http::Api::new(Arc::new(Runtime::new(&bank::app(), Arc::clone(&store))))
+        .aggregate::<Account>()
+        .dev_dashboard()
+        .build();
+    let (status, _, stream) = send(&app, "GET", "/_triad/streams/Account/cap", None).await;
+    assert_eq!(status, StatusCode::OK, "{stream}");
+    assert_eq!(stream["version"], 5_001, "{stream}");
+    assert_eq!(stream["truncated"], true, "{stream}");
+    assert_eq!(stream["records"].as_array().unwrap().len(), 5_000);
+    assert_eq!(stream["events"].as_array().unwrap().len(), 5_000);
+    assert_eq!(stream["records"][4_999]["stream_version"], 5_000);
 }
 
 #[tokio::test]

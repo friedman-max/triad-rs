@@ -116,3 +116,57 @@ async fn postgres_lists_streams_and_filters_the_log() {
     let facets = store.log_facets().await.unwrap();
     assert!(facets.actors.len() <= 200);
 }
+
+/// The page is the next ids after `after_id`, not every stream in the aggregate sorted afterwards.
+#[tokio::test]
+async fn postgres_stream_list_is_a_keyset() {
+    let Some(store) = store().await else {
+        return;
+    };
+    let aggregate = unique("Keyset");
+    for (id, count) in [("m", 1), ("a", 2), ("z", 8)] {
+        let events: Vec<_> = (0..count).map(|n| event("Noted", &n.to_string())).collect();
+        store
+            .append_events(&aggregate, id, 0, &events)
+            .await
+            .unwrap();
+    }
+    store
+        .save_state(&aggregate, "state-only", 0, &serde_json::json!({}), &[])
+        .await
+        .unwrap();
+
+    // A state row on a stream that already has log events must not add a second list row,
+    // and the version stays the log's.
+    store
+        .save_state(
+            &aggregate,
+            "a",
+            0,
+            &serde_json::json!({ "ignored": true }),
+            &[],
+        )
+        .await
+        .unwrap();
+
+    // Limit 3 runs the recursive step. Limit 1 would only run the anchor query.
+    let mut query = StreamQuery::new(&aggregate);
+    query.limit = 3;
+    let page = store.list_streams(&query).await.unwrap();
+    let ids: Vec<_> = page.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["a", "m", "state-only"], "{page:?}");
+    assert_eq!(
+        page[0].version, 2,
+        "one row, at the log version, not the state row's version"
+    );
+    assert_eq!(page[2].last_event, None, "a state row with no log event");
+
+    query.after_id = "state-only".into();
+    let rest = store.list_streams(&query).await.unwrap();
+    assert_eq!(rest.len(), 1, "{rest:?}");
+    assert_eq!(rest[0].id, "z");
+    assert_eq!(
+        rest[0].version, 8,
+        "z's version is its event count, not the page size"
+    );
+}

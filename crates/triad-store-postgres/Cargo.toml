@@ -27,10 +27,15 @@ tokio = { version = "1", features = ["rt", "sync", "time"] }
 tracing = "0.1"
 
 [dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["json", "tokio", "http1"] }
 bank = { path = "../../examples/bank" }
+http-body-util = "0.1"
 ledger = { path = "../../examples/ledger" }
 serde.workspace = true
+serde_json.workspace = true
+tower = { version = "0.5", features = ["util"] }
 triad-core.workspace = true
+triad-http.workspace = true
 schemars.workspace = true
 uuid = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }

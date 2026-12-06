@@ -15,7 +15,7 @@ use triad_core::catalog::Catalog;
 use triad_core::openapi::{self, Options};
 use triad_core::query::HeaderView;
 use triad_core::{Aggregate, Persistence};
-use triad_runtime::{EnrichedEvent, EventMeta, LogRecord, QueryExecError, Store};
+use triad_runtime::{EventMeta, LogRecord, QueryExecError, Store};
 
 use crate::{AggregateRoute, Problem, Shared, model_routes, problem};
 
@@ -898,20 +898,38 @@ async fn stream<S: Store + 'static>(
             e.to_string(),
         )
     };
+    // Version comes from one indexed read, not from replaying the stream. The timeline is the
+    // filtered log, so a long stream is not loaded twice.
+    let (records, truncated) = stream_records(&rt, &aggregate, &id)
+        .await
+        .map_err(store_error)?;
+    // `read_filtered` notes an open hole while it drops rows past it. Sample the wait after
+    // that read. Sampling first leaves the request that discovers the hole with
+    // `waiting_at: null` and a short timeline.
+    let (waiting_at, waiting_ms) = match rt.store().gap_wait() {
+        Some((position, waited)) => (
+            Some(position),
+            Some(u64::try_from(waited.as_millis()).unwrap_or(u64::MAX)),
+        ),
+        None => (None, None),
+    };
     let body = match model.persistence {
         Persistence::EventSourced => {
-            let events = rt
+            let version = rt
                 .store()
-                .load_enriched(&aggregate, &id)
+                .stream_version(&aggregate, &id)
                 .await
                 .map_err(store_error)?;
             json!({
                 "aggregate": aggregate,
                 "id": id,
                 "persistence": "event_sourced",
-                "version": events.last().map_or(0, |e| e.version),
-                "events": events.iter().map(stream_event).collect::<Vec<_>>(),
-                "records": stream_records(&rt, &aggregate, &id).await.map_err(store_error)?,
+                "version": version,
+                "events": records.iter().map(stored_event).collect::<Vec<_>>(),
+                "records": records.iter().map(log_record).collect::<Vec<_>>(),
+                "truncated": truncated,
+                "waiting_at": waiting_at,
+                "waiting_ms": waiting_ms,
             })
         }
         Persistence::StateStored => {
@@ -926,7 +944,10 @@ async fn stream<S: Store + 'static>(
                 "persistence": "state_stored",
                 "version": state.as_ref().map_or(0, |(v, _)| *v),
                 "state": state.map(|(_, s)| s),
-                "records": stream_records(&rt, &aggregate, &id).await.map_err(store_error)?,
+                "records": records.iter().map(log_record).collect::<Vec<_>>(),
+                "truncated": truncated,
+                "waiting_at": waiting_at,
+                "waiting_ms": waiting_ms,
             })
         }
     };
@@ -940,12 +961,15 @@ const STREAMS_MAX: usize = 10_000;
 /// The most log records the dashboard reads for one stream's timeline.
 const STREAM_RECORDS_MAX: usize = 5_000;
 
-/// One stream's records in the global log, with their positions, oldest first.
+/// One stream's records in the global log, oldest first, and whether the cap cut them.
+///
+/// A short page ends the read. `read_filtered` already drops rows past an open hole, so that
+/// short page is not "the stream is finished": the handler reports [`Store::gap_wait`].
 async fn stream_records<S: Store + 'static>(
     rt: &Shared<S>,
     aggregate: &str,
     id: &str,
-) -> Result<Vec<Value>, triad_runtime::StoreError> {
+) -> Result<(Vec<LogRecord>, bool), triad_runtime::StoreError> {
     let mut filter = triad_runtime::LogFilter {
         limit: triad_runtime::PAGE_CAP,
         aggregate: Some(aggregate.to_owned()),
@@ -957,12 +981,30 @@ async fn stream_records<S: Store + 'static>(
         let page = rt.store().read_filtered(&filter).await?;
         let full = page.len() == filter.limit as usize;
         let Some(last) = page.last().map(|record| record.position) else {
-            return Ok(out);
+            return Ok((out, false));
         };
-        out.extend(page.iter().map(log_record));
-        if !full || out.len() >= STREAM_RECORDS_MAX {
-            out.truncate(STREAM_RECORDS_MAX);
-            return Ok(out);
+        let room = STREAM_RECORDS_MAX.saturating_sub(out.len());
+        let take = page.len().min(room);
+        out.extend(page.iter().take(take).cloned());
+        if out.len() >= STREAM_RECORDS_MAX {
+            let truncated = if take < page.len() {
+                true
+            } else if full {
+                let probe = triad_runtime::LogFilter {
+                    after_position: last,
+                    limit: 1,
+                    aggregate: filter.aggregate.clone(),
+                    stream_id: filter.stream_id.clone(),
+                    ..triad_runtime::LogFilter::default()
+                };
+                !rt.store().read_filtered(&probe).await?.is_empty()
+            } else {
+                false
+            };
+            return Ok((out, truncated));
+        }
+        if !full {
+            return Ok((out, false));
         }
         filter.after_position = last;
     }
@@ -1177,14 +1219,16 @@ fn meta(meta: &EventMeta) -> Value {
     })
 }
 
-fn stream_event(event: &EnrichedEvent) -> Value {
+/// The `events` array on a stream page. Same stored payload as the log; the version is the
+/// stream version. Built from the paged log so the handler does not also call `load_enriched`.
+fn stored_event(record: &LogRecord) -> Value {
     json!({
-        "version": event.version,
-        "event_id": event.event_id,
-        "event_type": event.event_type,
-        "schema_version": event.schema_version,
-        "payload": event.payload,
-        "meta": meta(&event.meta),
+        "version": record.stream_version,
+        "event_id": record.event_id,
+        "event_type": record.event_type,
+        "schema_version": record.schema_version,
+        "payload": record.payload,
+        "meta": meta(&record.meta),
     })
 }
 

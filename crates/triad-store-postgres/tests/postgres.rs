@@ -6,11 +6,18 @@
 //! ```
 
 use std::num::NonZeroU64;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use axum::body::Body;
+use axum::http::Request;
 use bank::{Account, AccountCommand};
+use http_body_util::BodyExt;
 use ledger::{Ledger, LedgerCommand};
+use serde_json::Value;
+use tower::ServiceExt;
 use triad_core::Ctx;
+use triad_http::Api;
 use triad_runtime::{ExecuteOptions, LogFilter, NewEvent, NewTimer, Runtime, Store, StoreError};
 use triad_store_postgres::PostgresStore;
 
@@ -1226,6 +1233,83 @@ async fn read_filtered_hides_rows_past_an_open_hole() {
     assert!(
         store.waiting_position().is_some(),
         "the filtered read did not note the hole"
+    );
+
+    held.rollback().await.unwrap();
+}
+
+/// The JSON stream page must report a hole on the request that discovers it.
+///
+/// `read_filtered` notes the hole while it drops rows past it. Sampling `gap_wait` before
+/// that read leaves `waiting_at` null and the short timeline looking finished.
+#[tokio::test]
+async fn the_stream_page_reports_a_hole_on_the_request_that_finds_it() {
+    let Some(store) = store().await else { return };
+    let _log = LOG_HEAD.lock().await;
+
+    let id = unique("hole-stream");
+    store
+        .append_events("Account", &id, 0, &[event(1)])
+        .await
+        .unwrap();
+    let mut held = store.pool().begin().await.unwrap();
+    sqlx::query("SELECT pg_current_xact_id()")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let gap =
+        u64::try_from(insert_held_log_row(&mut held, &unique("held-for-stream")).await).unwrap();
+    store
+        .append_events("Account", &id, 1, &[event(2)])
+        .await
+        .unwrap();
+    assert!(
+        store.waiting_position().is_none(),
+        "a fresh store has not seen the hole yet"
+    );
+
+    let app = Api::new(Arc::new(Runtime::new(&bank::app(), store.clone())))
+        .aggregate::<Account>()
+        .dev_dashboard()
+        .build();
+    let response = app
+        .oneshot(
+            Request::get(format!("/_triad/streams/Account/{id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    // An older open hole in this shared database is the one the page stops on. Either way
+    // this request is what notes it: `waiting_position` was none before the GET.
+    let waiting = body["waiting_at"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("the discovering request left waiting_at null: {body}"));
+    assert!(
+        waiting <= gap,
+        "waiting at {waiting}, our hole is {gap}: {body}"
+    );
+    assert!(body["waiting_ms"].as_u64().is_some(), "{body}");
+    assert_eq!(body["truncated"], false, "{body}");
+    assert_eq!(
+        body["version"], 2,
+        "the version is the stream's, including the row past the hole: {body}"
+    );
+    let records = body["records"].as_array().unwrap();
+    assert!(
+        records
+            .iter()
+            .all(|record| record["position"].as_u64().unwrap() < waiting),
+        "a row at or after the hole was shown: {body}"
+    );
+    assert!(
+        records
+            .iter()
+            .all(|record| record["stream_version"].as_u64().unwrap() < 2),
+        "the event past the hole is still on the timeline: {body}"
     );
 
     held.rollback().await.unwrap();

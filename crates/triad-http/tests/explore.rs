@@ -172,6 +172,23 @@ async fn a_long_stream_pages_and_keeps_its_real_version() {
     assert!(next.contains("<td>52</td>"), "{next}");
 }
 
+/// Loads `dashboard.js` and opens `#event/N`. The old page crashed because `findIndex` was
+/// named `at`, which shadowed the time helper, and the effects list called `at` as a function.
+#[test]
+fn the_event_page_renders_and_a_stream_names_an_open_hole() {
+    let output = std::process::Command::new("node")
+        .arg("e2e/event-view.mjs")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("node is installed");
+    assert!(
+        output.status.success(),
+        "event page\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 fn href_of(html: &str, label: &str) -> String {
     let at = html.find(label).expect("link label");
     let start = html[..at].rfind("href=\"").expect("href") + 6;
