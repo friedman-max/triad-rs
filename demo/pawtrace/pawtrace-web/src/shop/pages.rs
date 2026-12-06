@@ -4,7 +4,7 @@
 use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use pawtrace::Category;
 use pawtrace::cart::Cart;
@@ -47,11 +47,11 @@ use crate::session::Session;
 use crate::shell::{ShopNav, live_query, respond, shop_page};
 
 /// Mounts the shop's live queries on the web app.
-pub fn live<S: Store + 'static>(web: WebApp<S>) -> WebApp<S> {
+pub fn live<S: Store + 'static>(web: WebApp<S>, runtime: &Shared<S>) -> WebApp<S> {
     web.live_query_rendered(QueryRoute::new("ProductDetail"), |id, _params, value| {
         html! { div id=(id) class="triad-query" { (stock_panel(parse(value).as_ref())) } }
     })
-    .live_query_rendered(QueryRoute::new("OrderDetail"), |id, params, value| {
+    .live_query_rendered(crate::identity::guarded_query(runtime, "OrderDetail"), |id, params, value| {
         let order_id = params
             .get("order_id")
             .and_then(Value::as_str)
@@ -65,12 +65,14 @@ pub fn live<S: Store + 'static>(web: WebApp<S>) -> WebApp<S> {
 pub fn routes<S: Store + 'static>(runtime: Shared<S>) -> Router {
     Router::new()
         .route("/", get(home::<S>))
-        .route("/c/{slug}", get(category::<S>))
+        .route("/products", get(catalog::<S>))
+        .route("/products/{slug}", get(by_slug::<S>))
+        .route("/c/{slug}", get(redirect_category))
         .route("/search", get(search::<S>))
-        .route("/products/{sku}", get(product::<S>))
         .route("/cart", get(cart_page::<S>))
         .route("/checkout", get(checkout::<S>))
-        .route("/orders/{id}", get(order::<S>))
+        .route("/orders/{id}", get(redirect_order))
+        .route("/account/orders/{id}", get(order::<S>))
         .route("/account/orders", get(history::<S>))
         .with_state(runtime)
 }
@@ -153,7 +155,7 @@ async fn home<S: Store + 'static>(
     respond(
         &session,
         StatusCode::OK,
-        shop_page("Pet supplies", &session, &ShopNav::default(), cart, body),
+        shop_page("Pet supplies", &session, &ShopNav::at("/"), cart, body),
     )
 }
 
@@ -201,6 +203,65 @@ fn not_found(session: &Session, cart: Markup, what: &str) -> Response {
     )
 }
 
+async fn catalog<S: Store + 'static>(
+    State(runtime): State<Shared<S>>,
+    Query(params): Query<ListParams>,
+    headers: HeaderMap,
+) -> Response {
+    let session = Session::from_headers(&headers);
+    let sort = params.sort.unwrap_or_else(|| "featured".into());
+    let rows: Vec<Keyed<CatalogRow>> = query(&runtime, "Catalog", json!({"sort": sort}))
+        .await
+        .unwrap_or_default();
+    let body = html! {
+        (page_header_with(&PageHeaderProps {
+            eyebrow: Some(plural(rows.len() as u64, "product", "products")),
+            title: "Products".into(),
+            ..PageHeaderProps::default()
+        }, Some(sort_form("/products", &sort, None))))
+        (grid(&rows))
+    };
+    let cart = cart_badge(&runtime, &session).await;
+    respond(
+        &session,
+        StatusCode::OK,
+        shop_page("Products", &session, &ShopNav::at("/products"), cart, body),
+    )
+}
+
+/// A category slug and a product SKU share `/products/{slug}`.
+async fn by_slug<S: Store + 'static>(
+    state: State<Shared<S>>,
+    Path(slug): Path<String>,
+    Query(params): Query<ListParams>,
+    headers: HeaderMap,
+) -> Response {
+    if pawtrace::Category::from_slug(&slug).is_some() {
+        return category(state, Path(slug), Query(params), headers).await;
+    }
+    product(state, Path(slug), headers).await
+}
+
+async fn redirect_category(Path(slug): Path<String>, Query(params): Query<ListParams>) -> Response {
+    let mut loc = format!("/products/{slug}");
+    let mut pairs = Vec::new();
+    if let Some(sort) = params.sort.as_deref().filter(|s| !s.is_empty()) {
+        pairs.push(format!("sort={sort}"));
+    }
+    if let Some(q) = params.q.as_deref().filter(|s| !s.is_empty()) {
+        pairs.push(format!("q={}", crate::components::data_table::encode(q)));
+    }
+    if !pairs.is_empty() {
+        loc.push('?');
+        loc.push_str(&pairs.join("&"));
+    }
+    Redirect::permanent(&loc).into_response()
+}
+
+async fn redirect_order(Path(id): Path<String>) -> Response {
+    Redirect::permanent(&format!("/account/orders/{id}")).into_response()
+}
+
 async fn category<S: Store + 'static>(
     State(runtime): State<Shared<S>>,
     Path(slug): Path<String>,
@@ -221,14 +282,15 @@ async fn category<S: Store + 'static>(
         (page_header_with(&PageHeaderProps {
             eyebrow: Some(plural(rows.len() as u64, "product", "products")),
             title: category.label().into(),
-            crumbs: Some(BreadcrumbProps { crumbs: vec![Crumb { label: "Shop".into(), href: Some("/".into()) }, Crumb { label: category.label().into(), href: None }] }),
+            crumbs: Some(BreadcrumbProps { crumbs: vec![Crumb { label: "Products".into(), href: Some("/products".into()) }, Crumb { label: category.label().into(), href: None }] }),
             ..PageHeaderProps::default()
-        }, Some(sort_form(&format!("/c/{slug}"), &sort, None))))
+        }, Some(sort_form(&format!("/products/{slug}"), &sort, None))))
         (grid(&rows))
     };
     let nav = ShopNav {
-        category: Some(slug),
+        category: Some(slug.clone()),
         search: String::new(),
+        path: format!("/products/{slug}"),
     };
     respond(
         &session,
@@ -264,7 +326,7 @@ async fn search<S: Store + 'static>(
                 icon: Icon::Search,
                 title: "Nothing matches".into(),
                 body: "Try a shorter word, or browse by pet.".into(),
-                action: Some(("Browse all products".into(), "/".into())),
+                action: Some(("Browse all products".into(), "/products".into())),
             }))
         } @else { (grid(&rows)) }
     };
@@ -272,6 +334,7 @@ async fn search<S: Store + 'static>(
     let nav = ShopNav {
         category: None,
         search: q,
+        path: "/search".into(),
     };
     respond(
         &session,
@@ -316,8 +379,8 @@ async fn product<S: Store + 'static>(
     let element = query_element_id("ProductDetail", &params);
     let body = html! {
         (crate::components::link::breadcrumb(&BreadcrumbProps { crumbs: vec![
-            Crumb { label: "Shop".into(), href: Some("/".into()) },
-            Crumb { label: row.category.label().into(), href: Some(format!("/c/{}", row.category.slug())) },
+            Crumb { label: "Products".into(), href: Some("/products".into()) },
+            Crumb { label: row.category.label().into(), href: Some(format!("/products/{}", row.category.slug())) },
             Crumb { label: row.name.clone(), href: None },
         ] }))
         div.product-layout {
@@ -356,10 +419,7 @@ async fn product<S: Store + 'static>(
             }
         }))
     };
-    let nav = ShopNav {
-        category: Some(row.category.slug().into()),
-        search: String::new(),
-    };
+    let nav = ShopNav::at(format!("/products/{sku}"));
     respond(
         &session,
         StatusCode::OK,
@@ -388,7 +448,7 @@ async fn cart_page<S: Store + 'static>(
     respond(
         &session,
         StatusCode::OK,
-        shop_page("Cart", &session, &ShopNav::default(), cart, body),
+        shop_page("Cart", &session, &ShopNav::at("/cart"), cart, body),
     )
 }
 
@@ -417,7 +477,7 @@ async fn checkout<S: Store + 'static>(
     respond(
         &session,
         StatusCode::OK,
-        shop_page("Checkout", &session, &ShopNav::default(), cart, body),
+        shop_page("Checkout", &session, &ShopNav::at("/checkout"), cart, body),
     )
 }
 
@@ -502,6 +562,10 @@ fn order_body(order_id: &str, row: Option<&OrderRow>) -> Markup {
             }
         };
     };
+    let timed_out = row
+        .problem
+        .as_deref()
+        .is_some_and(|text| text.contains("did not answer"));
     html! {
         div.order-page {
             div.order-head {
@@ -511,13 +575,17 @@ fn order_body(order_id: &str, row: Option<&OrderRow>) -> Markup {
             (order_steps(&steps(row)))
             @match row.status {
                 OrderStatus::Cancelled => (alert(&AlertProps {
-                    title: "Payment failed, so the order was cancelled".into(),
-                    body: Some(format!("{} Your cart was reopened with everything still in it.", row.problem.clone().unwrap_or_default())),
-                    tone: Tone::Bad,
-                    action: Some(("Try another card".into(), "/checkout".into())),
-                    ..AlertProps::default()
-                })),
-                OrderStatus::Placed => (alert(&AlertProps { title: "Authorizing your card…".into(), tone: Tone::Info, ..AlertProps::default() })),
+                        title: if timed_out { "The payment timed out, so the order was cancelled".into() } else { "Payment failed, so the order was cancelled".into() },
+                        body: Some(if timed_out {
+                            "The card provider did not answer in time. The reserved stock was released.".into()
+                        } else {
+                            format!("{} Your cart was reopened with everything still in it.", row.problem.clone().unwrap_or_default())
+                        }),
+                        tone: Tone::Bad,
+                        action: Some(if timed_out { ("Back to the shop".into(), "/".into()) } else { ("Try another card".into(), "/checkout".into()) }),
+                        ..AlertProps::default()
+                    })),
+                OrderStatus::Placed => (alert(&AlertProps { title: "Awaiting approval".into(), body: Some("The card provider has the charge. This page updates when it answers.".into()), tone: Tone::Info, ..AlertProps::default() })),
                 OrderStatus::Paid => (alert(&AlertProps {
                     title: format!("Thanks, {}! Your order is paid.", row.name.split(' ').next().unwrap_or_default()),
                     body: Some(format!("We sent a receipt to {}. It ships within a day.", row.email)),
@@ -536,9 +604,11 @@ fn order_body(order_id: &str, row: Option<&OrderRow>) -> Markup {
                     (card_with(&CardProps::titled("Payment", "order-payment"), None, html! {
                         p { "Card ending " (row.card_last4) " · "
                             @match row.payment {
-                                PaymentStatus::Authorized => "authorized",
+                                PaymentStatus::Approved => "approved",
                                 PaymentStatus::Declined => "declined",
-                                PaymentStatus::New => "pending",
+                                PaymentStatus::TimedOut => "timed out",
+                                PaymentStatus::Requested => "awaiting approval",
+                                PaymentStatus::New => "awaiting approval",
                             }
                         }
                     }))
@@ -556,8 +626,29 @@ async fn order<S: Store + 'static>(
 ) -> Response {
     let session = Session::from_headers(&headers);
     let row = query::<OrderRow, S>(&runtime, "OrderDetail", json!({"order_id": order_id})).await;
-    let params = [("order_id", order_id.as_str())];
+    if row
+        .as_ref()
+        .is_some_and(|row| row.customer_id != session.customer_id())
+    {
+        return respond(
+            &session,
+            StatusCode::NOT_FOUND,
+            shop_page(
+                "Order",
+                &session,
+                &ShopNav::at("/account/orders"),
+                html! {},
+                html! { h1 { "Order not found" } },
+            ),
+        );
+    }
+    let customer_id = session.customer_id();
+    let params = [
+        ("order_id", order_id.as_str()),
+        ("customer_id", customer_id.as_str()),
+    ];
     let body = html! {
+        (crate::shop::account::account_nav(&format!("/account/orders/{order_id}")))
         (page_header(&PageHeaderProps {
             eyebrow: Some("Order".into()),
             title: order_id.clone(),
@@ -573,7 +664,7 @@ async fn order<S: Store + 'static>(
         shop_page(
             &format!("Order {order_id}"),
             &session,
-            &ShopNav::default(),
+            &ShopNav::at(format!("/account/orders/{order_id}")),
             cart,
             body,
         ),
@@ -612,7 +703,7 @@ async fn history<S: Store + 'static>(
         .iter()
         .map(|o| {
             vec![
-                html! { a.link href=(format!("/orders/{}", o.id)) { (o.id) } },
+                html! { a.link href=(format!("/account/orders/{}", o.id)) { (o.id) } },
                 html! { (date(o.placed_at)) },
                 html! { (o.items) },
                 html! { (badge(&status_badge(o.status))) },
@@ -621,6 +712,7 @@ async fn history<S: Store + 'static>(
         })
         .collect();
     let body = html! {
+        (crate::shop::account::account_nav("/account/orders"))
         (page_header(&PageHeaderProps { title: "Your orders".into(), description: Some("Orders placed from this browser.".into()), ..PageHeaderProps::default() }))
         @if orders.is_empty() {
             (empty_state(&EmptyStateProps { icon: Icon::Bag, title: "No orders yet".into(), body: "When you check out, your orders show up here.".into(), action: Some(("Start shopping".into(), "/".into())) }))
@@ -632,6 +724,12 @@ async fn history<S: Store + 'static>(
     respond(
         &session,
         StatusCode::OK,
-        shop_page("Your orders", &session, &ShopNav::default(), cart, body),
+        shop_page(
+            "Your orders",
+            &session,
+            &ShopNav::at("/account/orders"),
+            cart,
+            body,
+        ),
     )
 }

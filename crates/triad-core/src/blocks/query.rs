@@ -89,6 +89,16 @@ impl<R: Projection> Query<R> {
         self
     }
 
+    /// Hides a by-key row when `allow` is false. Call it after [`by_key`](Self::by_key).
+    #[must_use]
+    pub fn keep_row<F>(mut self, allow: F) -> Self
+    where
+        F: Fn(&R, &serde_json::Map<String, serde_json::Value>) -> bool + Send + Sync + 'static,
+    {
+        self.decl = self.decl.keep_row(allow);
+        self
+    }
+
     /// Marks the query live. A page subscribes with [`crate::QueryDecl::live`]'s route.
     #[must_use]
     pub fn live(mut self) -> Self {

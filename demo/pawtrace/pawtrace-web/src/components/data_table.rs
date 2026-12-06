@@ -174,7 +174,7 @@ pub fn data_table_with(props: &DataTableProps, rows: Vec<Vec<Markup>>) -> Markup
             @if let Some(filter) = &props.filter {
                 @let (path, fixed) = split_href(&props.href);
                 form.table-toolbar role="search" action=(path) method="get"
-                    data-on:submit__prevent=(format!("@get('{path}', {{contentType: 'form'}})")) {
+                    data-on:submit__prevent="const p = new URLSearchParams(new FormData(el)).toString(); const u = el.getAttribute('action') + (p ? '?' + p : ''); history.pushState(null, '', u); @get(u)" {
                     @for (name, value) in &fixed { input type="hidden" name=(name) value=(value); }
                     label.sr-only for=(format!("{}-q", props.id)) { "Filter " (props.caption.to_lowercase()) }
                     span.input-icon { (svg(Icon::Search, 16)) }

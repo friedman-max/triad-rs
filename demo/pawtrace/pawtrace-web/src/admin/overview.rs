@@ -8,12 +8,12 @@ use pawtrace::queries::{
 };
 use pawtrace::views::CatalogRow;
 use serde_json::json;
-use triad_http::{QueryRoute, Shared};
+use triad_http::Shared;
 use triad_runtime::Store;
 use triad_web::maud::{Markup, html};
 use triad_web::{WebApp, live_query_path, query_element_id};
 
-use super::{TableParams, change, lazy, respond, short_day};
+use super::{TableParams, change, respond, short_day};
 use crate::components::Tone;
 use crate::components::badge::{BadgeProps, badge};
 use crate::components::card::{CardProps, card_with};
@@ -33,19 +33,19 @@ use crate::shell::{is_datastar, live_query, patch};
 use crate::shop::pages::status_badge;
 
 /// The overview's and analytics' live queries.
-pub fn live<S: Store + 'static>(web: WebApp<S>) -> WebApp<S> {
+pub fn live<S: Store + 'static>(web: WebApp<S>, runtime: &Shared<S>) -> WebApp<S> {
     // region: tour-dashboard-live
-    web.live_query_rendered(QueryRoute::new("Dashboard"), |id, _params, value| {
+    web.live_query_rendered(crate::identity::guarded_query(runtime, "Dashboard"), |id, _params, value| {
         html! { div id=(id) class="triad-query" { (kpis(parse(value).as_ref())) } }
     })
     // endregion
-    .live_query_rendered(QueryRoute::new("ReorderQueue"), |id, _params, value| {
+    .live_query_rendered(crate::identity::guarded_query(runtime, "ReorderQueue"), |id, _params, value| {
         html! { div id=(id) class="triad-query" { (reorder_list(&parse::<Vec<_>>(value).unwrap_or_default())) } }
     })
-    .live_query_rendered(QueryRoute::new("FollowUps"), |id, _params, value| {
+    .live_query_rendered(crate::identity::guarded_query(runtime, "FollowUps"), |id, _params, value| {
         html! { div id=(id) class="triad-query" { (follow_up_list(&parse::<Vec<_>>(value).unwrap_or_default())) } }
     })
-    .live_query_rendered(QueryRoute::new("Funnel"), |id, _params, value| {
+    .live_query_rendered(crate::identity::guarded_query(runtime, "Funnel"), |id, _params, value| {
         html! { div id=(id) class="triad-query" { (funnel(&parse::<Vec<_>>(value).unwrap_or_default())) } }
     })
 }
@@ -213,29 +213,26 @@ pub async fn page<S: Store + 'static>(
             (card_with(&CardProps::titled("Revenue", "revenue-title").action("Analytics", "/admin/analytics"), None, revenue_chart(d)))
         }
         div.panel-grid {
-            (card_with(&CardProps::titled("Orders by status", "status-title"), None, lazy("panel-status", "/admin/panels/status", "orders by status")))
-            (card_with(&CardProps::titled("Needs reordering", "reorder-title").action("Purchase orders", "/admin/purchase-orders"), None, lazy("panel-reorder", "/admin/panels/reorder", "the reorder queue")))
-            (card_with(&CardProps::titled("Follow-ups", "follow-title").action("Customers", "/admin/customers"), None, lazy("panel-follow-ups", "/admin/panels/follow-ups", "follow-ups")))
+            (card_with(&CardProps::titled("Orders by status", "status-title"), None, panel_body(&runtime, "status").await))
+            (card_with(&CardProps::titled("Needs reordering", "reorder-title").action("Purchase orders", "/admin/purchase-orders"), None, panel_body(&runtime, "reorder").await))
+            (card_with(&CardProps::titled("Follow-ups", "follow-title").action("Customers", "/admin/customers"), None, panel_body(&runtime, "follow-ups").await))
         }
-        (card_with(&CardProps::titled("Latest orders", "latest-title").action("All orders", "/admin/orders").flush(), None, lazy("panel-latest", "/admin/panels/latest", "the latest orders")))
+        (card_with(&CardProps::titled("Latest orders", "latest-title").action("All orders", "/admin/orders").flush(), None, panel_body(&runtime, "latest").await))
     };
     respond(&headers, StatusCode::OK, "Overview", "/admin", body)
 }
 
-/// `GET /admin/panels/{name}`: one lazy panel, patched over its placeholder.
-pub async fn panel<S: Store + 'static>(
-    State(runtime): State<Shared<S>>,
-    Path(name): Path<String>,
-    headers: HeaderMap,
-) -> Response {
-    let content = match name.as_str() {
+/// One overview panel, rendered in full. The overview includes these on the first response;
+/// `/admin/panels/{name}` is the same markup for a direct load or a Datastar refresh.
+async fn panel_body<S: Store + 'static>(runtime: &Shared<S>, name: &str) -> Markup {
+    let content = match name {
         "status" => {
-            let d: Option<Dashboard> = query(&runtime, "Dashboard", json!({})).await;
+            let d: Option<Dashboard> = query(runtime, "Dashboard", json!({})).await;
             d.as_ref()
                 .map_or_else(|| html! { p.muted { "No orders yet." } }, by_status)
         }
         "reorder" => {
-            let items: Vec<Reorder> = query(&runtime, "ReorderQueue", json!({}))
+            let items: Vec<Reorder> = query(runtime, "ReorderQueue", json!({}))
                 .await
                 .unwrap_or_default();
             let no = [("q", ""); 0];
@@ -248,7 +245,7 @@ pub async fn panel<S: Store + 'static>(
         "follow-ups" => {
             let day = today();
             let params = [("today", day.as_str())];
-            let items: Vec<FollowUpItem> = query(&runtime, "FollowUps", json!({"today": day}))
+            let items: Vec<FollowUpItem> = query(runtime, "FollowUps", json!({"today": day}))
                 .await
                 .unwrap_or_default();
             live_query(
@@ -258,12 +255,27 @@ pub async fn panel<S: Store + 'static>(
             )
         }
         "latest" => {
-            let page: Option<Page<OrderSummary>> = query(&runtime, "Orders", json!({})).await;
+            let page: Option<Page<OrderSummary>> = query(runtime, "Orders", json!({})).await;
             latest(&page.map(|p| p.items).unwrap_or_default())
         }
-        _ => return super::not_found(&headers, "Panel", ("Overview", "/admin")),
+        _ => html! { p.muted { "That panel is not on the overview." } },
     };
-    let markup = html! { div id=(format!("panel-{name}")) class="lazy-panel" { (content) } };
+    html! { div id=(format!("panel-{name}")) { (content) } }
+}
+
+/// `GET /admin/panels/{name}`: one panel, patched over its placeholder or rendered on its own.
+pub async fn panel<S: Store + 'static>(
+    State(runtime): State<Shared<S>>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !matches!(
+        name.as_str(),
+        "status" | "reorder" | "follow-ups" | "latest"
+    ) {
+        return super::not_found(&headers, "Panel", ("Overview", "/admin"));
+    }
+    let markup = panel_body(&runtime, &name).await;
     if is_datastar(&headers) {
         patch(&markup)
     } else {

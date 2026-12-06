@@ -1,10 +1,18 @@
 // The back office's interactive paths in a real browser, under the real Content Security
-// Policy: tables patched in place, lazy panels, every form, and live updates.
+// Policy: tables whose sort, filter and page stay in the URL, every form, and live updates.
 const test = require('node:test');
 const assert = require('node:assert');
 const { BASE, withBrowser, open } = require('./lib');
 
 const T = { timeout: 60_000 };
+
+async function asAdmin(page) {
+  await page.goto(`${BASE}/admin/login`);
+  await page.fill('input[name=email]', 'sam@pawtrace.demo');
+  await page.fill('input[name=password]', 'demo-admin');
+  await page.click('button:has-text("Log in")');
+  await page.waitForURL(`${BASE}/admin`);
+}
 
 /** Submits the form `button` is in and waits for the command's answer. */
 async function submit(page, button) {
@@ -13,14 +21,13 @@ async function submit(page, button) {
   return answered;
 }
 
-test('the overview loads its panels as they scroll in, and the KPIs follow new orders', T, () => withBrowser(async (b) => {
+test('the overview renders its panels on the first response, and the KPIs follow new orders', T, () => withBrowser(async (b) => {
   const admin = await open(b);
+  await asAdmin(admin);
   const served = await (await admin.request.get(`${BASE}/admin`)).text();
-  assert.strictEqual(served.match(/class="lazy-panel"/g).length, 4, 'the panels are not in the first response');
+  assert.ok(served.includes('id="panel-reorder"') && served.includes('id="panel-latest"'), 'panels are in the first response');
+  assert.strictEqual(served.includes('class="lazy-panel"'), false);
   await admin.goto(`${BASE}/admin`);
-  assert.strictEqual(await admin.locator('#panel-latest[aria-busy=true]').count(), 1, 'the panel below the fold waits to be seen');
-  await admin.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await admin.waitForFunction(() => !document.querySelector('.lazy-panel[aria-busy=true]'));
   assert.ok(await admin.locator('#panel-reorder a').count() > 0);
   const orders = async () => Number((await admin.locator('.stat-tile').nth(1).locator('.stat-value').textContent()).replace(/\D/g, ''));
   const before = await orders();
@@ -46,22 +53,30 @@ test('the overview loads its panels as they scroll in, and the KPIs follow new o
 
 test('the orders table sorts, filters and pages in place', T, () => withBrowser(async (b) => {
   const page = await open(b);
+  await asAdmin(page);
   await page.goto(`${BASE}/admin/orders`);
   await page.click('th a.sort-link:has-text("Total")');
+  await page.waitForURL(/sort=total&dir=asc/);
   await page.waitForSelector('th[aria-sort=ascending]:has-text("Total")');
-  assert.strictEqual(page.url(), `${BASE}/admin/orders`, 'patched, not navigated');
   await page.click('th a.sort-link:has-text("Total")');
+  await page.waitForURL(/sort=total&dir=desc/);
   await page.waitForSelector('th[aria-sort=descending]:has-text("Total")');
+  await page.goBack();
+  await page.waitForURL(/dir=asc/);
+  await page.waitForSelector('th[aria-sort=ascending]:has-text("Total")');
   await page.click('a.page-link[aria-label="Page 2"]');
+  await page.waitForURL(/page=2/);
   await page.waitForSelector('a.page-link[aria-current=page]:has-text("2")');
   await page.fill('#orders-q', 'Victoria');
   await page.press('#orders-q', 'Enter');
+  await page.waitForURL(/q=Victoria/);
   await page.waitForFunction(() => [...document.querySelectorAll('#orders tbody tr td:nth-child(4)')].every((td) => td.textContent.includes('Victoria')));
   assert.deepStrictEqual(page.errors, []);
 }));
 
 test('an order ships, then is delivered', T, () => withBrowser(async (b) => {
   const page = await open(b);
+  await asAdmin(page);
   await page.goto(`${BASE}/admin/orders?status=Paid`);
   const id = (await page.locator('#orders tbody tr a').first().textContent()).trim();
   await page.goto(`${BASE}/admin/orders/${id}`);
@@ -75,6 +90,7 @@ test('an order ships, then is delivered', T, () => withBrowser(async (b) => {
 
 test('a customer gets a note and a follow-up, which is then done', T, () => withBrowser(async (b) => {
   const page = await open(b);
+  await asAdmin(page);
   await page.goto(`${BASE}/admin/customers/cus_noah`);
   await page.fill('textarea[name=body]', 'Asked about grain-free food.');
   await submit(page, 'button:has-text("Add note")');
@@ -93,6 +109,7 @@ test('a customer gets a note and a follow-up, which is then done', T, () => with
 
 test('a price is typed in dollars and sent in cents; decide rejects zero', T, () => withBrowser(async (b) => {
   const page = await open(b);
+  await asAdmin(page);
   await page.goto(`${BASE}/admin/inventory/SKU-4002`);
   await page.fill('input[id="price-SKU-4002"]', '12.5');
   await submit(page, 'button:has-text("Change price")');
@@ -106,6 +123,7 @@ test('a price is typed in dollars and sent in cents; decide rejects zero', T, ()
 
 test('a purchase order is drafted from the reorder list, sent and received into stock', T, () => withBrowser(async (b) => {
   const page = await open(b);
+  await asAdmin(page);
   await page.goto(`${BASE}/admin/purchase-orders`);
   const row = page.locator('.reorder-row').first();
   const sku = (await row.locator('a').first().getAttribute('href')).split('/').pop();
@@ -123,6 +141,7 @@ test('a purchase order is drafted from the reorder list, sent and received into 
 
 test('a supplier registers; a bad lead time is refused first', T, () => withBrowser(async (b) => {
   const page = await open(b);
+  await asAdmin(page);
   await page.goto(`${BASE}/admin/suppliers`);
   const form = page.locator('form[data-triad-command="Supplier.Register"]');
   await form.locator('input[name=name]').fill('Paws Wholesale');

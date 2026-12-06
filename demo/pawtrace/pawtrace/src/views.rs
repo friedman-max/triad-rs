@@ -6,12 +6,14 @@ use triad_core::blocks::{Projection, projection};
 use triad_core::prelude::*;
 
 use crate::cart::{CartEvent, CheckedOut, ItemAdded};
+use crate::customer::Registered as CustomerRegistered;
+use crate::customer::{AddressRemoved, AddressSaved, ProfileUpdated};
 use crate::customer::{CustomerEvent, NoteAdded, PurchaseRecorded};
 use crate::follow_up::{Completed, FollowUpEvent, Scheduled};
 use crate::order::{
     Cancelled, Delivered, OrderEvent, OrderStatus, Paid, Placed, Shipped, placed_from, sample_place,
 };
-use crate::payment::{Authorized, Declined, PaymentEvent, PaymentStatus};
+use crate::payment::{Approved, Declined, PaymentEvent, PaymentStatus, Requested, TimedOut};
 use crate::product::{
     Committed, Listed, PriceChanged, ProductEvent, Released, Reserved, Restocked,
 };
@@ -312,14 +314,23 @@ pub fn order_view() -> Projection<OrderRow> {
             step(row, "Order placed", "Order.Placed", e.at_ms);
         })
         // region: tour-order-fold
-        .on::<Authorized, _>(|row, e| {
-            row.payment = PaymentStatus::Authorized;
-            step(row, "Card authorized", "Payment.Authorized", e.at_ms);
+        .on::<Requested, _>(|row, e| {
+            row.payment = PaymentStatus::Requested;
+            step(row, "Awaiting approval", "Payment.Requested", e.at_ms);
+        })
+        .on::<Approved, _>(|row, e| {
+            row.payment = PaymentStatus::Approved;
+            step(row, "Card approved", "Payment.Approved", e.at_ms);
         })
         .on::<Declined, _>(|row, e| {
             row.payment = PaymentStatus::Declined;
             row.problem = Some(e.reason.clone());
             step(row, "Card declined", "Payment.Declined", e.at_ms);
+        })
+        .on::<TimedOut, _>(|row, e| {
+            row.payment = PaymentStatus::TimedOut;
+            row.problem = Some("The card provider did not answer in time.".into());
+            step(row, "Payment timed out", "Payment.TimedOut", e.at_ms);
         })
         .on::<Paid, _>(|row, e| {
             row.status = OrderStatus::Paid;
@@ -329,7 +340,16 @@ pub fn order_view() -> Projection<OrderRow> {
         .on::<Cancelled, _>(|row, e| {
             row.status = OrderStatus::Cancelled;
             row.problem.get_or_insert_with(|| e.reason.clone());
-            step(row, "Cancelled, cart reopened", "Order.Cancelled", e.at_ms);
+            step(
+                row,
+                if e.retry {
+                    "Cancelled, cart reopened"
+                } else {
+                    "Cancelled, stock released"
+                },
+                "Order.Cancelled",
+                e.at_ms,
+            );
         })
         // endregion
         .on::<Shipped, _>(|row, e| {
@@ -352,7 +372,7 @@ pub fn order_view() -> Projection<OrderRow> {
                 crate::order::sample_paid(sample_place().lines, 6_499, 12).into();
             let mut expected = order_row_placed();
             expected.status = OrderStatus::Delivered;
-            expected.payment = PaymentStatus::Authorized;
+            expected.payment = PaymentStatus::Approved;
             expected.paid_at = Some(12);
             expected.carrier = Some("Canada Post".into());
             expected.steps = vec![
@@ -362,8 +382,8 @@ pub fn order_view() -> Projection<OrderRow> {
                     at_ms: 10,
                 },
                 Step {
-                    label: "Card authorized".into(),
-                    event: "Payment.Authorized".into(),
+                    label: "Card approved".into(),
+                    event: "Payment.Approved".into(),
                     at_ms: 11,
                 },
                 Step {
@@ -408,7 +428,7 @@ pub fn order_view() -> Projection<OrderRow> {
                     .given::<crate::order::Order>("ord_1", placed.clone())
                     .given::<crate::payment::Payment>(
                         "ord_1",
-                        PaymentEvent::from(Authorized {
+                        PaymentEvent::from(Approved {
                             amount_cents: 6_499,
                             card_last4: "4242".into(),
                             at_ms: 11,
@@ -428,7 +448,7 @@ pub fn order_view() -> Projection<OrderRow> {
                     )
                     .then_row("ord_1", expected),
                 scenario("a declined card cancels the order")
-                    .given::<crate::order::Order>("ord_1", placed)
+                    .given::<crate::order::Order>("ord_1", placed.clone())
                     .given::<crate::payment::Payment>(
                         "ord_1",
                         PaymentEvent::from(Declined {
@@ -443,10 +463,46 @@ pub fn order_view() -> Projection<OrderRow> {
                         OrderEvent::from(Cancelled {
                             cart_id: "cart_1".into(),
                             reason: "Card declined".into(),
+                            retry: true,
+                            lines: Vec::new(),
                             at_ms: 12,
                         }),
                     )
                     .then_row("ord_1", declined),
+                scenario("a payment can be awaiting approval or timed out")
+                    .given::<crate::order::Order>("ord_2", placed)
+                    .given::<crate::payment::Payment>(
+                        "ord_2",
+                        PaymentEvent::from(Requested {
+                            amount_cents: 6_499,
+                            card_last4: "0003".into(),
+                            at_ms: 11,
+                        }),
+                    )
+                    .given::<crate::payment::Payment>(
+                        "ord_2",
+                        PaymentEvent::from(TimedOut {
+                            amount_cents: 6_499,
+                            card_last4: "0003".into(),
+                            at_ms: 40,
+                        }),
+                    )
+                    .then_row("ord_2", {
+                        let mut row = order_row_placed();
+                        row.payment = PaymentStatus::TimedOut;
+                        row.problem = Some("The card provider did not answer in time.".into());
+                        row.steps.push(Step {
+                            label: "Awaiting approval".into(),
+                            event: "Payment.Requested".into(),
+                            at_ms: 11,
+                        });
+                        row.steps.push(Step {
+                            label: "Payment timed out".into(),
+                            event: "Payment.TimedOut".into(),
+                            at_ms: 40,
+                        });
+                        row
+                    }),
             ]
         })
 }
@@ -519,6 +575,12 @@ pub struct CustomerRow {
     pub order_ids: Vec<String>,
     /// Notes, oldest first.
     pub notes: Vec<Note>,
+    /// Signed up, not only a guest checkout.
+    pub registered: bool,
+    /// Phone, possibly empty.
+    pub phone: String,
+    /// Address book.
+    pub addresses: Vec<crate::customer::Address>,
 }
 
 /// One row per customer.
@@ -537,6 +599,31 @@ pub fn customer_view() -> Projection<CustomerRow> {
             }
             row.last_order_at = e.at_ms;
             row.order_ids.push(e.order_id.clone());
+        })
+        .on::<CustomerRegistered, _>(|row, e| {
+            row.registered = true;
+            row.name.clone_from(&e.name);
+            row.email.clone_from(&e.email);
+        })
+        .on::<ProfileUpdated, _>(|row, e| {
+            row.name.clone_from(&e.name);
+            row.email.clone_from(&e.email);
+            row.phone.clone_from(&e.phone);
+        })
+        .on::<AddressSaved, _>(|row, e| {
+            if e.address.default {
+                for address in &mut row.addresses {
+                    address.default = false;
+                }
+            }
+            if let Some(existing) = row.addresses.iter_mut().find(|a| a.id == e.address.id) {
+                *existing = e.address.clone();
+            } else {
+                row.addresses.push(e.address.clone());
+            }
+        })
+        .on::<AddressRemoved, _>(|row, e| {
+            row.addresses.retain(|a| a.id != e.address_id);
         })
         .on::<NoteAdded, _>(|row, e| {
             row.notes.push(Note {
@@ -594,6 +681,55 @@ pub fn customer_view() -> Projection<CustomerRow> {
                                 author: "Sam".into(),
                                 at_ms: 30,
                             }],
+                            registered: false,
+                            phone: String::new(),
+                            addresses: vec![],
+                        },
+                    ),
+                scenario("a profile and an address")
+                    .given::<crate::customer::Customer>(
+                        "cus_9",
+                        CustomerEvent::from(CustomerRegistered {
+                            name: "Ada".into(),
+                            email: "ada@example.com".into(),
+                            at_ms: 1,
+                        }),
+                    )
+                    .given::<crate::customer::Customer>(
+                        "cus_9",
+                        CustomerEvent::from(ProfileUpdated {
+                            name: "Ada Lovelace".into(),
+                            email: "ada@example.com".into(),
+                            phone: "604".into(),
+                        }),
+                    )
+                    .given::<crate::customer::Customer>(
+                        "cus_9",
+                        CustomerEvent::from(AddressSaved {
+                            address: crate::customer::Address {
+                                id: "addr_1".into(),
+                                label: "Home".into(),
+                                line: "1 Main".into(),
+                                city: "Vancouver".into(),
+                                postal_code: "V5K 0A1".into(),
+                                default: true,
+                            },
+                        }),
+                    )
+                    .given::<crate::customer::Customer>(
+                        "cus_9",
+                        CustomerEvent::from(AddressRemoved {
+                            address_id: "addr_1".into(),
+                        }),
+                    )
+                    .then_row(
+                        "cus_9",
+                        CustomerRow {
+                            name: "Ada Lovelace".into(),
+                            email: "ada@example.com".into(),
+                            registered: true,
+                            phone: "604".into(),
+                            ..CustomerRow::default()
                         },
                     ),
             ]

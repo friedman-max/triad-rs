@@ -113,6 +113,8 @@ fn is_ident(text: &str) -> bool {
         Some(first) if first.is_ascii_alphabetic() || first == '_' => {
             chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
         }
+        // `lines.0.qty`: serde_json looks up a numeric segment on an array.
+        Some(first) if first.is_ascii_digit() => chars.all(|c| c.is_ascii_digit()),
         _ => false,
     }
 }
@@ -172,7 +174,11 @@ pub fn event_name(value: &Value) -> Option<&str> {
 pub fn lookup<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
     let mut current = value;
     for segment in path.split('.') {
-        current = current.get(segment)?;
+        current = if let Ok(index) = segment.parse::<usize>() {
+            current.get(index)
+        } else {
+            current.get(segment)
+        }?;
     }
     Some(current)
 }

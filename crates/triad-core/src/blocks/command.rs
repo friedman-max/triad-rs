@@ -48,6 +48,7 @@ pub(crate) struct StoredBehavior {
     pub phrases: Vec<String>,
     pub now_ms: Option<i64>,
     pub actor: Option<String>,
+    pub tenant: Option<String>,
     pub source: &'static std::panic::Location<'static>,
 }
 
@@ -376,6 +377,7 @@ pub struct BehaviorDraft<A, I> {
     given: Vec<Value>,
     now_ms: Option<i64>,
     actor: Option<String>,
+    tenant: Option<String>,
     _marker: PhantomData<fn() -> (A, I)>,
 }
 
@@ -388,6 +390,7 @@ pub struct Behavior<A, I> {
     phrases: Vec<String>,
     now_ms: Option<i64>,
     actor: Option<String>,
+    tenant: Option<String>,
     _marker: PhantomData<fn() -> (A, I)>,
 }
 
@@ -402,6 +405,7 @@ where
             given: Vec::new(),
             now_ms: None,
             actor: None,
+            tenant: None,
             _marker: PhantomData,
         }
     }
@@ -443,6 +447,15 @@ where
         self
     }
 
+    /// Tenant passed to `decide` for this behavior. Pawtrace stores the staff role here.
+    #[must_use]
+    #[track_caller]
+    pub fn as_tenant(mut self, tenant: impl Into<String>) -> Self {
+        self.source.get_or_insert(std::panic::Location::caller());
+        self.tenant = Some(tenant.into());
+        self
+    }
+
     /// The command body. The type is this command's input, so another command's body is a
     /// compile error.
     #[must_use]
@@ -462,6 +475,7 @@ where
             phrases: Vec::new(),
             now_ms: self.now_ms,
             actor: self.actor,
+            tenant: self.tenant,
             _marker: PhantomData,
         }
     }
@@ -491,6 +505,7 @@ impl<A, I> From<Behavior<A, I>> for StoredBehavior {
             phrases: behavior.phrases,
             now_ms: behavior.now_ms,
             actor: behavior.actor,
+            tenant: behavior.tenant,
             source: std::panic::Location::caller(),
         }
     }

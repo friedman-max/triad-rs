@@ -10,12 +10,14 @@ use super::icon::{Icon, svg};
 use super::theme_toggle::{ThemeChoice, ThemeToggleProps, theme_toggle};
 
 /// The back office sections: path, label, icon.
-pub const SECTIONS: [(&str, &str, Icon); 5] = [
+pub const SECTIONS: [(&str, &str, Icon); 7] = [
     ("/admin", "Overview", Icon::Overview),
     ("/admin/orders", "Orders", Icon::Bag),
     ("/admin/customers", "Customers", Icon::Crm),
+    ("/admin/payments", "Payments", Icon::Card),
     ("/admin/inventory", "Inventory", Icon::Erp),
     ("/admin/analytics", "Analytics", Icon::Analytics),
+    ("/admin/audit", "Audit", Icon::Clipboard),
 ];
 
 /// More ERP links, under Inventory: path, label, icon.
@@ -33,13 +35,32 @@ pub struct AdminShellProps {
     pub theme: ThemeChoice,
     /// Page body text, for the gallery.
     pub body: String,
+    /// Signed-in staff name. Empty in the gallery, which shows the sample admin.
+    #[serde(default)]
+    pub who: String,
+}
+
+fn initials(name: &str) -> String {
+    let letters: String = name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .flat_map(char::to_uppercase)
+        .collect();
+    if letters.is_empty() {
+        "SA".into()
+    } else {
+        letters
+    }
 }
 
 fn nav_link(path: &str, label: &str, icon: Icon, current: &str) -> Markup {
     let here = if path == "/admin" {
-        current == path
+        current == "/admin" || current == "/admin/"
     } else {
-        current.starts_with(path)
+        current == path
+            || current.starts_with(&format!("{path}/"))
+            || current.starts_with(&format!("{path}?"))
     };
     html! {
         a.side-link href=(path) aria-current=[here.then_some("page")] {
@@ -75,14 +96,20 @@ pub fn admin_shell_with(props: &AdminShellProps, body: Markup) -> Markup {
                 }
                 div.side-foot {
                     a.side-link href="/" { (svg(Icon::Store, 18)) span { "View storefront" } }
+                    form method="post" action="/admin/logout" {
+                        button.side-link type="submit" { "Log out" }
+                    }
                 }
             }
             div.admin-main {
                 header.topbar {
                     (theme_toggle(&ThemeToggleProps { current: props.theme }))
                     (dropdown_menu(&DropdownProps {
-                        label: "SA".into(),
-                        detail: Some("account menu, signed in as Store Admin".into()),
+                        label: initials(if props.who.is_empty() { "Store Admin" } else { &props.who }),
+                        detail: Some(format!(
+                            "account menu, signed in as {}",
+                            if props.who.is_empty() { "Store Admin" } else { &props.who }
+                        )),
                         items: vec![
                             MenuItem { label: "View storefront".into(), href: "/".into() },
                             MenuItem { label: "Dev dashboard".into(), href: "/_triad".into() },
@@ -113,5 +140,5 @@ pub fn component() -> Component<AdminShellProps> {
         .group("Admin")
         .layout(Layout::Fullscreen)
         .notes("A labelled sidebar `nav` with `aria-current` on this section, a top bar `header` (the banner landmark), and the page's `main`.")
-        .example("customers", AdminShellProps { current: "/admin/customers".into(), theme: ThemeChoice::System, body: "Page content goes here.".into() })
+        .example("customers", AdminShellProps { current: "/admin/customers".into(), theme: ThemeChoice::System, body: "Page content goes here.".into(), who: String::new() })
 }

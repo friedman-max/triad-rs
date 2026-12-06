@@ -9,6 +9,7 @@ use thiserror::Error;
 use triad_core::blocks::{Aggregate, AggregateBlock, Command, aggregate, command};
 use triad_core::prelude::*;
 
+use crate::access;
 use crate::shared::Category;
 
 /// Largest price, in cents.
@@ -67,6 +68,9 @@ pub enum ProductError {
     /// Release or commit for a cart that holds nothing.
     #[error("this cart holds no units of this product")]
     NothingReserved,
+    /// The caller's role cannot change the price or the stock.
+    #[error("your role cannot do that")]
+    Forbidden,
 }
 
 impl DomainError for ProductError {
@@ -77,6 +81,7 @@ impl DomainError for ProductError {
             Self::InvalidPrice => "product.invalid_price",
             Self::InvalidQuantity => "product.invalid_quantity",
             Self::NothingReserved => "product.nothing_reserved",
+            Self::Forbidden => "product.forbidden",
         }
     }
 }
@@ -153,6 +158,23 @@ pub struct Released {
     pub qty: u32,
 }
 
+/// Units held for one cart moved onto another, topping up from free stock when it can.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Transferred {
+    /// Cart the units left.
+    pub from_cart_id: String,
+    /// Cart the units joined.
+    pub to_cart_id: String,
+    /// Units now held for `to_cart_id` that were not before.
+    pub qty: u32,
+    /// Units `from_cart_id` still holds afterwards.
+    pub still_held: u32,
+    /// Name the cart shows.
+    pub name: String,
+    /// Price the cart charges, in cents.
+    pub unit_cents: u64,
+}
+
 /// A paid order took the units its cart held.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Committed {
@@ -181,6 +203,8 @@ triad_core::events! {
         ReservationFailed,
         /// Units held for a cart went back on the shelf.
         Released,
+        /// Units moved from one cart to another.
+        Transferred,
         /// A paid order took the units its cart held.
         Committed,
     }
@@ -239,6 +263,18 @@ pub struct Release {
     pub qty: u32,
 }
 
+/// Move up to `qty` units from one cart onto another. Guest units are taken first, then free
+/// stock. What does not fit stays on the guest cart (`still_held`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TransferHold {
+    /// Guest cart.
+    pub from_cart_id: String,
+    /// Account cart.
+    pub to_cart_id: String,
+    /// Units the account cart asked to add.
+    pub qty: u32,
+}
+
 /// Sell what a cart holds. Sent when its order is paid.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Commit {
@@ -261,6 +297,8 @@ triad_core::commands! {
         Reserve,
         /// Put units held for a cart back.
         Release,
+        /// Move a guest cart's hold onto an account cart.
+        TransferHold,
         /// Sell what a cart holds.
         Commit,
     }
@@ -386,7 +424,15 @@ fn change_price() -> Command<Product, ChangePrice> {
             422,
             "Send a price from 1 to 100000 cents.",
         )
-        .decide(|product, input| {
+        .rejects(
+            ProductError::Forbidden,
+            403,
+            "Only an admin can change a price.",
+        )
+        .decide_with_ctx(|product, input, ctx| {
+            if !access::permits(ctx, &["admin"]) {
+                return Err(ProductError::Forbidden);
+            }
             if !product.listed {
                 return Err(ProductError::NotListed);
             }
@@ -400,17 +446,27 @@ fn change_price() -> Command<Product, ChangePrice> {
         })
         .behaviors(|scenario| {
             vec![
-                scenario("Change the price")
+                scenario("An admin changes the price")
                     .given_events(listed_only())
+                    .as_tenant("admin")
+                    .as_actor("Sam Rivera")
                     .when(ChangePrice { price_cents: 5_999 })
                     .then("command emits PriceChanged")
                     .and("event has previous_cents 6499")
                     .and("state has price_cents 5999"),
+                scenario("Support cannot change a price")
+                    .given_events(listed_only())
+                    .as_tenant("support")
+                    .as_actor("Jules Park")
+                    .when(ChangePrice { price_cents: 5_999 })
+                    .then("command is rejected with forbidden"),
                 scenario("Pricing an unlisted product is rejected")
+                    .as_tenant("admin")
                     .when(ChangePrice { price_cents: 5_999 })
                     .then("command is rejected with not_listed"),
                 scenario("A price above the maximum is rejected")
                     .given_events(listed_only())
+                    .as_tenant("admin")
                     .when(ChangePrice {
                         price_cents: MAX_PRICE_CENTS + 1,
                     })
@@ -427,7 +483,15 @@ fn restock() -> Command<Product, Restock> {
         .emits::<Restocked>()
         .rejects(ProductError::NotListed, 404, "List the product first.")
         .rejects(ProductError::InvalidQuantity, 422, "Send 1 to 10000 units.")
-        .decide(|product, input| {
+        .rejects(
+            ProductError::Forbidden,
+            403,
+            "Only admin, ops, or the restock process can add stock.",
+        )
+        .decide_with_ctx(|product, input, ctx| {
+            if !access::permits(ctx, &["admin", "ops", "process"]) {
+                return Err(ProductError::Forbidden);
+            }
             if !product.listed {
                 return Err(ProductError::NotListed);
             }
@@ -441,13 +505,23 @@ fn restock() -> Command<Product, Restock> {
             vec![
                 scenario("Restock adds to on hand")
                     .given_events(stocked(5))
+                    .as_tenant("admin")
                     .when(Restock {
                         reference: "PO-2306".into(),
                         qty: 20,
                     })
                     .then("command emits Restocked")
                     .and("state has on_hand 25"),
+                scenario("Support cannot restock")
+                    .given_events(stocked(5))
+                    .as_tenant("support")
+                    .when(Restock {
+                        reference: "PO-1".into(),
+                        qty: 1,
+                    })
+                    .then("command is rejected with forbidden"),
                 scenario("Restocking an unlisted product is rejected")
+                    .as_tenant("ops")
                     .when(Restock {
                         reference: "PO-1".into(),
                         qty: 1,
@@ -455,6 +529,7 @@ fn restock() -> Command<Product, Restock> {
                     .then("command is rejected with not_listed"),
                 scenario("Restocking zero units is rejected")
                     .given_events(listed_only())
+                    .as_tenant("admin")
                     .when(Restock {
                         reference: "PO-1".into(),
                         qty: 0,
@@ -568,6 +643,60 @@ fn release() -> Command<Product, Release> {
         })
 }
 
+fn transfer_hold() -> Command<Product, TransferHold> {
+    command::<Product>("TransferHold")
+        .summary("Move a hold onto another cart")
+        .description("Takes the guest cart's units first, then free stock, up to the quantity asked. What is left stays on the guest cart.")
+        .input::<TransferHold>()
+        .emits::<Transferred>()
+        .rejects(ProductError::NotListed, 404, "List the product first.")
+        .rejects(ProductError::InvalidQuantity, 422, "Send 1 to 10000 units.")
+        .decide(|product, input| {
+            if !product.listed {
+                return Err(ProductError::NotListed);
+            }
+            check_qty(input.qty)?;
+            let from_held = product.reservations.get(&input.from_cart_id).copied().unwrap_or(0);
+            let movable = input.qty.min(from_held.saturating_add(product.available()));
+            let taken = movable.min(from_held);
+            let still_held = from_held.saturating_sub(taken);
+            Ok(Transferred {
+                from_cart_id: input.from_cart_id.clone(),
+                to_cart_id: input.to_cart_id.clone(),
+                qty: movable,
+                still_held,
+                name: product.name.clone(),
+                unit_cents: product.price_cents,
+            })
+        })
+        .behaviors(|scenario| {
+            vec![
+                scenario("Guest units move onto the account cart")
+                    .given_events(stocked(5))
+                    .given_events([Reserved { cart_id: "cart_guest".into(), qty: 2, name: "Kibble".into(), unit_cents: 6_499 }.into()])
+                    .when(TransferHold { from_cart_id: "cart_guest".into(), to_cart_id: "cart_account".into(), qty: 2 })
+                    .then("command emits Transferred")
+                    .and("event has qty 2")
+                    .and("event has still_held 0")
+                    .and("state has reservations.cart_account 2"),
+                scenario("Units the account cart does not ask for stay on the guest cart")
+                    .given_events(stocked(3))
+                    .given_events([Reserved { cart_id: "cart_guest".into(), qty: 3, name: "Kibble".into(), unit_cents: 6_499 }.into()])
+                    .when(TransferHold { from_cart_id: "cart_guest".into(), to_cart_id: "cart_account".into(), qty: 1 })
+                    .then("command emits Transferred")
+                    .and("event has qty 1")
+                    .and("event has still_held 2"),
+                scenario("Transferring an unlisted product is rejected")
+                    .when(TransferHold { from_cart_id: "cart_guest".into(), to_cart_id: "cart_account".into(), qty: 1 })
+                    .then("command is rejected with not_listed"),
+                scenario("Transferring zero units is rejected")
+                    .given_events(stocked(5))
+                    .when(TransferHold { from_cart_id: "cart_guest".into(), to_cart_id: "cart_account".into(), qty: 0 })
+                    .then("command is rejected with invalid_quantity"),
+            ]
+        })
+}
+
 fn commit() -> Command<Product, Commit> {
     command::<Product>("Commit")
         .summary("Sell what a cart holds")
@@ -647,6 +776,16 @@ pub fn product() -> AggregateBlock<Product> {
                 *p.reservations.entry(e.cart_id.clone()).or_default() += e.qty
             }
             ProductEvent::ReservationFailed(_) => {}
+            ProductEvent::Transferred(e) => {
+                if e.still_held == 0 {
+                    p.reservations.remove(&e.from_cart_id);
+                } else {
+                    p.reservations.insert(e.from_cart_id.clone(), e.still_held);
+                }
+                if e.qty > 0 {
+                    *p.reservations.entry(e.to_cart_id.clone()).or_default() += e.qty;
+                }
+            }
             ProductEvent::Released(e) => {
                 if let Some(held) = p.reservations.get_mut(&e.cart_id) {
                     *held = held.saturating_sub(e.qty);
@@ -671,6 +810,7 @@ pub fn product() -> AggregateBlock<Product> {
         .command(restock())
         .command(reserve())
         .command(release())
+        .command(transfer_hold())
         .command(commit())
 }
 

@@ -16,8 +16,11 @@ async function browser() {
 // `axe: true` lets axe's script past the page's Content Security Policy; flow tests leave it
 // off so they run under the real policy.
 async function open(b, options = {}) {
-  const { theme, axe, ...rest } = options;
-  const context = await b.newContext({ viewport: { width: 1280, height: 900 }, bypassCSP: !!axe,
+  const { theme, axe, videoDir, ...rest } = options;
+  const context = await b.newContext({
+    viewport: { width: 1280, height: 900 },
+    bypassCSP: !!axe,
+    recordVideo: videoDir ? { dir: videoDir, size: { width: 1280, height: 900 } } : undefined,
     // axe reads colours as they are now; with motion reduced, no fade is caught half way.
     reducedMotion: axe ? 'reduce' : 'no-preference', ...rest });
   if (theme) {

@@ -6,15 +6,31 @@ const { BASE, withBrowser, open, violations } = require('./lib');
 
 const GALLERY = `${BASE}/_triad/components`;
 
-const PAGES = [
-  '/', '/c/dog', '/search?q=kibble', '/search?q=zzzz', '/products/SKU-1042', '/products/SKU-3002',
-  '/cart', '/checkout', '/orders/ord_1001', '/orders/ord_1010', '/account/orders',
-  '/admin', '/admin/orders', '/admin/orders/ord_1001', '/admin/orders/ord_1064', '/admin/customers',
-  '/admin/customers/cus_maya', '/admin/inventory', '/admin/inventory?low=true', '/admin/inventory/SKU-3002',
-  '/admin/purchase-orders', '/admin/purchase-orders/PO-2303', '/admin/suppliers', '/admin/analytics',
+// Shop pages a guest can open. Seeded orders belong to other customers, so `/orders/ord_…`
+// is a 404 for this browser; the checkout flow covers that page while signed in as its owner.
+const SHOP = [
+  '/', '/products', '/products/dog', '/search?q=kibble', '/search?q=zzzz', '/products/SKU-1042', '/products/SKU-3002',
+  '/cart', '/checkout', '/login', '/signup', '/login/forgot', '/account', '/account/orders', '/account/addresses',
+];
+const TOUR = [
   '/_triad/tour', '/_triad/tour/add-to-cart', '/_triad/tour/checkout', '/_triad/tour/declined',
   '/_triad/tour/restock', '/_triad/tour/live-dashboard',
 ];
+const ADMIN = [
+  '/admin/login',
+  '/admin', '/admin/orders', '/admin/orders/ord_1001', '/admin/orders/ord_1064', '/admin/payments',
+  '/admin/customers', '/admin/customers/cus_maya', '/admin/inventory', '/admin/inventory?low=true',
+  '/admin/inventory/SKU-3002', '/admin/purchase-orders', '/admin/purchase-orders/PO-2303',
+  '/admin/suppliers', '/admin/analytics', '/admin/audit',
+];
+
+async function asAdmin(page) {
+  await page.goto(`${BASE}/admin/login`);
+  await page.fill('input[name=email]', 'sam@pawtrace.demo');
+  await page.fill('input[name=password]', 'demo-admin');
+  await page.click('button:has-text("Log in")');
+  await page.waitForURL(`${BASE}/admin`);
+}
 
 test('every gallery example passes axe in light and dark', { timeout: 600_000 }, () => withBrowser(async (b) => {
   const page = await open(b, { axe: true });
@@ -46,12 +62,25 @@ for (const theme of ['light', 'dark']) {
   test(`every shop and back office page passes axe (${theme})`, { timeout: 600_000 }, () => withBrowser(async (b) => {
     const page = await open(b, { theme, axe: true });
     const problems = [];
-    for (const path of PAGES) {
+    for (const path of SHOP) {
       const response = await page.goto(BASE + path);
       assert.ok(response.status() < 500, `${path}: ${response.status()}`);
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.waitForFunction(() => !document.querySelector('.lazy-panel[aria-busy=true]'), null, { timeout: 5000 });
+      for (const line of await violations(page)) problems.push(`${path}: ${line}`);
+    }
+    await asAdmin(page);
+    for (const path of ADMIN) {
+      const response = await page.goto(BASE + path);
+      assert.ok(response.ok(), `${path}: ${response.status()}`);
       // Panels below the fold load as they scroll in: check them too.
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await page.waitForFunction(() => !document.querySelector('.lazy-panel[aria-busy=true]'), null, { timeout: 5000 });
+      for (const line of await violations(page)) problems.push(`${path}: ${line}`);
+    }
+    for (const path of TOUR) {
+      const response = await page.goto(BASE + path);
+      assert.ok(response.ok(), `${path}: ${response.status()}`);
       for (const line of await violations(page)) problems.push(`${path}: ${line}`);
     }
     assert.deepStrictEqual(problems, []);

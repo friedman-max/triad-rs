@@ -56,13 +56,19 @@ from triad_log order by position desc limit 20;
 
 | Where | What |
 |---|---|
-| `/` | The shop: categories, search, product pages, the cart, checkout and order history (`/account/orders`) |
-| `/admin` | The back office: overview, orders, customers (CRM), inventory, purchase orders and suppliers (ERP), and analytics |
+| `/`, `/products`, `/products/{slug}` | The shop. Categories and products share `/products/{slug}`. `/c/{slug}` redirects there |
+| `/cart`, `/checkout`, `/account`, `/account/orders`, `/account/orders/{id}`, `/account/addresses` | Cart, checkout and the account. `/orders/{id}` redirects to the account order |
+| `/login`, `/signup`, `/login/forgot`, `/admin/login` | Sign-in pages. They do not use the shop or admin nav. `next` is a same-origin path |
+| `/admin`, `/admin/orders`, `/admin/customers`, `/admin/payments`, `/admin/inventory`, `/admin/purchase-orders`, `/admin/suppliers`, `/admin/analytics`, `/admin/audit` | The back office. Filters and pages stay in the query string (`/admin/orders?status=Placed&page=2`) |
 | `/_triad` | The dev dashboard (debug builds only). Its **Components** tab is the gallery at `/_triad/components` |
 | `/_triad/tour` | The guided tour (debug builds only): five journeys, such as add to cart or a declined card, told step by step beside the code that runs them, with a link to each journey's trace. It is also the dashboard's **Tour** tab |
 
-At checkout, card `4242 4242 4242 4242` is approved and `4000 0000 0000 0002` is declined. A
-declined card cancels the order, releases the stock and puts the items back in the cart.
+Sign in at `/login` (shop) or `/admin/login` (staff). The seeded passwords are fake and are
+listed in the [Pawtrace README](../README.md). At checkout, card `4242 4242 4242 4242` is
+approved after a short delay, `4000 0000 0000 0002` is declined, and `4000 0000 0000 0003`
+times out. The order page shows "Awaiting approval" until the provider answers. A
+declined card cancels the order and reopens the cart so the shopper can retry. A timeout
+cancels the order, releases the reserved stock and clears the cart.
 
 ## How it is built
 
@@ -73,7 +79,7 @@ declined card cancels the order, releases the stock and puts the items back in t
   in `decide`. A rejection comes back as a Datastar patch with the message beside the field.
 - **Reads:** pages read declared queries over projections (`src/read.rs`). The parts that change
   on their own are live queries or live views, and they close on `WebApp::shutdown_handle`.
-- **Processes:** checkout, stock and restock are `Process` blocks in the domain.
+- **Processes:** checkout, stock, restock and merge are `Process` blocks in the domain.
   `src/driver.rs` runs their command intents in the web process.
 - **Tour:** `src/tour.rs`. The code it shows is marked in its own file with `// region: tour-…`
   and `// endregion` and read with `include_str!` and `triad_web::teach`, never copied. Its tests

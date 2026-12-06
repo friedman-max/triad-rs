@@ -110,6 +110,9 @@ pub enum CartError {
     /// Clear or reopen on a cart that is not checked out.
     #[error("this cart is not checked out")]
     NotCheckedOut,
+    /// Merge with no units that fit.
+    #[error("nothing in that cart can be merged")]
+    NothingToMerge,
 }
 
 impl DomainError for CartError {
@@ -125,6 +128,7 @@ impl DomainError for CartError {
             Self::InvalidEmail => "cart.invalid_email",
             Self::InvalidCard => "cart.invalid_card",
             Self::NotCheckedOut => "cart.not_checked_out",
+            Self::NothingToMerge => "cart.nothing_to_merge",
         }
     }
 }
@@ -214,6 +218,53 @@ pub struct Reopened {
     pub reason: String,
 }
 
+/// One line offered by a guest cart.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MergeLine {
+    /// Product.
+    pub sku: String,
+    /// Units to add, before the cap of 20 and the stock transfer.
+    pub qty: u32,
+}
+
+/// A guest cart's lines were accepted onto this cart. Stock moves in the merge process.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Merged {
+    /// The guest cart.
+    pub from_cart_id: String,
+    /// Units to add, already capped at 20 per product.
+    pub lines: Vec<MergeLine>,
+}
+
+/// Units from a guest cart landed here, already held by the product.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LineMerged {
+    /// Product.
+    pub sku: String,
+    /// Units added.
+    pub qty: u32,
+    /// Name.
+    pub name: String,
+    /// Unit price in cents.
+    pub unit_cents: u64,
+}
+
+/// A line left a guest cart because its units moved, or could not.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LineDetached {
+    /// Product.
+    pub sku: String,
+    /// Units that were on the line.
+    pub qty: u32,
+}
+
+/// A timed-out checkout dropped the cart. Stock was released separately.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Abandoned {
+    /// Why, for the shopper.
+    pub reason: String,
+}
+
 triad_core::events! {
     /// Events of [`Cart`].
     pub enum CartEvent for Cart {
@@ -231,6 +282,14 @@ triad_core::events! {
         Cleared,
         /// The order failed.
         Reopened,
+        /// A guest cart was folded in.
+        Merged,
+        /// Units from that cart landed here.
+        LineMerged,
+        /// A guest line was taken off.
+        LineDetached,
+        /// A timed-out checkout dropped the cart.
+        Abandoned,
     }
 }
 
@@ -317,6 +376,43 @@ pub struct Reopen {
     pub reason: String,
 }
 
+/// Fold a guest cart into this one. Same SKU quantities are summed, capped at 20. The merge
+/// process then moves only as many units as stock allows and drops the rest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Merge {
+    /// Guest cart.
+    pub from_cart_id: String,
+    /// Lines the guest is holding.
+    pub lines: Vec<MergeLine>,
+}
+
+/// Record units the product moved onto this cart. Sent by the merge process.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ApplyMerge {
+    /// Product.
+    pub sku: String,
+    /// Units actually moved.
+    pub qty: u32,
+    /// Name.
+    pub name: String,
+    /// Unit price in cents.
+    pub unit_cents: u64,
+}
+
+/// Take a line off a guest cart after its units were moved or given up.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DetachLine {
+    /// Product.
+    pub sku: String,
+}
+
+/// Drop a cart whose payment timed out. Stock is released by the checkout process first.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Abandon {
+    /// Why, for the shopper.
+    pub reason: String,
+}
+
 triad_core::commands! {
     /// Commands of [`Cart`].
     pub enum CartCommand for Cart {
@@ -336,6 +432,14 @@ triad_core::commands! {
         Clear,
         /// Reopen the cart after its order failed.
         Reopen,
+        /// Fold a guest cart in.
+        Merge,
+        /// Record units that landed here.
+        ApplyMerge,
+        /// Take a guest line off.
+        DetachLine,
+        /// Drop the cart after a timeout.
+        Abandon,
     }
 }
 
@@ -865,6 +969,173 @@ fn reopen() -> Command<Cart, Reopen> {
         })
 }
 
+fn merge() -> Command<Cart, Merge> {
+    command::<Cart>("Merge")
+        .summary("Merge a guest cart")
+        .description("Sums the guest lines into this cart, capping each product at 20. The merge process moves the stock and drops what does not fit.")
+        .input::<Merge>()
+        .emits::<Merged>()
+        .rejects(CartError::CheckedOut, 409, "Wait for the order to finish.")
+        .rejects(CartError::NothingToMerge, 422, "The guest cart has no units that fit.")
+        .decide(|cart, input| {
+            open_only(cart)?;
+            let mut lines = Vec::new();
+            for line in &input.lines {
+                let already = cart.line(&line.sku).map_or(0, |l| l.line.qty);
+                let qty = line.qty.min(MAX_LINE_QTY.saturating_sub(already));
+                if qty > 0 {
+                    lines.push(MergeLine { sku: line.sku.clone(), qty });
+                }
+            }
+            if lines.is_empty() {
+                return Err(CartError::NothingToMerge);
+            }
+            Ok(Merged { from_cart_id: input.from_cart_id.clone(), lines })
+        })
+        .behaviors(|scenario| {
+            vec![
+                scenario("A guest line is added to an empty account cart")
+                    .when(Merge { from_cart_id: "cart_guest".into(), lines: vec![MergeLine { sku: "DOG-1".into(), qty: 2 }] })
+                    .then("command emits Merged")
+                    .and(r#"event has from_cart_id "cart_guest""#)
+                    .and("event has lines.0.qty 2"),
+                scenario("The same SKU is summed and capped at 20")
+                    .given_events([added("DOG-1", 18), confirmed("DOG-1")])
+                    .when(Merge { from_cart_id: "cart_guest".into(), lines: vec![MergeLine { sku: "DOG-1".into(), qty: 5 }] })
+                    .then("command emits Merged")
+                    .and("event has lines.0.qty 2"),
+                scenario("Merging into a checked-out cart is rejected")
+                    .given_events([added("DOG-1", 1), confirmed("DOG-1"), checked_out_event()])
+                    .when(Merge { from_cart_id: "cart_guest".into(), lines: vec![MergeLine { sku: "CAT-1".into(), qty: 1 }] })
+                    .then("command is rejected with checked_out"),
+                scenario("A guest line that does not fit is rejected")
+                    .given_events([added("DOG-1", 20)])
+                    .when(Merge { from_cart_id: "cart_guest".into(), lines: vec![MergeLine { sku: "DOG-1".into(), qty: 1 }] })
+                    .then("command is rejected with nothing_to_merge"),
+            ]
+        })
+}
+
+fn apply_merge() -> Command<Cart, ApplyMerge> {
+    command::<Cart>("ApplyMerge")
+        .summary("Keep units moved from a guest cart")
+        .description(
+            "Adds units the product already moved onto this cart, confirmed at that price.",
+        )
+        .input::<ApplyMerge>()
+        .emits::<LineMerged>()
+        .rejects(CartError::CheckedOut, 409, "Wait for the order to finish.")
+        .rejects(CartError::InvalidQuantity, 422, "Send 1 to 20 units.")
+        .decide(|cart, input| {
+            open_only(cart)?;
+            let already = cart.line(&input.sku).map_or(0, |l| l.line.qty);
+            if input.qty == 0 || already + input.qty > MAX_LINE_QTY {
+                return Err(CartError::InvalidQuantity);
+            }
+            Ok(LineMerged {
+                sku: input.sku.clone(),
+                qty: input.qty,
+                name: input.name.clone(),
+                unit_cents: input.unit_cents,
+            })
+        })
+        .behaviors(|scenario| {
+            vec![
+                scenario("Moved units land as a confirmed line")
+                    .when(ApplyMerge {
+                        sku: "DOG-1".into(),
+                        qty: 1,
+                        name: "Kibble".into(),
+                        unit_cents: 6_499,
+                    })
+                    .then("command emits LineMerged")
+                    .and("state has lines.0.confirmed true")
+                    .and("state has lines.0.line.qty 1"),
+                scenario("Adding past 20 is rejected")
+                    .given_events([added("DOG-1", 20), confirmed("DOG-1")])
+                    .when(ApplyMerge {
+                        sku: "DOG-1".into(),
+                        qty: 1,
+                        name: "Kibble".into(),
+                        unit_cents: 6_499,
+                    })
+                    .then("command is rejected with invalid_quantity"),
+                scenario("Applying a merge to a checked-out cart is rejected")
+                    .given_events([added("DOG-1", 1), confirmed("DOG-1"), checked_out_event()])
+                    .when(ApplyMerge {
+                        sku: "CAT-1".into(),
+                        qty: 1,
+                        name: "Wand".into(),
+                        unit_cents: 1_299,
+                    })
+                    .then("command is rejected with checked_out"),
+            ]
+        })
+}
+
+fn detach_line() -> Command<Cart, DetachLine> {
+    command::<Cart>("DetachLine")
+        .summary("Take a merged line off the guest cart")
+        .description("Removes the line. Stock was already moved or released, so this does not reserve or release.")
+        .input::<DetachLine>()
+        .emits::<LineDetached>()
+        .rejects(CartError::NoSuchLine, 404, "That item is not in the cart.")
+        .decide(|cart, input| {
+            let qty = cart.line(&input.sku).map(|l| l.line.qty).ok_or(CartError::NoSuchLine)?;
+            Ok(LineDetached { sku: input.sku.clone(), qty })
+        })
+        .behaviors(|scenario| {
+            vec![
+                scenario("The guest line is taken off")
+                    .given_events([added("DOG-1", 2), confirmed("DOG-1")])
+                    .when(DetachLine { sku: "DOG-1".into() })
+                    .then("command emits LineDetached")
+                    .and("event has qty 2"),
+                scenario("Detaching a missing line is rejected")
+                    .when(DetachLine { sku: "DOG-1".into() })
+                    .then("command is rejected with no_such_line"),
+            ]
+        })
+}
+
+fn abandon() -> Command<Cart, Abandon> {
+    command::<Cart>("Abandon")
+        .summary("Drop a cart whose payment timed out")
+        .description("Clears the cart after the checkout process has released its stock.")
+        .input::<Abandon>()
+        .emits::<Abandoned>()
+        .rejects(
+            CartError::NotCheckedOut,
+            409,
+            "This cart is not checked out.",
+        )
+        .decide(|cart, input| {
+            if cart.status != CartStatus::CheckedOut {
+                return Err(CartError::NotCheckedOut);
+            }
+            Ok(Abandoned {
+                reason: input.reason.clone(),
+            })
+        })
+        .behaviors(|scenario| {
+            vec![
+                scenario("A timed-out checkout drops the cart")
+                    .given_events([added("DOG-1", 1), confirmed("DOG-1"), checked_out_event()])
+                    .when(Abandon {
+                        reason: "The card provider did not answer in time.".into(),
+                    })
+                    .then("command emits Abandoned")
+                    .and(r#"state has status "Open""#),
+                scenario("Abandoning an open cart is rejected")
+                    .given_events(ready_cart())
+                    .when(Abandon {
+                        reason: "Timed out".into(),
+                    })
+                    .then("command is rejected with not_checked_out"),
+            ]
+        })
+}
+
 /// The cart block.
 pub fn cart() -> AggregateBlock<Cart> {
     aggregate::<Cart>()
@@ -914,6 +1185,29 @@ pub fn cart() -> AggregateBlock<Cart> {
                 cart.order_id = None;
                 cart.notice = Some(e.reason.clone());
             }
+            CartEvent::Merged(_) => {
+                cart.notice = Some("Your guest cart is being added.".into());
+            }
+            CartEvent::LineMerged(e) => {
+                cart.notice = None;
+                if let Some(line) = cart.line_mut(&e.sku) {
+                    line.line.qty = line.line.qty.saturating_add(e.qty);
+                    line.line.name.clone_from(&e.name);
+                    line.line.unit_cents = e.unit_cents;
+                    line.confirmed = true;
+                } else {
+                    cart.lines.push(CartLine {
+                        line: Line { sku: e.sku.clone(), name: e.name.clone(), unit_cents: e.unit_cents, qty: e.qty },
+                        confirmed: true,
+                    });
+                }
+            }
+            CartEvent::LineDetached(e) => {
+                cart.lines.retain(|l| l.line.sku != e.sku);
+            }
+            CartEvent::Abandoned(e) => {
+                *cart = Cart { notice: Some(e.reason.clone()), ..Cart::default() };
+            }
         })
         .invariant("checked_out_has_order", "A cart is checked out exactly when it names its order.", |c| (c.status == CartStatus::CheckedOut) == c.order_id.is_some())
         .invariant("no_empty_lines", "Every line has at least one unit.", |c| c.lines.iter().all(|l| l.line.qty > 0))
@@ -925,6 +1219,10 @@ pub fn cart() -> AggregateBlock<Cart> {
         .command(check_out())
         .command(clear())
         .command(reopen())
+        .command(merge())
+        .command(apply_merge())
+        .command(detach_line())
+        .command(abandon())
 }
 
 triad_core::bind_aggregate!(Cart, CartCommand, cart);

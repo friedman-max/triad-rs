@@ -1,0 +1,69 @@
+---
+source: demo/pawtrace/pawtrace-web/tests/components.rs
+expression: example.pretty()
+---
+<a class="skip-link" href="#main">
+  Skip to the form
+</a>
+<main class="auth-page" id="main" tabindex="-1">
+  <div class="auth-card">
+    <a class="logo" href="/" aria-label="Pawtrace home">
+      <span class="logo-mark">
+        <svg class="icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="5.5" cy="10" r="2"/>
+          <circle cx="9.5" cy="5.5" r="2"/>
+          <circle cx="14.5" cy="5.5" r="2"/>
+          <circle cx="18.5" cy="10" r="2"/>
+          <path d="M12 12c-3 0-6 3.5-6 6a2.5 2.5 0 0 0 3.5 2.3c.9-.4 1.6-.6 2.5-.6s1.6.2 2.5.6A2.5 2.5 0 0 0 18 18c0-2.5-3-6-6-6z"/>
+        </svg>
+      </span>
+      <span class="logo-text">
+        Pawtrace
+      </span>
+    </a>
+    <h1 class="auth-title">
+      Log in
+    </h1>
+    <p class="auth-lede">
+      Use the email and password on your Pawtrace account.
+    </p>
+    <form class="auth-form" id="auth-form" method="post" action="/login" data-on:submit__prevent="@post(el.getAttribute('action'), {contentType: 'form'})">
+      <div class="field">
+        <label class="field-label" for="email">
+          Email
+          <span class="field-required" aria-hidden="true">
+            *
+          </span>
+        </label>
+        <input class="input" id="email" name="email" type="email" required autocomplete="username" autofocus>
+      </div>
+      <div class="field">
+        <label class="field-label" for="password">
+          Password
+          <span class="field-required" aria-hidden="true">
+            *
+          </span>
+        </label>
+        <input class="input" id="password" name="password" type="password" required autocomplete="current-password">
+      </div>
+      <div id="auth-go">
+      </div>
+      <p class="form-error" id="auth-error" role="alert">
+        That email and password do not match.
+      </p>
+      <button class="btn btn-primary btn-md btn-block" type="submit">
+        <span class="btn-label">
+          Log in
+        </span>
+      </button>
+    </form>
+    <nav class="auth-links" aria-label="Account">
+      <a class="link" href="/signup">
+        Create an account
+      </a>
+      <a class="link" href="/login/forgot">
+        Forgot password
+      </a>
+    </nav>
+  </div>
+</main>

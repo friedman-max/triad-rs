@@ -10,7 +10,7 @@ use pawtrace::order::Order;
 use pawtrace::queries::{FollowUpItem, Keyed, OrderSummary, Page};
 use pawtrace::views::{CustomerRow, OrderRow};
 use serde_json::json;
-use triad_http::{QueryRoute, Shared};
+use triad_http::Shared;
 use triad_runtime::Store;
 use triad_web::maud::{Markup, html};
 use triad_web::{View, WebApp, live_query_path, live_view, query_element_id, view_frame};
@@ -28,14 +28,18 @@ use crate::components::timeline::{TimelineItem, TimelineProps, timeline};
 use crate::components::{Tone, badge::BadgeProps};
 use crate::format::{date, date_time, iso_day, money, plural};
 use crate::read::{parse, query};
+use crate::session::Session;
 use crate::shell::live_query;
 use crate::shop::pages::{order_lines, order_timeline, status_badge};
 
 /// The CRM's live query: a customer's profile and notes.
-pub fn live<S: Store + 'static>(web: WebApp<S>) -> WebApp<S> {
-    web.live_query_rendered(QueryRoute::new("CustomerDetail"), |id, _params, value| {
-        html! { div id=(id) class="triad-query" { (profile(parse(value).as_ref())) } }
-    })
+pub fn live<S: Store + 'static>(web: WebApp<S>, runtime: &Shared<S>) -> WebApp<S> {
+    web.live_query_rendered(
+        crate::identity::guarded_query(runtime, "CustomerDetail"),
+        |id, _params, value| {
+            html! { div id=(id) class="triad-query" { (profile(parse(value).as_ref())) } }
+        },
+    )
 }
 
 fn crumbs(section: (&str, &str), here: &str) -> Option<BreadcrumbProps> {
@@ -223,6 +227,7 @@ pub async fn order<S: Store + 'static>(
             div.detail-main {
                 (card_with(&CardProps::titled("Items", "o-items"), None, order_lines(&row)))
                 (card_with(&CardProps::titled("Timeline", "o-timeline"), None, order_timeline(&row)))
+                (card_with(&CardProps::titled("Audit", "o-audit"), None, super::audit(&runtime, &[("Order", id.as_str()), ("Payment", id.as_str())]).await))
             }
             div.detail-side {
                 (card_with(&CardProps::titled("Next step", "o-actions"), None, actions))
@@ -401,7 +406,15 @@ pub async fn customer<S: Store + 'static>(
         forms::follow_up_created,
     )
     .await;
-    let params = [("customer_id", id.as_str())];
+    let staff = Session::from_headers(&headers).staff_role.is_some();
+    let params = [
+        ("customer_id", id.as_str()),
+        ("staff", if staff { "1" } else { "" }),
+    ];
+    let live_params: Vec<(&str, &str)> = params
+        .into_iter()
+        .filter(|(_, value)| !value.is_empty())
+        .collect();
     let body = html! {
         (page_header(&PageHeaderProps {
             eyebrow: Some(format!("{} · {}", row.email, row.city)),
@@ -412,10 +425,11 @@ pub async fn customer<S: Store + 'static>(
         div.detail-grid {
             div.detail-main {
                 (card_with(&CardProps::titled("Profile", "c-profile").aside("Live"), None, html! {
-                    (live_query(&live_query_path("/q/customers/{customer_id}", &params), &query_element_id("CustomerDetail", &params), profile(Some(&row))))
+                    (live_query(&live_query_path("/q/customers/{customer_id}", &live_params), &query_element_id("CustomerDetail", &live_params), profile(Some(&row))))
                     (note)
                 }))
                 (card_with(&CardProps::titled("Orders", "c-orders").flush(), None, order_table(&orders)))
+                (card_with(&CardProps::titled("Audit", "c-audit"), None, super::audit(&runtime, &[("Customer", id.as_str())]).await))
             }
             div.detail-side {
                 (card_with(&CardProps::titled("Follow-ups", "c-follow-ups"), None, html! {

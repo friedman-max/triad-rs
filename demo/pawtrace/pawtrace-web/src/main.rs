@@ -102,6 +102,8 @@ async fn serve<T: Store + 'static>(store: T, kind: &str) -> std::io::Result<()> 
     let addr = SocketAddr::new(host(), port());
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!("pawtrace on http://{addr} ({kind})");
+    pawtrace_web::accounts::Accounts::shared().seed_demo_credentials();
+    let _ = pawtrace_web::accounts::ensure_staff(&runtime).await;
     let web = pawtrace_web::app(Arc::clone(&runtime));
     let shutdown = web.shutdown_handle();
 
@@ -115,7 +117,7 @@ async fn serve<T: Store + 'static>(store: T, kind: &str) -> std::io::Result<()> 
     });
     tokio::spawn(driver::run(Arc::clone(&runtime), shutdown.clone()));
 
-    axum::serve(listener, web.build())
+    axum::serve(listener, pawtrace_web::finish(web))
         .with_graceful_shutdown(shutdown_signal(shutdown))
         .await
 }

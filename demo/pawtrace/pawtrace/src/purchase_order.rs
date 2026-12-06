@@ -5,6 +5,8 @@ use thiserror::Error;
 use triad_core::blocks::{Aggregate, AggregateBlock, Command, aggregate, command};
 use triad_core::prelude::*;
 
+use crate::access;
+
 /// Where a purchase order is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum PoStatus {
@@ -58,6 +60,9 @@ pub enum PurchaseOrderError {
     /// The step does not fit where the order is.
     #[error("the purchase order cannot do that now")]
     WrongStatus,
+    /// The caller's role cannot purchase.
+    #[error("your role cannot do that")]
+    Forbidden,
 }
 
 impl DomainError for PurchaseOrderError {
@@ -66,7 +71,16 @@ impl DomainError for PurchaseOrderError {
             Self::AlreadyDrafted => "purchase_order.already_drafted",
             Self::InvalidLine => "purchase_order.invalid_line",
             Self::WrongStatus => "purchase_order.wrong_status",
+            Self::Forbidden => "purchase_order.forbidden",
         }
+    }
+}
+
+fn purchasing(ctx: &Ctx) -> Result<(), PurchaseOrderError> {
+    if access::permits(ctx, &["admin", "ops"]) {
+        Ok(())
+    } else {
+        Err(PurchaseOrderError::Forbidden)
     }
 }
 
@@ -214,7 +228,13 @@ fn draft() -> Command<PurchaseOrder, Draft> {
             422,
             "Send 1 to 10000 units and a cost above zero.",
         )
+        .rejects(
+            PurchaseOrderError::Forbidden,
+            403,
+            "Only admin or ops can purchase.",
+        )
         .decide_with_ctx(|po, input, ctx| {
+            purchasing(ctx)?;
             if po.status != PoStatus::New {
                 return Err(PurchaseOrderError::AlreadyDrafted);
             }
@@ -231,15 +251,24 @@ fn draft() -> Command<PurchaseOrder, Draft> {
         })
         .behaviors(|scenario| {
             vec![
-                scenario("Draft a purchase order")
+                scenario("An admin drafts a purchase order")
+                    .as_tenant("admin")
+                    .as_actor("Sam Rivera")
                     .when(draft_input())
                     .then("command emits Drafted")
                     .and(r#"state has status "Draft""#),
+                scenario("Support cannot draft a purchase order")
+                    .as_tenant("support")
+                    .as_actor("Jules Park")
+                    .when(draft_input())
+                    .then("command is rejected with forbidden"),
                 scenario("Drafting twice is rejected")
                     .given_events([drafted()])
+                    .as_tenant("ops")
                     .when(draft_input())
                     .then("command is rejected with already_drafted"),
                 scenario("Ordering zero units is rejected")
+                    .as_tenant("admin")
                     .when(Draft {
                         qty: 0,
                         ..draft_input()
@@ -260,7 +289,13 @@ fn submit() -> Command<PurchaseOrder, Submit> {
             409,
             "Only a draft is submitted.",
         )
+        .rejects(
+            PurchaseOrderError::Forbidden,
+            403,
+            "Only admin or ops can purchase.",
+        )
         .decide_with_ctx(|po, _input, ctx| {
+            purchasing(ctx)?;
             if po.status != PoStatus::Draft {
                 return Err(PurchaseOrderError::WrongStatus);
             }
@@ -270,13 +305,20 @@ fn submit() -> Command<PurchaseOrder, Submit> {
             vec![
                 scenario("Submit a draft")
                     .given_events([drafted()])
+                    .as_tenant("ops")
                     .when(Submit {})
                     .then("command emits Submitted")
                     .and(r#"state has status "Submitted""#),
                 scenario("Submitting twice is rejected")
                     .given_events([drafted(), submitted()])
+                    .as_tenant("admin")
                     .when(Submit {})
                     .then("command is rejected with wrong_status"),
+                scenario("Support cannot submit a purchase order")
+                    .given_events([drafted()])
+                    .as_tenant("support")
+                    .when(Submit {})
+                    .then("command is rejected with forbidden"),
             ]
         })
 }
@@ -292,8 +334,14 @@ fn receive() -> Command<PurchaseOrder, Receive> {
             409,
             "Only a submitted order is received.",
         )
+        .rejects(
+            PurchaseOrderError::Forbidden,
+            403,
+            "Only admin or ops can purchase.",
+        )
         // region: tour-receive
         .decide_with_ctx(|po, _input, ctx| {
+            purchasing(ctx)?;
             if po.status != PoStatus::Submitted {
                 return Err(PurchaseOrderError::WrongStatus);
             }
@@ -308,14 +356,21 @@ fn receive() -> Command<PurchaseOrder, Receive> {
             vec![
                 scenario("Receive a submitted order")
                     .given_events([drafted(), submitted()])
+                    .as_tenant("ops")
                     .when(Receive {})
                     .then("command emits Received")
                     .and("event has qty 24")
                     .and(r#"state has status "Received""#),
                 scenario("Receiving a draft is rejected")
                     .given_events([drafted()])
+                    .as_tenant("admin")
                     .when(Receive {})
                     .then("command is rejected with wrong_status"),
+                scenario("Support cannot receive a purchase order")
+                    .given_events([drafted(), submitted()])
+                    .as_tenant("support")
+                    .when(Receive {})
+                    .then("command is rejected with forbidden"),
             ]
         })
 }
@@ -331,7 +386,13 @@ fn cancel() -> Command<PurchaseOrder, CancelPo> {
             409,
             "A received or cancelled order cannot be cancelled.",
         )
-        .decide(|po, input| {
+        .rejects(
+            PurchaseOrderError::Forbidden,
+            403,
+            "Only admin or ops can purchase.",
+        )
+        .decide_with_ctx(|po, input, ctx| {
+            purchasing(ctx)?;
             if !matches!(po.status, PoStatus::Draft | PoStatus::Submitted) {
                 return Err(PurchaseOrderError::WrongStatus);
             }
@@ -343,14 +404,23 @@ fn cancel() -> Command<PurchaseOrder, CancelPo> {
             vec![
                 scenario("Cancel a draft")
                     .given_events([drafted()])
+                    .as_tenant("admin")
                     .when(CancelPo {
                         reason: "Ordered elsewhere".into(),
                     })
                     .then("command emits PoCancelled")
                     .and(r#"state has status "Cancelled""#),
                 scenario("Cancelling an order that never existed is rejected")
+                    .as_tenant("ops")
                     .when(CancelPo { reason: "x".into() })
                     .then("command is rejected with wrong_status"),
+                scenario("Support cannot cancel a purchase order")
+                    .given_events([drafted()])
+                    .as_tenant("support")
+                    .when(CancelPo {
+                        reason: "no".into(),
+                    })
+                    .then("command is rejected with forbidden"),
             ]
         })
 }

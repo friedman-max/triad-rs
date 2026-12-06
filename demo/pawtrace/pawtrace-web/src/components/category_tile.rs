@@ -10,7 +10,7 @@ use super::icon::{Icon, svg};
 /// A category tile.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CategoryTileProps {
-    /// Slug; links to `/c/{slug}`.
+    /// Slug; links to `/products/{slug}`.
     pub slug: String,
     /// Label.
     pub label: String,
@@ -24,7 +24,7 @@ pub struct CategoryTileProps {
 #[must_use]
 pub fn category_tile(props: &CategoryTileProps) -> Markup {
     html! {
-        a.category-tile href=(format!("/c/{}", props.slug)) {
+        a.category-tile href=(format!("/products/{}", props.slug)) {
             span.category-icon aria-hidden="true" { (svg(props.icon, 28)) }
             span.category-label { (props.label) }
             span.category-count { (crate::format::plural(props.count as u64, "product", "products")) }

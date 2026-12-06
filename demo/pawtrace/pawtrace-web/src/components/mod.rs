@@ -7,6 +7,7 @@ use triad_web::gallery::Gallery;
 
 pub mod admin_shell;
 pub mod alert;
+pub mod auth_layout;
 pub mod badge;
 pub mod button;
 pub mod card;
@@ -128,6 +129,7 @@ pub fn gallery() -> Gallery {
         .component(shop_header::component())
         .component(shop_header::footer_component())
         .component(admin_shell::component())
+        .component(auth_layout::component())
         .component(drawer::component())
         // Shop
         .component(hero::component())

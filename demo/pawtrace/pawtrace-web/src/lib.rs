@@ -10,10 +10,12 @@
 //!   tour.rs          the guided tour (debug builds), quoting the code it explains
 //! ```
 
+pub mod accounts;
 pub mod admin;
 pub mod components;
 pub mod driver;
 pub mod format;
+pub mod identity;
 pub mod read;
 pub mod seed;
 pub mod session;
@@ -22,6 +24,7 @@ pub mod shop;
 pub mod tour;
 
 use axum::Router;
+use axum::middleware;
 use triad_http::{Api, Shared};
 use triad_runtime::Store;
 use triad_web::WebApp;
@@ -69,8 +72,10 @@ pub fn web<S: Store + 'static>(runtime: Shared<S>) -> WebApp<S> {
     for (path, bytes) in FONTS {
         web = web.asset(path, bytes, "font/woff2");
     }
-    let web = shop::pages::live(web);
+    let web = shop::account::mount(web);
+    let web = shop::pages::live(web, &runtime);
     let web = web.merge(shop::pages::routes(runtime.clone()));
+    let web = web.merge(shop::account::routes(runtime.clone()));
     admin::mount(web, runtime)
 }
 
@@ -83,11 +88,26 @@ pub fn app<S: Store + 'static>(runtime: Shared<S>) -> WebApp<S> {
         api = api.dev_dashboard();
         web = web.merge(tour::routes(runtime));
     }
+    let api = [
+        "OrderDetail",
+        "OrderHistory",
+        "CustomerDetail",
+        "PendingPayments",
+        "PurchaseOrders",
+        "PurchaseOrderDetail",
+    ]
+    .into_iter()
+    .fold(api, Api::query);
     web.merge(api.build())
         .merge(Router::new().route("/healthz", axum::routing::get(|| async { "ok" })))
 }
 
-/// Everything the server serves, for tests.
+/// Builds the app and installs the session middleware.
+pub fn finish<S: Store + 'static>(web: WebApp<S>) -> Router {
+    web.build().layer(middleware::from_fn(identity::identify))
+}
+
+/// Everything the server serves, for tests. Identity headers come only from the session cookie.
 pub fn router<S: Store + 'static>(runtime: Shared<S>) -> Router {
-    app(runtime).build()
+    finish(app(runtime))
 }

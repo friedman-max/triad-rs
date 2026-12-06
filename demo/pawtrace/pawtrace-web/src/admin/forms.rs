@@ -101,6 +101,7 @@ fn order_feature<S: Store + 'static>() -> Feature<Order, S> {
     };
     Feature::new(order_actions)
         .at(ORDERS)
+        .authorize(crate::identity::staff_authorize(&["admin", "ops"]))
         .view("actions", order_actions)
         .example("paid", at(OrderStatus::Paid))
         .example("shipped", at(OrderStatus::Shipped))
@@ -157,6 +158,7 @@ fn product_feature<S: Store + 'static>() -> Feature<Product, S> {
     };
     Feature::new(price_view)
         .at(PRODUCTS)
+        .authorize(crate::identity::staff_authorize(&["admin"]))
         .view("price", price_view)
         .example("listed", listed)
 }
@@ -203,6 +205,9 @@ fn customer_feature<S: Store + 'static>() -> Feature<Customer, S> {
     };
     Feature::new(note_view)
         .at(CUSTOMERS)
+        .authorize(crate::identity::staff_authorize(&[
+            "admin", "ops", "support",
+        ]))
         .view("note", note_view)
         .example("known", known)
 }
@@ -239,6 +244,9 @@ fn follow_up_feature<S: Store + 'static>() -> Feature<FollowUp, S> {
     };
     Feature::new(follow_up_card)
         .at(FOLLOW_UPS)
+        .authorize(crate::identity::staff_authorize(&[
+            "admin", "ops", "support",
+        ]))
         .view("card", follow_up_card)
         .view("created", follow_up_created)
         .example("open", open)
@@ -320,6 +328,7 @@ fn purchase_order_feature<S: Store + 'static>() -> Feature<PurchaseOrder, S> {
     };
     Feature::new(purchase_order_card)
         .at(PURCHASE_ORDERS)
+        .authorize(crate::identity::staff_authorize(&["admin", "ops"]))
         .view("card", purchase_order_card)
         .view("created", purchase_order_created)
         .example("draft", at(PoStatus::Draft))
@@ -428,6 +437,7 @@ fn supplier_feature<S: Store + 'static>() -> Feature<Supplier, S> {
     };
     Feature::new(supplier_terms)
         .at(SUPPLIERS)
+        .authorize(crate::identity::staff_authorize(&["admin"]))
         .view("terms", supplier_terms)
         .view("created", supplier_created)
         .example("registered", registered)

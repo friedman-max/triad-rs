@@ -23,7 +23,12 @@ pub const FRAMEABLE_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-
 
 pub(crate) async fn layer(request: Request, next: Next) -> Response {
     if !is_safe(request.method()) {
-        if let Err(reason) = same_site_datastar(request.headers()) {
+        let check = if is_session_form(request.uri().path()) {
+            origin_matches(request.headers())
+        } else {
+            same_site_datastar(request.headers())
+        };
+        if let Err(reason) = check {
             tracing::warn!(reason, path = %request.uri().path(), "rejected cross-site request");
             return (StatusCode::FORBIDDEN, reason).into_response();
         }
@@ -41,6 +46,34 @@ pub(crate) async fn layer(request: Request, next: Next) -> Response {
         .entry(header::REFERRER_POLICY)
         .or_insert(HeaderValue::from_static("same-origin"));
     response
+}
+
+/// Sign-in forms navigate the document and set a cookie. They are not Datastar commands.
+/// A cross-site `Origin` is still refused.
+fn is_session_form(path: &str) -> bool {
+    matches!(
+        path,
+        "/login" | "/signup" | "/logout" | "/admin/login" | "/admin/logout"
+    )
+}
+
+fn origin_matches(headers: &HeaderMap) -> Result<(), &'static str> {
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
+        return Ok(());
+    };
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    let origin_host = origin
+        .split_once("://")
+        .map_or(origin, |(_, rest)| rest)
+        .trim_end_matches('/');
+    if host.is_empty() || origin_host.eq_ignore_ascii_case(host) {
+        Ok(())
+    } else {
+        Err("the request's Origin does not match this site")
+    }
 }
 
 fn is_safe(method: &Method) -> bool {

@@ -5,7 +5,7 @@ the shop, the admin and the inspector at `/_triad` all run on one event log.
 
 | Folder | What it is |
 |---|---|
-| [`pawtrace`](pawtrace) | The domain: 8 aggregates, 3 processes, projections and queries. Pure Rust, no IO |
+| [`pawtrace`](pawtrace) | The domain: 9 aggregates, 4 processes, projections and queries. Pure Rust, no IO |
 | [`pawtrace-triad`](pawtrace-triad) | The model binary, for `cargo triad -p pawtrace-triad describe` or `check` |
 | [`pawtrace-web`](pawtrace-web) | The web app: Maud pages, Datastar, the component gallery ([README](pawtrace-web/README.md)) |
 | [`docker`](docker) | A Dockerfile and Compose for the app and Postgres ([README](docker/README.md)) |
@@ -25,8 +25,28 @@ the shop, the admin and the inspector at `/_triad` all run on one event log.
 
 Wherever it runs, open the shop at `/`, the back office at `/admin` and the inspector at
 `/_triad`. Debug builds also serve a guided tour at `/_triad/tour` that follows five journeys
-through the code. At checkout, card `4242 4242 4242 4242` is approved and `4000 0000 0000 0002` is
-declined.
+through the code. A guest can browse and check out. An account is optional: sign up at `/signup` or
+log in at `/login`. Logging in merges the guest cart into the account cart (same SKU quantities
+are summed, capped at 20, and only the units stock can spare are kept). The session cookie is
+rotated. A decline reopens that cart so the shopper can retry; a timeout releases the stock
+and clears the cart.
+
+The shop cookie (`pt_session`) and the staff cookie (`pt_admin`) are separate. A shopper
+session cannot open `/admin`. Passwords are Argon2id hashes in the web process, not on the
+event log. These seeded passwords are fake demo values:
+
+| Who | Email | Password | Role |
+|---|---|---|---|
+| Maya Chen | `maya@pawtrace.demo` | `demo-shopper` | shopper |
+| Sam Rivera | `sam@pawtrace.demo` | `demo-admin` | admin (prices, suppliers, roles) |
+| Riley Chen | `riley@pawtrace.demo` | `demo-ops` | ops (inventory, purchase orders, shipping) |
+| Jules Park | `jules@pawtrace.demo` | `demo-support` | support (customers, notes, follow-ups, orders) |
+
+Cards, after a configurable delay (`PAWTRACE_PAYMENT_DELAY_MS`, default 1500): `4242 4242
+4242 4242` is approved, `4000 0000 0000 0002` is declined, and `4000 0000 0000 0003` waits
+until `PAWTRACE_PAYMENT_TIMEOUT_MS` (default 20000) and then times out. Other cards follow
+`PAWTRACE_PAYMENT_DECLINE_BPS` (default 0). Pending charges are listed at `/admin/payments`.
+The order page stays on "Awaiting approval" and updates live.
 
 ## Cargo, in memory
 

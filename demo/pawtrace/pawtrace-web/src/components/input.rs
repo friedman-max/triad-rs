@@ -16,6 +16,8 @@ pub enum InputKind {
     Search,
     Tel,
     Date,
+    /// A password. The value is not echoed.
+    Password,
     /// A `<textarea>`: notes and other text of more than one line.
     Multiline,
 }
@@ -29,6 +31,7 @@ impl InputKind {
             InputKind::Search => "search",
             InputKind::Tel => "tel",
             InputKind::Date => "date",
+            InputKind::Password => "password",
             InputKind::Multiline => "textarea",
         }
     }
@@ -65,6 +68,9 @@ pub struct InputProps {
     pub aria_label: Option<String>,
     /// Hint for mobile keyboards (`numeric`).
     pub inputmode: Option<String>,
+    /// Focus this field when the page loads. One per page, on the first field of a form.
+    #[serde(default)]
+    pub autofocus: bool,
 }
 
 impl InputProps {
@@ -106,7 +112,8 @@ pub fn input(props: &InputProps) -> Markup {
             autocomplete=[props.autocomplete.as_deref()]
             inputmode=[props.inputmode.as_deref()]
             aria-describedby=[props.described_by.as_deref()]
-            aria-label=[props.aria_label.as_deref()];
+            aria-label=[props.aria_label.as_deref()]
+            autofocus[props.autofocus];
     }
 }
 

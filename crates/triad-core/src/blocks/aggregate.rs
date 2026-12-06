@@ -397,6 +397,9 @@ impl<A: Aggregate> AggregateBlock<A> {
                 if let Some(actor) = &behavior.actor {
                     scenario = scenario.as_actor(actor.clone());
                 }
+                if let Some(tenant) = &behavior.tenant {
+                    scenario = scenario.as_tenant(tenant.clone());
+                }
                 scenario = scenario
                     .when(body)
                     .then_phrases(behavior.phrases.clone(), rejections.clone());

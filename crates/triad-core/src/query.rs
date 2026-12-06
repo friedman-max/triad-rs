@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::projection::{GivenEvent, Projection, RecordedEvent, fold_projection, record_given};
@@ -311,6 +312,30 @@ impl QueryDecl {
             }
             let output = select(&typed, params)?;
             serde_json::to_value(output).map_err(|err| QueryError::Message(err.to_string()))
+        });
+        self
+    }
+
+    /// After the select function returns one row, drop it (as not found) when `allow` is false.
+    ///
+    /// Used to hide a row the caller does not own. `scope` should already have written the
+    /// caller's id into `params`.
+    #[must_use]
+    pub fn keep_row<P, F>(mut self, allow: F) -> Self
+    where
+        P: DeserializeOwned + Send + Sync + 'static,
+        F: Fn(&P, &Map<String, Value>) -> bool + Send + Sync + 'static,
+    {
+        let previous = Arc::clone(&self.select);
+        self.select = Arc::new(move |rows, params| {
+            let value = previous(rows, params)?;
+            let typed: P = serde_json::from_value(value.clone())
+                .map_err(|err| QueryError::Message(err.to_string()))?;
+            if allow(&typed, params) {
+                Ok(value)
+            } else {
+                Err(QueryError::NotFound)
+            }
         });
         self
     }
@@ -625,22 +650,29 @@ impl QueryScenario {
 
     fn run(&self, query: &QueryDecl, _runner: &str) -> ScenarioResult {
         let mut failures = self.build_errors.clone();
-        let wants_unauthorized = self
-            .phrases
-            .iter()
-            .any(|phrase| phrase.contains("response status is 401"));
-        if failures.is_empty() && wants_unauthorized {
-            let headers = HeaderView::new(self.headers.iter().cloned());
-            match query.authorize_hook() {
-                None => failures
-                    .push("scenario expects 401 but the query has no authorize hook".to_owned()),
-                Some(hook) => match hook(&headers) {
-                    Ok(()) => failures
-                        .push("scenario expects 401 but authorize allowed the request".to_owned()),
-                    Err(failure) => {
+        let refusal = expected_refusal(&self.phrases);
+        if failures.is_empty() {
+            if let Some(status) = refusal {
+                let headers = HeaderView::new(self.headers.iter().cloned());
+                let mut params = self.params.as_object().cloned().unwrap_or_default();
+                match refuse(query, &headers, &mut params) {
+                    None if query.authorize_hook().is_none() && query.scope_hook().is_none() => {
+                        failures.push(format!(
+                            "scenario expects {status} but the query has no authorize or scope hook"
+                        ));
+                    }
+                    None => failures.push(format!(
+                        "scenario expects {status} but authorize and scope allowed the request"
+                    )),
+                    Some(failure) => {
+                        let code = if failure.status == 403 {
+                            "triad.forbidden"
+                        } else {
+                            "triad.unauthorized"
+                        };
                         let body = serde_json::json!({
                             "status": failure.status,
-                            "code": "triad.unauthorized",
+                            "code": code,
                             "detail": failure.detail,
                         });
                         failures.extend(crate::blocks::check_outcome(
@@ -651,77 +683,77 @@ impl QueryScenario {
                             Some((failure.status, &body)),
                         ));
                     }
-                },
-            }
-        } else if failures.is_empty() {
-            let recorded = record_given(&self.events);
-            match query.fold(&recorded) {
-                Err(error) => failures.push(error),
-                Ok(rows) => {
-                    let params = self.params.as_object().cloned().unwrap_or_default();
-                    let headers = HeaderView::new(self.headers.iter().cloned());
-                    if let Some(hook) = query.authorize_hook() {
-                        if let Err(failure) = hook(&headers) {
+                }
+            } else {
+                let recorded = record_given(&self.events);
+                match query.fold(&recorded) {
+                    Err(error) => failures.push(error),
+                    Ok(rows) => {
+                        let mut params = self.params.as_object().cloned().unwrap_or_default();
+                        let headers = HeaderView::new(self.headers.iter().cloned());
+                        if let Some(failure) = refuse(query, &headers, &mut params) {
                             failures.push(format!(
-                                "authorize refused a scenario that expects the query to run: {}",
-                                failure.detail
-                            ));
+                            "authorize or scope refused a scenario that expects the query to run: {}",
+                            failure.detail
+                        ));
                         }
-                    }
-                    if failures.is_empty() {
-                        match catch_unwind(AssertUnwindSafe(|| query.select_rows(&rows, &params))) {
-                            Err(payload) => failures.push(format!(
-                                "query panicked: {}",
-                                payload
-                                    .downcast_ref::<&str>()
-                                    .copied()
-                                    .unwrap_or("non-string panic")
-                            )),
-                            Ok(Ok(value)) => {
-                                if let QueryExpect::Value(expected) = &self.expect {
-                                    if expected != &Value::Null && value != *expected {
-                                        failures.push(format!(
-                                            "query returned {}",
-                                            serde_json::to_string(&value)
-                                                .unwrap_or_else(|_| "?".into())
+                        if failures.is_empty() {
+                            match catch_unwind(AssertUnwindSafe(|| {
+                                query.select_rows(&rows, &params)
+                            })) {
+                                Err(payload) => failures.push(format!(
+                                    "query panicked: {}",
+                                    payload
+                                        .downcast_ref::<&str>()
+                                        .copied()
+                                        .unwrap_or("non-string panic")
+                                )),
+                                Ok(Ok(value)) => {
+                                    if let QueryExpect::Value(expected) = &self.expect {
+                                        if expected != &Value::Null && value != *expected {
+                                            failures.push(format!(
+                                                "query returned {}",
+                                                serde_json::to_string(&value)
+                                                    .unwrap_or_else(|_| "?".into())
+                                            ));
+                                        }
+                                    } else {
+                                        failures.push(
+                                            "expected not found, but the query returned a result"
+                                                .into(),
+                                        );
+                                    }
+                                    if !self.phrases.is_empty() && failures.is_empty() {
+                                        failures.extend(crate::blocks::check_outcome(
+                                            &self.phrases,
+                                            &[],
+                                            &Value::Null,
+                                            None,
+                                            Some((200, &value)),
                                         ));
                                     }
-                                } else {
-                                    failures.push(
-                                        "expected not found, but the query returned a result"
-                                            .into(),
-                                    );
                                 }
-                                if !self.phrases.is_empty() && failures.is_empty() {
-                                    failures.extend(crate::blocks::check_outcome(
-                                        &self.phrases,
-                                        &[],
-                                        &Value::Null,
-                                        None,
-                                        Some((200, &value)),
-                                    ));
+                                Ok(Err(QueryError::NotFound)) => {
+                                    if !matches!(self.expect, QueryExpect::NotFound) {
+                                        failures.push("query returned not found".into());
+                                    }
+                                    if !self.phrases.is_empty() {
+                                        let body = serde_json::json!({
+                                            "status": 404,
+                                            "code": "triad.not_found",
+                                            "detail": "not found",
+                                        });
+                                        failures.extend(crate::blocks::check_outcome(
+                                            &self.phrases,
+                                            &[],
+                                            &Value::Null,
+                                            None,
+                                            Some((404, &body)),
+                                        ));
+                                    }
                                 }
+                                Ok(Err(QueryError::Message(message))) => failures.push(message),
                             }
-                            Ok(Err(QueryError::NotFound)) => {
-                                if !matches!(self.expect, QueryExpect::NotFound) {
-                                    failures.push("query returned not found".into());
-                                }
-                                if !self.phrases.is_empty() {
-                                    let body = serde_json::json!({
-                                        "status": 404,
-                                        "code": "triad.not_found",
-                                        "detail": "not found",
-                                    });
-                                    failures.extend(crate::blocks::check_outcome(
-                                        &self.phrases,
-                                        &[],
-                                        &Value::Null,
-                                        None,
-                                        Some((404, &body)),
-                                    ));
-                                }
-                            }
-                            Ok(Err(QueryError::Message(message))) => failures.push(message),
                         }
                     }
                 }
@@ -742,6 +774,37 @@ impl QueryScenario {
             context: None,
         }
     }
+}
+
+/// `401` or `403` when a phrase expects authorize or scope to refuse the request.
+fn expected_refusal(phrases: &[String]) -> Option<u16> {
+    for phrase in phrases {
+        for status in [401, 403] {
+            if phrase.contains(&format!("response status is {status}")) {
+                return Some(status);
+            }
+        }
+    }
+    None
+}
+
+/// Runs authorize, then scope. The first refusal wins. Scope may rewrite `params`.
+fn refuse(
+    query: &QueryDecl,
+    headers: &HeaderView,
+    params: &mut Map<String, Value>,
+) -> Option<AuthFailure> {
+    if let Some(hook) = query.authorize_hook() {
+        if let Err(failure) = hook(headers) {
+            return Some(failure);
+        }
+    }
+    if let Some(hook) = query.scope_hook() {
+        if let Err(failure) = hook(headers, params) {
+            return Some(failure);
+        }
+    }
+    None
 }
 
 /// `AccountBalance` becomes `account-balance`.

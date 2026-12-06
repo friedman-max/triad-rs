@@ -423,6 +423,7 @@ where
 {
     let mut ctx = Ctx::new(at_ms);
     ctx.actor = Some("Sam Rivera".into());
+    ctx.tenant = Some("admin".into());
     runtime
         .execute::<A>(&id.to_owned(), &command, &ctx)
         .await
@@ -553,7 +554,17 @@ pub async fn seed<S: Store + 'static>(runtime: &Shared<S>, now: i64) -> Result<(
             // Every line was refused for stock: an abandoned cart.
             continue;
         }
-        settle(runtime, at + 4 * 60_000 + 1_500).await?;
+        let checkout_at = at + 4 * 60_000;
+        // Request is stamped at checkout_at. The second pass is after the configured delay,
+        // still inside the timeout, so 4242 is paid and 0002 is declined.
+        settle(runtime, checkout_at).await?;
+        settle(
+            runtime,
+            checkout_at
+                + i64::try_from(crate::driver::payment_config().delay_ms).unwrap_or(1_500)
+                + 1,
+        )
+        .await?;
         if declined {
             continue;
         }

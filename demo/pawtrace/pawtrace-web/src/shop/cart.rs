@@ -49,6 +49,8 @@ pub fn feature<S: Store + 'static>() -> Feature<Cart, S> {
     };
     Feature::new(cart_view)
         .at(BASE)
+        .authorize(crate::identity::shop_authorize)
+        .map_id(crate::identity::own_cart)
         .view("badge", badge_view)
         .view("checkout", checkout_view)
         .example("cart_example", open)
@@ -172,7 +174,7 @@ pub fn cart_view(view: View<'_, Cart>) -> Markup {
 
 fn placing(cart: &Cart) -> Markup {
     let order = cart.order_id.clone().unwrap_or_default();
-    let href = format!("/orders/{order}");
+    let href = format!("/account/orders/{order}");
     html! {
         div.placing role="status" data-init=(format!("window.location.assign('{href}')")) {
             span.btn-spinner aria-hidden="true" {}

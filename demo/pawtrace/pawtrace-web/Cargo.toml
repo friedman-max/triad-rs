@@ -20,13 +20,16 @@ triad-runtime.workspace = true
 triad-store-postgres.workspace = true
 triad-http.workspace = true
 triad-web.workspace = true
-axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "query"] }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "query", "form"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v7"] }
 serde_urlencoded = "0.7"
 maud = "0.27"
+# Argon2id is not already in the workspace lockfile. It is the RustCrypto password hasher
+# (the OWASP recommendation). The demo uses a low memory cost so startup stays quick.
+argon2 = "0.5"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

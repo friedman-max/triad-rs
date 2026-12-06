@@ -67,6 +67,13 @@ impl FormFieldProps {
         self
     }
 
+    /// Focus this field on load.
+    #[must_use]
+    pub fn autofocus(mut self) -> Self {
+        self.input.autofocus = true;
+        self
+    }
+
     /// An element id distinct from the name (two forms on one page).
     #[must_use]
     pub fn id(mut self, id: impl Into<String>) -> Self {

@@ -29,6 +29,26 @@ pub struct ShopHeaderProps {
     pub theme: ThemeChoice,
     /// Items in the cart (the gallery's stand-in for the live cart view).
     pub cart_count: u32,
+    /// This request's path. The active item is the one this path is under.
+    /// Empty in the gallery, which uses [`Self::current`] instead.
+    #[serde(default)]
+    pub path: String,
+}
+
+fn category_here(props: &ShopHeaderProps, slug: &str) -> bool {
+    if props.path.is_empty() {
+        return props.current.as_deref() == Some(slug);
+    }
+    props.path == format!("/products/{slug}")
+}
+
+fn products_here(props: &ShopHeaderProps) -> bool {
+    let path = props.path.split(['?', '#']).next().unwrap_or("");
+    if path == "/products" {
+        return true;
+    }
+    path.strip_prefix("/products/")
+        .is_some_and(|slug| !CATEGORIES.iter().any(|(name, _, _)| *name == slug))
 }
 
 /// The header with `cart` (the live mini-cart) at the right.
@@ -42,9 +62,10 @@ pub fn shop_header_with(props: &ShopHeaderProps, cart: Markup) -> Markup {
                     span.logo-mark { (svg(Icon::Paw, 20)) }
                     span.logo-text { "Pawtrace" }
                 }
-                nav.shop-nav aria-label="Categories" {
+                nav.shop-nav aria-label="Shop" {
+                    a.nav-link href="/products" aria-current=[products_here(props).then_some("page")] { "Products" }
                     @for (slug, label, _) in CATEGORIES {
-                        a.nav-link href=(format!("/c/{slug}")) aria-current=[(props.current.as_deref() == Some(slug)).then_some("page")] { (label) }
+                        a.nav-link href=(format!("/products/{slug}")) aria-current=[category_here(props, slug).then_some("page")] { (label) }
                     }
                 }
                 form.shop-search role="search" action="/search" method="get" {
@@ -54,7 +75,7 @@ pub fn shop_header_with(props: &ShopHeaderProps, cart: Markup) -> Markup {
                 }
                 div.shop-header-tools {
                     (theme_toggle(&ThemeToggleProps { current: props.theme }))
-                    a.icon-button href="/account/orders" aria-label="Your orders" { (svg(Icon::User, 18)) }
+                    a.icon-button href="/account" aria-label="Your account" aria-current=[props.path.starts_with("/account").then_some("page")] { (svg(Icon::User, 18)) }
                     (cart)
                 }
             }
@@ -102,9 +123,9 @@ pub fn component() -> Component<ShopHeaderProps> {
     Component::new("shop_header", shop_header)
         .group("Shop")
         .layout(Layout::Fullscreen)
-        .notes("Logo, categories (`aria-current` on this page's), search (a GET form), theme, orders and the cart. Pages put the live cart view in the cart slot.")
-        .example("home", ShopHeaderProps { current: None, search: String::new(), theme: ThemeChoice::System, cart_count: 0 })
-        .example("in_category", ShopHeaderProps { current: Some("cat".into()), search: "mouse".into(), theme: ThemeChoice::Light, cart_count: 3 })
+        .notes("Logo, products and categories (`aria-current` from the request path), search (a GET form), theme, account and the cart. Pages put the live cart view in the cart slot.")
+        .example("home", ShopHeaderProps { path: "/".into(), ..ShopHeaderProps::default() })
+        .example("in_category", ShopHeaderProps { path: "/products/cat".into(), search: "mouse".into(), theme: ThemeChoice::Light, cart_count: 3, ..ShopHeaderProps::default() })
 }
 
 /// Props for the footer's gallery entry (it takes none).

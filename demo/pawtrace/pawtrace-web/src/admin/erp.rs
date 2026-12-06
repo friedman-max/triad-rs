@@ -11,7 +11,7 @@ use pawtrace::queries::{Keyed, Page, Reorder};
 use pawtrace::supplier::Supplier;
 use pawtrace::views::{CatalogRow, PurchaseOrderRow, SupplierRow};
 use serde_json::json;
-use triad_http::{QueryRoute, Shared};
+use triad_http::Shared;
 use triad_runtime::Store;
 use triad_web::maud::{Markup, html};
 use triad_web::{WebApp, live_query_path, query_element_id};
@@ -34,12 +34,12 @@ use crate::shop::pages::stock_panel;
 
 /// The ERP's live queries: purchase orders and a product's movements. (A product's stock is
 /// the shop's live `ProductDetail`, shared.)
-pub fn live<S: Store + 'static>(web: WebApp<S>) -> WebApp<S> {
-    web.live_query_rendered(QueryRoute::new("PurchaseOrders"), |id, _params, value| {
+pub fn live<S: Store + 'static>(web: WebApp<S>, runtime: &Shared<S>) -> WebApp<S> {
+    web.live_query_rendered(crate::identity::guarded_query(runtime, "PurchaseOrders"), |id, _params, value| {
         html! { div id=(id) class="triad-query" { (po_table(&parse::<Vec<_>>(value).unwrap_or_default())) } }
     })
     // region: tour-movements-live
-    .live_query_rendered(QueryRoute::new("ProductMovements"), |id, _params, value| {
+    .live_query_rendered(crate::identity::guarded_query(runtime, "ProductMovements"), |id, _params, value| {
         let row: Option<CatalogRow> = parse(value);
         html! { div id=(id) class="triad-query" { @if let Some(row) = row { (movements(&row)) } } }
     })
@@ -199,6 +199,7 @@ pub async fn product<S: Store + 'static>(
                     live_query(&live_query_path("/q/products/{sku}", &params), &query_element_id("ProductDetail", &params), stock_panel(Some(&row)))))
                 (card_with(&CardProps::titled("Recent movements", "p-moves").flush().aside("Live"), None,
                     live_query(&live_query_path("/q/products/{sku}/movements", &params), &query_element_id("ProductMovements", &params), movements(&row))))
+                (card_with(&CardProps::titled("Audit", "p-audit"), None, super::audit(&runtime, &[("Product", sku.as_str())]).await))
             }
             div.detail-side {
                 (card_with(&CardProps::titled("Price", "p-price"), None, price))

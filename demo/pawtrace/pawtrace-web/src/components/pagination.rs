@@ -41,7 +41,19 @@ fn window(page: u32, pages: u32) -> Vec<Option<u32>> {
     out
 }
 
-/// A link that navigates, or fetches in place when `fetch` is set.
+/// Quotes `href` for a Datastar expression.
+fn js_quote(href: &str) -> String {
+    href.replace('\\', "\\\\").replace('\'', "\\'")
+}
+
+/// `@get` the URL and push it, so back, forward and refresh show the same view.
+#[must_use]
+pub fn history_get(href: &str) -> String {
+    let href = js_quote(href);
+    format!("@get('{href}'); history.pushState(null, '', '{href}')")
+}
+
+/// A link that navigates, or fetches in place and pushes history when `fetch` is set.
 #[must_use]
 pub fn fetch_link(
     href: &str,
@@ -53,7 +65,7 @@ pub fn fetch_link(
 ) -> Markup {
     html! {
         a class=(class) href=(href) aria-label=[label] aria-current=[current.then_some("page")]
-            data-on:click__prevent=[fetch.then(|| format!("@get('{href}')"))] { (body) }
+            data-on:click__prevent=[fetch.then(|| history_get(href))] { (body) }
     }
 }
 
@@ -89,7 +101,7 @@ pub fn component() -> Component<PaginationProps> {
     Component::new("pagination", pagination)
         .group("Data")
         .layout(Layout::Centered)
-        .notes("Real links with `aria-current`. With `fetch`, a click runs `@get` and the server patches the list.")
+        .notes("Real links with `aria-current`. With `fetch`, a click runs `@get`, pushes the URL, and the server patches the list. Back and forward run the same `@get` from `popstate`.")
         .example("middle", PaginationProps { page: 5, pages: 12, href: "/admin/customers".into(), fetch: true })
         .example("first", PaginationProps { page: 1, pages: 3, href: "/admin/orders?status=paid".into(), fetch: false })
 }

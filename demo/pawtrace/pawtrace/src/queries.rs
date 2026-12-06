@@ -3,12 +3,17 @@
 //! string, so every number is parsed here and a bad one falls back to its default.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 use triad_core::blocks::query;
 use triad_core::prelude::*;
 use triad_core::{QueryDecl, QueryScenario};
 
+use triad_core::blocks::Problem;
+use triad_core::query::HeaderView;
+
+use crate::access;
 use crate::customer::{CustomerEvent, NoteAdded, PurchaseRecorded};
 use crate::follow_up::{Completed, FollowUpEvent, Scheduled};
 use crate::order::{OrderEvent, OrderStatus, placed_from, sample_place};
@@ -238,13 +243,61 @@ pub fn product_movements() -> QueryDecl {
         .into()
 }
 
+fn sees_shoppers(headers: &HeaderView) -> bool {
+    access::role(headers).is_some_and(|role| role.sees_customers())
+        && headers.get(access::HDR_STAFF).is_some()
+}
+
+fn shopper_or_staff(headers: &HeaderView) -> Result<(), Problem> {
+    if sees_shoppers(headers) || access::customer(headers).is_some() {
+        Ok(())
+    } else {
+        Err(access::sign_in())
+    }
+}
+
+/// A shopper's id is forced from the session. A forged `customer_id` is refused. Staff who can
+/// see customers are marked `staff=1` and may name any id.
+fn scope_owner(
+    headers: &HeaderView,
+    params: &mut serde_json::Map<String, Value>,
+) -> Result<(), Problem> {
+    if sees_shoppers(headers) {
+        params.insert("staff".into(), Value::String("1".into()));
+        return Ok(());
+    }
+    let me = access::customer(headers).ok_or_else(access::sign_in)?;
+    if let Some(asked) = params.get("customer_id").and_then(Value::as_str) {
+        if asked != me {
+            return Err(access::forbidden("That account belongs to someone else."));
+        }
+    }
+    params.insert("customer_id".into(), Value::String(me.to_owned()));
+    params.remove("staff");
+    Ok(())
+}
+
+fn owns_order(row: &OrderRow, params: &serde_json::Map<String, Value>) -> bool {
+    if params.get("staff").and_then(Value::as_str) == Some("1") {
+        return true;
+    }
+    match text(params, "customer_id").as_deref() {
+        Some(id) => id == row.customer_id.as_str(),
+        // HTTP scope always sets customer_id. An in-process read (the admin page) does not.
+        None => true,
+    }
+}
+
 /// One order with its payment and timeline. Live: the confirmation page follows it.
 pub fn order_detail() -> QueryDecl {
-    query::<OrderRow>("OrderDetail")
+    with_owner_params(query::<OrderRow>("OrderDetail")
         .get("/q/orders/{order_id}")
-        .summary("One order: lines, totals, address, payment and every step.")
+        .summary("One order: lines, totals, address, payment and every step. A shopper only sees their own.")
         .by_key("order_id")
+        .keep_row(owns_order)
         .live()
+        .authorize(shopper_or_staff)
+        .scope(scope_owner)
         .behaviors(|scenario| {
             vec![
                 scenario("a placed order")
@@ -252,14 +305,33 @@ pub fn order_detail() -> QueryDecl {
                         "ord_1",
                         OrderEvent::from(placed_from(&sample_place(), 10)),
                     )
+                    .header(access::HDR_CUSTOMER, sample_place().customer_id.clone())
                     .param("order_id", "ord_1")
                     .then_row(order_row_placed(), "response status is 200"),
                 scenario("an unknown order")
+                    .header(access::HDR_CUSTOMER, sample_place().customer_id.clone())
                     .param("order_id", "ord_9")
                     .then("response status is 404"),
+                scenario("another customer's order is not found")
+                    .given::<crate::order::Order>(
+                        "ord_1",
+                        OrderEvent::from(placed_from(&sample_place(), 10)),
+                    )
+                    .header(access::HDR_CUSTOMER, "cus_other")
+                    .param("order_id", "ord_1")
+                    .param("customer_id", "cus_other")
+                    .then("response status is 404"),
+                scenario("a stranger is refused")
+                    .param("order_id", "ord_1")
+                    .then("response status is 401"),
             ]
         })
-        .into()
+        .into())
+}
+
+fn with_owner_params(decl: QueryDecl) -> QueryDecl {
+    // Scope writes these. They must be declared or the live route rejects the subscription.
+    decl.optional_param("customer_id").optional_param("staff")
 }
 
 fn maya_purchase(order_id: &str, total_cents: u64, at_ms: i64) -> CustomerEvent {
@@ -285,28 +357,45 @@ fn maya_row() -> CustomerRow {
         last_order_at: 10,
         order_ids: vec!["ord_1".into()],
         notes: vec![],
+        registered: false,
+        phone: String::new(),
+        addresses: vec![],
     }
 }
 
 /// One customer, for the CRM page.
 pub fn customer_detail() -> QueryDecl {
-    query::<CustomerRow>("CustomerDetail")
+    let decl: QueryDecl = query::<CustomerRow>("CustomerDetail")
         .get("/q/customers/{customer_id}")
-        .summary("One customer: contact details, orders, lifetime spend and notes.")
+        .summary("One customer: contact details, orders, lifetime spend and notes. A shopper only sees their own.")
         .by_key("customer_id")
         .live()
+        .authorize(shopper_or_staff)
+        .scope(scope_owner)
         .behaviors(|scenario| {
             vec![
                 scenario("a customer with one order")
                     .given::<crate::customer::Customer>("cus_1", maya_purchase("ord_1", 6_499, 10))
+                    .header(access::HDR_CUSTOMER, "cus_1")
                     .param("customer_id", "cus_1")
                     .then_row(maya_row(), "response status is 200"),
                 scenario("an unknown customer")
+                    .header(access::HDR_CUSTOMER, "cus_9")
                     .param("customer_id", "cus_9")
                     .then("response status is 404"),
+                scenario("another customer's profile is refused")
+                    .header(access::HDR_CUSTOMER, "cus_1")
+                    .param("customer_id", "cus_9")
+                    .then("response status is 403"),
+                scenario("a stranger is refused")
+                    .param("customer_id", "cus_1")
+                    .then("response status is 401"),
             ]
         })
-        .into()
+        .into();
+    // `scope_owner` writes `staff` for a back-office session. The live route rejects an
+    // undeclared parameter, and the page must pass the same value or the SSE patch misses.
+    decl.optional_param("staff")
 }
 
 // -------------------------------------------------------------------------------- shop
@@ -464,8 +553,21 @@ fn sample_summary() -> OrderSummary {
 pub fn order_history() -> QueryDecl {
     QueryDecl::new("OrderHistory")
         .route("/q/order-history")
-        .doc("One customer's orders, newest first.")
+        .doc("One customer's orders, newest first. The customer id is taken from the session.")
         .param("customer_id")
+        .http_phrases()
+        .authorize(Arc::new(|headers| {
+            shopper_or_staff(headers).map_err(|problem| triad_core::query::AuthFailure {
+                status: problem.status,
+                detail: problem.detail,
+            })
+        }))
+        .scope(Arc::new(|headers, params| {
+            scope_owner(headers, params).map_err(|problem| triad_core::query::AuthFailure {
+                status: problem.status,
+                detail: problem.detail,
+            })
+        }))
         .select(|rows: &BTreeMap<String, OrderRow>, params| {
             let customer = text(params, "customer_id").unwrap_or_default();
             let mut out: Vec<_> = rows
@@ -491,8 +593,24 @@ pub fn order_history() -> QueryDecl {
                         ..placed_from(&sample_place(), 20)
                     }),
                 )
+                .headers(vec![(
+                    access::HDR_CUSTOMER.into(),
+                    sample_place().customer_id.clone(),
+                )])
                 .params(json!({"customer_id": sample_place().customer_id}))
+                .phrases(vec!["response status is 200".into()])
                 .expect(vec![sample_summary()]),
+        )
+        .scenario(
+            QueryScenario::new("another customer's history is refused")
+                .headers(vec![(access::HDR_CUSTOMER.into(), "cus_1".into())])
+                .params(json!({"customer_id": "cus_2"}))
+                .phrases(vec!["response status is 403".into()]),
+        )
+        .scenario(
+            QueryScenario::new("a stranger is refused")
+                .params(json!({"customer_id": "cus_1"}))
+                .phrases(vec!["response status is 401".into()]),
         )
 }
 
@@ -1145,6 +1263,11 @@ pub fn purchase_orders() -> QueryDecl {
         .optional_param("status")
         .optional_param("supplier_id")
         .live()
+        .authorize(Arc::new(|headers| {
+            access::require_role(headers, &[access::Role::Admin, access::Role::Ops]).map(|_| ()).map_err(|problem| {
+                triad_core::query::AuthFailure { status: problem.status, detail: problem.detail }
+            })
+        }))
         .select(|rows: &BTreeMap<String, PurchaseOrderRow>, params| {
             let status = text(params, "status");
             let supplier = text(params, "supplier_id");
@@ -1162,20 +1285,42 @@ pub fn purchase_orders() -> QueryDecl {
             let drafted = |at_ms| PurchaseOrderEvent::from(Drafted { supplier_id: "sup-northwood".into(), sku: "DOG-1".into(), qty: 24, unit_cost_cents: 3_900, at_ms });
             let base = PurchaseOrderRow { supplier_id: "sup-northwood".into(), sku: "DOG-1".into(), qty: 24, unit_cost_cents: 3_900, status: PoStatus::Draft, drafted_at: 1, submitted_at: None, received_at: None, cancel_reason: None };
             QueryScenario::new("drafts only")
+                .headers(vec![
+                    (access::HDR_ROLE.into(), "ops".into()),
+                    (access::HDR_STAFF.into(), "staff_riley".into()),
+                ])
                 .given("PurchaseOrder", "PO-1", drafted(1))
                 .given("PurchaseOrder", "PO-2", drafted(2))
                 .given("PurchaseOrder", "PO-2", PurchaseOrderEvent::from(Submitted { at_ms: 3 }))
                 .params(json!({"status": "Draft"}))
+                .phrases(vec!["response status is 200".into()])
                 .expect(vec![Keyed::new("PO-1", base)])
         })
+        .scenario(
+            QueryScenario::new("support cannot list purchase orders")
+                .headers(vec![
+                    (access::HDR_ROLE.into(), "support".into()),
+                    (access::HDR_STAFF.into(), "staff_jules".into()),
+                ])
+                .phrases(vec!["response status is 403".into()]),
+        )
+        .scenario(
+            QueryScenario::new("a stranger cannot list purchase orders")
+                .phrases(vec!["response status is 401".into()]),
+        )
 }
 
 /// One purchase order.
 pub fn purchase_order_detail() -> QueryDecl {
     query::<PurchaseOrderRow>("PurchaseOrderDetail")
         .get("/q/purchase-orders/{po_id}")
-        .summary("One purchase order: supplier, product, units, cost and status.")
+        .summary(
+            "One purchase order: supplier, product, units, cost and status. Admin and ops only.",
+        )
         .by_key("po_id")
+        .authorize(|headers| {
+            access::require_role(headers, &[access::Role::Admin, access::Role::Ops]).map(|_| ())
+        })
         .behaviors(|scenario| {
             vec![
                 scenario("a drafted purchase order")
@@ -1189,6 +1334,8 @@ pub fn purchase_order_detail() -> QueryDecl {
                             at_ms: 1,
                         }),
                     )
+                    .header(access::HDR_ROLE, "admin")
+                    .header(access::HDR_STAFF, "staff_sam")
                     .param("po_id", "PO-1")
                     .then_row(
                         PurchaseOrderRow {
@@ -1205,11 +1352,120 @@ pub fn purchase_order_detail() -> QueryDecl {
                         "response status is 200",
                     ),
                 scenario("an unknown purchase order")
+                    .header(access::HDR_ROLE, "ops")
+                    .header(access::HDR_STAFF, "staff_riley")
                     .param("po_id", "PO-9")
                     .then("response status is 404"),
+                scenario("support cannot read a purchase order")
+                    .header(access::HDR_ROLE, "support")
+                    .header(access::HDR_STAFF, "staff_jules")
+                    .param("po_id", "PO-1")
+                    .then("response status is 403"),
+                scenario("a stranger cannot read a purchase order")
+                    .param("po_id", "PO-1")
+                    .then("response status is 401"),
             ]
         })
         .into()
+}
+
+/// An order waiting on the card provider.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PendingPayment {
+    /// Order id.
+    pub id: String,
+    /// Customer.
+    pub customer_id: String,
+    /// Customer name.
+    pub name: String,
+    /// Amount in cents.
+    pub amount_cents: u64,
+    /// Card's last four digits.
+    pub card_last4: String,
+    /// When the shop asked, in ms.
+    pub requested_at: i64,
+}
+
+/// Orders whose card has been requested and not yet approved, declined or timed out.
+pub fn pending_payments() -> QueryDecl {
+    QueryDecl::new("PendingPayments")
+        .route("/q/pending-payments")
+        .doc("Orders waiting for the card provider, oldest first. Admin, ops and support.")
+        .live()
+        .http_phrases()
+        .authorize(Arc::new(|headers| {
+            access::require_role(
+                headers,
+                &[
+                    access::Role::Admin,
+                    access::Role::Ops,
+                    access::Role::Support,
+                ],
+            )
+            .map(|_| ())
+            .map_err(|problem| triad_core::query::AuthFailure {
+                status: problem.status,
+                detail: problem.detail,
+            })
+        }))
+        .select(|rows: &BTreeMap<String, OrderRow>, _params| {
+            let mut out: Vec<_> = rows
+                .iter()
+                .filter(|(_, row)| row.payment == crate::payment::PaymentStatus::Requested)
+                .filter_map(|(id, row)| {
+                    let requested_at = row
+                        .steps
+                        .iter()
+                        .find(|step| step.event == "Payment.Requested")
+                        .map(|step| step.at_ms)?;
+                    Some(PendingPayment {
+                        id: id.clone(),
+                        customer_id: row.customer_id.clone(),
+                        name: row.name.clone(),
+                        amount_cents: row.total_cents,
+                        card_last4: row.card_last4.clone(),
+                        requested_at,
+                    })
+                })
+                .collect();
+            out.sort_by_key(|row| row.requested_at);
+            Ok(out)
+        })
+        .scenario(
+            QueryScenario::new("a requested payment is pending")
+                .headers(vec![
+                    (access::HDR_ROLE.into(), "support".into()),
+                    (access::HDR_STAFF.into(), "staff_jules".into()),
+                ])
+                .given(
+                    "Order",
+                    "ord_1",
+                    OrderEvent::from(placed_from(&sample_place(), 10)),
+                )
+                .given(
+                    "Payment",
+                    "ord_1",
+                    crate::payment::PaymentEvent::from(crate::payment::Requested {
+                        amount_cents: 6_499,
+                        card_last4: "4242".into(),
+                        at_ms: 11,
+                    }),
+                )
+                .phrases(vec!["response status is 200".into()])
+                .expect(vec![PendingPayment {
+                    id: "ord_1".into(),
+                    customer_id: sample_place().customer_id,
+                    name: sample_place().name,
+                    amount_cents: sample_place().subtotal_cents + sample_place().shipping_cents,
+                    card_last4: sample_place().card_last4,
+                    requested_at: 11,
+                }]),
+        )
+        .scenario(
+            QueryScenario::new("a shopper cannot list pending payments")
+                .headers(vec![(access::HDR_CUSTOMER.into(), "cus_1".into())])
+                .phrases(vec!["response status is 401".into()]),
+        )
 }
 
 /// Every query, for [`crate::app`].
@@ -1224,6 +1480,7 @@ pub fn all() -> Vec<QueryDecl> {
         catalog(),
         best_sellers(),
         order_history(),
+        pending_payments(),
         orders(),
         inventory(),
         reorder_queue(),

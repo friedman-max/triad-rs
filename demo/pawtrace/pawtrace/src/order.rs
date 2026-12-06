@@ -5,6 +5,7 @@ use thiserror::Error;
 use triad_core::blocks::{Aggregate, AggregateBlock, Command, aggregate, command};
 use triad_core::prelude::*;
 
+use crate::access;
 use crate::shared::{Delivery, Line};
 
 /// Where an order is.
@@ -73,6 +74,9 @@ pub enum OrderError {
     /// A carrier name is required to ship.
     #[error("name the carrier")]
     MissingCarrier,
+    /// The caller's role cannot ship or deliver.
+    #[error("your role cannot do that")]
+    Forbidden,
 }
 
 impl DomainError for OrderError {
@@ -81,6 +85,7 @@ impl DomainError for OrderError {
             Self::AlreadyPlaced => "order.already_placed",
             Self::WrongStatus => "order.wrong_status",
             Self::MissingCarrier => "order.missing_carrier",
+            Self::Forbidden => "order.forbidden",
         }
     }
 }
@@ -140,10 +145,14 @@ pub struct Paid {
 /// The order was cancelled.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Cancelled {
-    /// The cart to reopen.
+    /// The cart to reopen, or to release.
     pub cart_id: String,
     /// Why.
     pub reason: String,
+    /// Reopen the cart so the shopper can retry. A timeout sets this false and the stock is released.
+    pub retry: bool,
+    /// Lines to release when `retry` is false.
+    pub lines: Vec<Line>,
     /// When.
     pub at_ms: i64,
 }
@@ -218,6 +227,8 @@ pub struct MarkPaid {}
 pub struct Cancel {
     /// Why.
     pub reason: String,
+    /// Reopen the cart for another card. False releases the stock and drops the cart.
+    pub retry: bool,
 }
 
 /// Hand the order to a carrier (back office).
@@ -401,7 +412,7 @@ fn mark_paid() -> Command<Order, MarkPaid> {
 fn cancel() -> Command<Order, Cancel> {
     command::<Order>("Cancel")
         .summary("Cancel")
-        .description("Cancels an order that has not shipped; its cart reopens.")
+        .description("Cancels an order that has not shipped. A decline reopens the cart; a timeout releases the stock.")
         .input::<Cancel>()
         .emits::<Cancelled>()
         .rejects(
@@ -416,22 +427,26 @@ fn cancel() -> Command<Order, Cancel> {
             Ok(Cancelled {
                 cart_id: order.cart_id.clone(),
                 reason: input.reason.clone(),
+                retry: input.retry,
+                lines: order.lines.clone(),
                 at_ms: ctx.now_ms,
             })
         })
         .behaviors(|scenario| {
             vec![
-                scenario("Cancel after a declined card")
+                scenario("Cancel after a declined card reopens the cart")
                     .given_events([placed()])
-                    .when(Cancel {
-                        reason: "Card declined".into(),
-                    })
+                    .when(Cancel { reason: "Card declined".into(), retry: true })
                     .then("command emits Cancelled")
+                    .and("event has retry true")
                     .and(r#"state has status "Cancelled""#),
+                scenario("Cancel after a timeout does not retry")
+                    .given_events([placed()])
+                    .when(Cancel { reason: "Timed out".into(), retry: false })
+                    .then("command emits Cancelled")
+                    .and("event has retry false"),
                 scenario("Cancelling an order that was never placed is rejected")
-                    .when(Cancel {
-                        reason: "Card declined".into(),
-                    })
+                    .when(Cancel { reason: "Card declined".into(), retry: true })
                     .then("command is rejected with wrong_status"),
             ]
         })
@@ -445,7 +460,11 @@ fn ship() -> Command<Order, Ship> {
         .emits::<Shipped>()
         .rejects(OrderError::WrongStatus, 409, "Only a paid order ships.")
         .rejects(OrderError::MissingCarrier, 422, "Name the carrier.")
+        .rejects(OrderError::Forbidden, 403, "Only admin or ops can ship.")
         .decide_with_ctx(|order, input, ctx| {
+            if !access::permits(ctx, &["admin", "ops"]) {
+                return Err(OrderError::Forbidden);
+            }
             if order.status != OrderStatus::Paid {
                 return Err(OrderError::WrongStatus);
             }
@@ -459,21 +478,33 @@ fn ship() -> Command<Order, Ship> {
         })
         .behaviors(|scenario| {
             vec![
-                scenario("Ship a paid order")
+                scenario("An admin ships a paid order")
                     .given_events([placed(), paid()])
+                    .as_tenant("admin")
+                    .as_actor("Sam Rivera")
                     .when(Ship {
                         carrier: "Canada Post".into(),
                     })
                     .then("command emits Shipped")
                     .and(r#"state has status "Shipped""#),
+                scenario("Support cannot ship")
+                    .given_events([placed(), paid()])
+                    .as_tenant("support")
+                    .as_actor("Jules Park")
+                    .when(Ship {
+                        carrier: "Canada Post".into(),
+                    })
+                    .then("command is rejected with forbidden"),
                 scenario("Shipping an unpaid order is rejected")
                     .given_events([placed()])
+                    .as_tenant("ops")
                     .when(Ship {
                         carrier: "Canada Post".into(),
                     })
                     .then("command is rejected with wrong_status"),
                 scenario("Shipping without a carrier is rejected")
                     .given_events([placed(), paid()])
+                    .as_tenant("ops")
                     .when(Ship {
                         carrier: " ".into(),
                     })
@@ -493,7 +524,15 @@ fn deliver() -> Command<Order, Deliver> {
             409,
             "Only a shipped order is delivered.",
         )
+        .rejects(
+            OrderError::Forbidden,
+            403,
+            "Only admin or ops can record delivery.",
+        )
         .decide_with_ctx(|order, _input, ctx| {
+            if !access::permits(ctx, &["admin", "ops"]) {
+                return Err(OrderError::Forbidden);
+            }
             if order.status != OrderStatus::Shipped {
                 return Err(OrderError::WrongStatus);
             }
@@ -501,7 +540,7 @@ fn deliver() -> Command<Order, Deliver> {
         })
         .behaviors(|scenario| {
             vec![
-                scenario("Deliver a shipped order")
+                scenario("Ops delivers a shipped order")
                     .given_events([
                         placed(),
                         paid(),
@@ -511,11 +550,27 @@ fn deliver() -> Command<Order, Deliver> {
                         }
                         .into(),
                     ])
+                    .as_tenant("ops")
+                    .as_actor("Riley Chen")
                     .when(Deliver {})
                     .then("command emits Delivered")
                     .and(r#"state has status "Delivered""#),
+                scenario("Support cannot record delivery")
+                    .given_events([
+                        placed(),
+                        paid(),
+                        Shipped {
+                            carrier: "Canada Post".into(),
+                            at_ms: 3,
+                        }
+                        .into(),
+                    ])
+                    .as_tenant("support")
+                    .when(Deliver {})
+                    .then("command is rejected with forbidden"),
                 scenario("Delivering an order that has not shipped is rejected")
                     .given_events([placed(), paid()])
+                    .as_tenant("admin")
                     .when(Deliver {})
                     .then("command is rejected with wrong_status"),
             ]

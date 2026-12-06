@@ -3,7 +3,7 @@ source: demo/pawtrace/pawtrace-web/tests/components.rs
 expression: example.pretty()
 ---
 <div class="data-table" id="customers">
-  <form class="table-toolbar" role="search" action="/admin/customers" method="get" data-on:submit__prevent="@get('/admin/customers', {contentType: 'form'})">
+  <form class="table-toolbar" role="search" action="/admin/customers" method="get" data-on:submit__prevent="const p = new URLSearchParams(new FormData(el)).toString(); const u = el.getAttribute('action') + (p ? '?' + p : ''); history.pushState(null, '', u); @get(u)">
     <label class="sr-only" for="customers-q">
       Filter customers
     </label>
@@ -25,7 +25,7 @@ expression: example.pretty()
       <thead>
         <tr>
           <th class="" scope="col">
-            <a class="sort-link" href="/admin/customers?sort=name&amp;dir=asc&amp;q=zzz" data-on:click__prevent="@get('/admin/customers?sort=name&amp;dir=asc&amp;q=zzz')">
+            <a class="sort-link" href="/admin/customers?sort=name&amp;dir=asc&amp;q=zzz" data-on:click__prevent="@get('/admin/customers?sort=name&amp;dir=asc&amp;q=zzz'); history.pushState(null, '', '/admin/customers?sort=name&amp;dir=asc&amp;q=zzz')">
               Name
               <span class="sort-icon" aria-hidden="true">
               </span>
@@ -35,14 +35,14 @@ expression: example.pretty()
             Email
           </th>
           <th class="num" scope="col">
-            <a class="sort-link" href="/admin/customers?sort=orders&amp;dir=asc&amp;q=zzz" data-on:click__prevent="@get('/admin/customers?sort=orders&amp;dir=asc&amp;q=zzz')">
+            <a class="sort-link" href="/admin/customers?sort=orders&amp;dir=asc&amp;q=zzz" data-on:click__prevent="@get('/admin/customers?sort=orders&amp;dir=asc&amp;q=zzz'); history.pushState(null, '', '/admin/customers?sort=orders&amp;dir=asc&amp;q=zzz')">
               Orders
               <span class="sort-icon" aria-hidden="true">
               </span>
             </a>
           </th>
           <th class="num" scope="col" aria-sort="descending">
-            <a class="sort-link" href="/admin/customers?sort=spent&amp;dir=asc&amp;q=zzz" data-on:click__prevent="@get('/admin/customers?sort=spent&amp;dir=asc&amp;q=zzz')">
+            <a class="sort-link" href="/admin/customers?sort=spent&amp;dir=asc&amp;q=zzz" data-on:click__prevent="@get('/admin/customers?sort=spent&amp;dir=asc&amp;q=zzz'); history.pushState(null, '', '/admin/customers?sort=spent&amp;dir=asc&amp;q=zzz')">
               Lifetime spend
               <span class="sort-icon" aria-hidden="true">
                 <svg class="icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">

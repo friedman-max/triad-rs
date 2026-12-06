@@ -14,7 +14,11 @@ async fn overview_shows_kpis_revenue_and_lazy_panels() {
     for text in ["Revenue", "Average order", "Paid orders", "Revenue per day"] {
         assert!(html.contains(text), "{text}");
     }
-    assert!(html.contains(r#"data-on-intersect__once="@get('/admin/panels/reorder')""#));
+    assert!(
+        html.contains("Sisal Scratching Post") && html.contains("ord_1064"),
+        "lazy panels are in the first response"
+    );
+    assert!(!html.contains("data-on-intersect__once"));
     assert!(html.contains("/q/dashboard/live"), "the KPIs are live");
     assert_light("/admin", &html);
 

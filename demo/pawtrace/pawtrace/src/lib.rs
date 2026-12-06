@@ -1,5 +1,6 @@
 //! Pawtrace: a pet shop and its back office, as a pure domain.
 
+pub mod access;
 pub mod cart;
 pub mod customer;
 pub mod follow_up;
@@ -10,6 +11,7 @@ pub mod product;
 pub mod purchase_order;
 pub mod queries;
 pub mod shared;
+pub mod staff;
 pub mod supplier;
 pub mod views;
 
@@ -28,6 +30,7 @@ pub fn app() -> App {
         .aggregate::<payment::Payment>(Persistence::EventSourced)
         .aggregate::<customer::Customer>(Persistence::EventSourced)
         .aggregate::<follow_up::FollowUp>(Persistence::EventSourced)
+        .aggregate::<staff::Staff>(Persistence::EventSourced)
         .aggregate::<supplier::Supplier>(Persistence::EventSourced)
         .aggregate::<purchase_order::PurchaseOrder>(Persistence::EventSourced)
         .projection_block(views::catalog_view())

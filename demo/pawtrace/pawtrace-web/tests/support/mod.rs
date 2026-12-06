@@ -31,13 +31,22 @@ pub async fn seeded() -> Shared {
     let runtime = Arc::new(Runtime::new(&pawtrace::app(), Arc::clone(&store)));
     seed::seed(&runtime, NOW).await.unwrap();
     catch_up(&runtime).await;
+    pawtrace_web::accounts::Accounts::shared().seed_demo_credentials();
+    pawtrace_web::accounts::ensure_staff(&runtime)
+        .await
+        .unwrap();
     runtime
 }
 
 /// Runs the processes until the log is quiet, then catches the projections up: what the
 /// background tasks do in the server.
 pub async fn settle(runtime: &Shared) {
-    driver::settle(runtime, &|| NOW).await.unwrap();
+    // The first pass stamps Payment.Requested at `now`. The second pass is after the
+    // configured delay, still inside the timeout, so the provider answers without sleeping.
+    let now = driver::now_ms();
+    driver::settle(runtime, &|| now).await.unwrap();
+    let due = now + i64::try_from(driver::payment_config().delay_ms).unwrap_or(1_500) + 1;
+    driver::settle(runtime, &move || due).await.unwrap();
     catch_up(runtime).await;
 }
 
@@ -52,10 +61,10 @@ pub fn router(runtime: &Shared) -> Router {
     pawtrace_web::router(Arc::clone(runtime))
 }
 
-/// A page, as the test visitor.
+/// A page, as the test visitor. Back-office URLs also send the seeded admin's cookie.
 pub async fn get(app: &Router, uri: &str) -> (StatusCode, String) {
     let request = Request::get(uri)
-        .header(header::COOKIE, format!("pt_session={VISITOR}"))
+        .header(header::COOKIE, cookies(app, uri).await)
         .body(Body::empty())
         .unwrap();
     send(app, request).await
@@ -76,7 +85,7 @@ pub async fn header_of(app: &Router, uri: &str, name: header::HeaderName) -> Opt
 /// A Datastar `@get` (a table's sort, a lazy panel): answered with a patch.
 pub async fn datastar_get(app: &Router, uri: &str) -> (StatusCode, String) {
     let request = Request::get(uri)
-        .header(header::COOKIE, format!("pt_session={VISITOR}"))
+        .header(header::COOKIE, cookies(app, uri).await)
         .header("datastar-request", "true")
         .body(Body::empty())
         .unwrap();
@@ -86,12 +95,46 @@ pub async fn datastar_get(app: &Router, uri: &str) -> (StatusCode, String) {
 /// A form post from Datastar, as the test visitor.
 pub async fn post(app: &Router, uri: &str, body: &str) -> (StatusCode, String) {
     let request = Request::post(uri)
-        .header(header::COOKIE, format!("pt_session={VISITOR}"))
+        .header(header::COOKIE, cookies(app, uri).await)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header("datastar-request", "true")
         .body(Body::from(body.to_owned()))
         .unwrap();
     send(app, request).await
+}
+
+async fn cookies(app: &Router, uri: &str) -> String {
+    let mut cookie = format!("pt_session={VISITOR}");
+    if uri.starts_with("/admin") && !uri.starts_with("/admin/login") {
+        cookie.push_str("; pt_admin=");
+        cookie.push_str(&admin_token(app).await);
+    }
+    cookie
+}
+
+async fn admin_token(app: &Router) -> String {
+    static TOKEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    if let Some(token) = TOKEN.lock().expect("admin token").clone() {
+        return token;
+    }
+    let request = Request::post("/admin/login")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from("email=sam%40pawtrace.demo&password=demo-admin"))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let raw = response
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    let token = raw
+        .split(';')
+        .next()
+        .and_then(|pair| pair.split_once('='))
+        .map(|(_, value)| value.to_owned())
+        .unwrap_or_default();
+    *TOKEN.lock().expect("admin token") = Some(token.clone());
+    token
 }
 
 async fn send(app: &Router, request: Request<Body>) -> (StatusCode, String) {

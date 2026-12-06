@@ -1,0 +1,163 @@
+// Customer accounts, cart merge, the delayed card provider, and the back office.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { BASE, browser, open } = require('./lib');
+
+const VIDEOS = '/opt/cursor/artifacts';
+
+async function withVideo(name, body) {
+  fs.mkdirSync(VIDEOS, { recursive: true });
+  const b = await browser();
+  const page = await open(b, { videoDir: '/tmp/pawtrace-videos' });
+  let failed = null;
+  try {
+    await body(page);
+  } catch (error) {
+    failed = error;
+  }
+  const video = page.video();
+  // The recording is finished when the context closes, not when the page does.
+  await page.context().close();
+  if (video) {
+    const src = await video.path();
+    const dest = path.join(VIDEOS, `pawtrace-${name}.webm`);
+    fs.copyFileSync(src, dest);
+    console.log(`video ${dest}`);
+  }
+  await b.close();
+  if (failed) throw failed;
+}
+
+async function submitAdd(page, qty) {
+  if (qty) await page.fill('input[name=qty]', String(qty));
+  const answered = page.waitForResponse((r) => r.url().includes('/commands/AddItem'));
+  await page.click('button:has-text("Add to cart")');
+  await answered;
+}
+
+async function addToCart(page, sku) {
+  await page.goto(`${BASE}/products/${sku}`);
+  const badge = page.locator('.cart-count');
+  const before = (await badge.count()) ? Number(await badge.textContent()) : 0;
+  await submitAdd(page);
+  await page.waitForSelector(`.cart-count:has-text("${before + 1}")`);
+}
+
+async function fillCheckout(page, card) {
+  await page.fill('#checkout-name', 'Ada Lovelace');
+  await page.fill('#checkout-email', 'ada@example.com');
+  await page.fill('#checkout-address', '1 Main St');
+  await page.fill('#checkout-city', 'Vancouver');
+  await page.fill('#checkout-postal_code', 'V5L 3X2');
+  await page.fill('#checkout-card_number', card);
+  await page.click('button:has-text("Place order")');
+}
+
+test('a guest checks out and watches the card get approved', { timeout: 60_000 }, () => withVideo('guest-checkout', async (page) => {
+  await addToCart(page, 'SKU-1042');
+  await page.goto(`${BASE}/checkout`);
+  await fillCheckout(page, '4242 4242 4242 4242');
+  await page.waitForURL(/\/orders\/ord_/);
+  await page.waitForSelector('text=Awaiting approval');
+  await page.waitForSelector('text=Your order is paid', { timeout: 20_000 });
+  assert.strictEqual(await page.locator('.cart-count').count(), 0);
+  assert.deepStrictEqual(page.errors, []);
+}));
+
+test('signing up keeps the guest cart, and logging in merges another one', { timeout: 90_000 }, () => withVideo('cart-merge', async (page) => {
+  await addToCart(page, 'SKU-1042');
+  await page.goto(`${BASE}/signup`);
+  const email = `ada.${Date.now()}@example.com`;
+  await page.fill('input[name=name]', 'Ada Lovelace');
+  await page.fill('input[name=email]', email);
+  await page.fill('input[name=password]', 'demo-shopper');
+  await page.click('button:has-text("Create account")');
+  await page.waitForURL(/\/account$/);
+  await page.goto(`${BASE}/cart`);
+  assert.strictEqual(await page.locator('.cart-line').count(), 1, 'sign-up keeps the guest cart');
+
+  await page.goto(`${BASE}/account`);
+  await page.locator('form[action="/logout"] button').click();
+  await page.waitForURL(`${BASE}/`);
+  await addToCart(page, 'SKU-2010');
+  await page.goto(`${BASE}/login`);
+  await page.fill('input[name=email]', email);
+  await page.fill('input[name=password]', 'demo-shopper');
+  await page.click('button:has-text("Log in")');
+  await page.waitForURL(/\/account$/);
+  await page.goto(`${BASE}/cart`);
+  assert.strictEqual(await page.locator('.cart-line').count(), 2, 'login merged the guest line into the account cart');
+
+  await page.goto(`${BASE}/checkout`);
+  await fillCheckout(page, '4242 4242 4242 4242');
+  await page.waitForURL(/\/orders\/ord_/);
+  await page.waitForSelector('text=Your order is paid');
+  await page.goto(`${BASE}/account/orders`);
+  assert.ok(await page.locator('#order-history tbody tr').count() >= 1);
+  assert.deepStrictEqual(page.errors, []);
+}));
+
+test('a declined card shows awaiting approval, then cancels and reopens the cart', { timeout: 60_000 }, () => withVideo('payment-declined', async (page) => {
+  await addToCart(page, 'SKU-4001');
+  await page.goto(`${BASE}/checkout`);
+  await fillCheckout(page, '4000 0000 0000 0002');
+  await page.waitForURL(/\/orders\/ord_/);
+  await page.waitForSelector('text=Awaiting approval');
+  await page.waitForSelector('text=Payment failed, so the order was cancelled');
+  await page.click('a:has-text("Try another card")');
+  await page.waitForSelector('.cart-line');
+  assert.deepStrictEqual(page.errors, []);
+}));
+
+test('an admin sees a pending payment, and support cannot change a price', { timeout: 90_000 }, () => withVideo('admin-roles', async (page) => {
+  await page.goto(`${BASE}/admin`);
+  await page.waitForURL(/\/admin\/login/);
+
+  const shopper = await page.context().newPage();
+  await addToCart(shopper, 'SKU-1042');
+  await shopper.goto(`${BASE}/checkout`);
+  await fillCheckout(shopper, '4242 4242 4242 4242');
+  await shopper.waitForURL(/\/orders\/ord_/);
+  await shopper.waitForSelector('text=Awaiting approval');
+  const orderId = new URL(shopper.url()).pathname.split('/').pop();
+
+  await page.fill('input[name=email]', 'sam@pawtrace.demo');
+  await page.fill('input[name=password]', 'demo-admin');
+  await page.click('button:has-text("Log in")');
+  await page.waitForURL(`${BASE}/admin`);
+  await page.goto(`${BASE}/admin/payments`);
+  await page.waitForSelector(`text=${orderId}`);
+  await shopper.waitForSelector('text=Your order is paid');
+  await page.reload();
+  assert.strictEqual(await page.locator(`text=${orderId}`).count(), 0, 'the pending list drops the order once it settles');
+
+  await page.goto(`${BASE}/admin/orders/${orderId}`);
+  assert.match(await page.locator('section:has(#o-audit)').innerText(), /process:|Paid|Requested|Placed/);
+  // The shopper's live order holds SSE connections. Close it before the next posts.
+  await shopper.close();
+
+  await page.locator('form[action="/admin/logout"] button').click();
+  await page.waitForURL(/\/admin\/login/);
+  await page.fill('input[name=email]', 'jules@pawtrace.demo');
+  await page.fill('input[name=password]', 'demo-support');
+  await page.click('button:has-text("Log in")');
+  await page.waitForURL(/\/admin$/);
+  await page.goto(`${BASE}/admin/inventory/SKU-3002`);
+  const refused = await page.request.post(
+    `${BASE}/admin/forms/products/SKU-3002/commands/ChangePrice`,
+    {
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        'datastar-request': 'true',
+      },
+      data: 'price_cents=3499&_triad_key=deny1&_triad_view=price',
+      timeout: 10_000,
+    },
+  );
+  assert.match(await refused.text(), /Your role cannot do that/);
+  await page.locator('button:has-text("Change price")').click();
+  await page.waitForSelector('.triad-error:has-text("Your role cannot do that")');
+  assert.deepStrictEqual(page.errors, []);
+}));

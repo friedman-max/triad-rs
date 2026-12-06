@@ -96,6 +96,15 @@ impl<A: Aggregate> Scenario<A> {
         self
     }
 
+    /// Sets the tenant (a role, for an app that keeps one in [`Ctx::tenant`]) from the **next**
+    /// `when` on; same placement rules as [`Scenario::at`].
+    #[must_use]
+    pub fn as_tenant(mut self, tenant: impl Into<String>) -> Self {
+        self.record_ctx_placement();
+        self.next_ctx.tenant = Some(tenant.into());
+        self
+    }
+
     fn record_ctx_placement(&mut self) {
         if let Some(step) = self.steps.last() {
             if step.expect.is_empty() {

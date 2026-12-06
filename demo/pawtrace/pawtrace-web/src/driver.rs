@@ -15,7 +15,9 @@ use triad_http::Shared;
 use triad_runtime::{ExecuteOptions, LogRecord, Store};
 use triad_web::Shutdown;
 
-use pawtrace::{cart, customer, follow_up, order, payment, product, purchase_order, supplier};
+use pawtrace::{
+    cart, customer, follow_up, order, payment, product, purchase_order, staff, supplier,
+};
 
 /// The checkpoint name in the store.
 pub const CHECKPOINT: &str = "pawtrace.processes";
@@ -26,6 +28,37 @@ const BATCH: u32 = 200;
 /// How long to sleep when the store cannot notify.
 const POLL_EVERY: Duration = Duration::from_millis(250);
 
+/// Delay, timeout and decline rate for the fake card provider.
+///
+/// `PAWTRACE_PAYMENT_DELAY_MS` (default 1500), `PAWTRACE_PAYMENT_TIMEOUT_MS` (default 20000)
+/// and `PAWTRACE_PAYMENT_DECLINE_BPS` (default 0, so only the 0002 card declines).
+#[derive(Clone, Copy, Debug)]
+pub struct PaymentConfig {
+    /// Milliseconds after the request before a normal card is decided.
+    pub delay_ms: u64,
+    /// Milliseconds after the request before an unanswered charge times out.
+    pub timeout_ms: u64,
+    /// Decline rate for cards other than 4242, 0002 and 0003, in basis points.
+    pub decline_rate_bps: u32,
+}
+
+/// The provider settings from the environment.
+#[must_use]
+pub fn payment_config() -> PaymentConfig {
+    PaymentConfig {
+        delay_ms: env_u64("PAWTRACE_PAYMENT_DELAY_MS", 1_500),
+        timeout_ms: env_u64("PAWTRACE_PAYMENT_TIMEOUT_MS", 20_000),
+        decline_rate_bps: u32::try_from(env_u64("PAWTRACE_PAYMENT_DECLINE_BPS", 0)).unwrap_or(0),
+    }
+}
+
+fn env_u64(name: &str, default: u64) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(default)
+}
+
 /// Runs until `shutdown` fires.
 pub async fn run<S: Store + 'static>(runtime: Shared<S>, shutdown: Shutdown) {
     let processes = pawtrace::processes::all();
@@ -34,10 +67,15 @@ pub async fn run<S: Store + 'static>(runtime: Shared<S>, shutdown: Shutdown) {
         if shutdown.is_triggered() {
             return;
         }
-        match step(&runtime, &processes, &now_ms).await {
-            Ok(n) if n > 0 => continue,
-            Ok(_) => {}
-            Err(error) => tracing::warn!(%error, "process driver could not read the log; retrying"),
+        let config = payment_config();
+        let stepped = step(&runtime, &processes, &now_ms).await;
+        let settled = settle_due(&runtime, &now_ms, &config).await;
+        match (stepped, settled) {
+            (Ok(n), Ok(p)) if n > 0 || p > 0 => continue,
+            (Err(error), _) | (_, Err(error)) => {
+                tracing::warn!(%error, "process driver could not read the log; retrying")
+            }
+            _ => {}
         }
         let wait = async {
             match changes.as_mut() {
@@ -95,8 +133,100 @@ pub async fn settle<S: Store + 'static>(
     clock: &(dyn Fn() -> i64 + Send + Sync),
 ) -> Result<(), triad_runtime::StoreError> {
     let processes = pawtrace::processes::all();
-    while step(runtime, &processes, clock).await? > 0 {}
+    let config = payment_config();
+    loop {
+        let stepped = step(runtime, &processes, clock).await?;
+        let settled = settle_due(runtime, clock, &config).await?;
+        if stepped == 0 && settled == 0 {
+            break;
+        }
+    }
     Ok(())
+}
+
+/// Sends `Settle` for every payment whose delay or timeout has elapsed at `clock`.
+///
+/// The decision is the domain's [`pawtrace::payment::settlement`]; this loop only chooses when
+/// to ask. Tests pass a fixed clock, so nothing sleeps.
+///
+/// # Errors
+/// The store could not be read.
+pub async fn settle_due<S: Store + 'static>(
+    runtime: &Shared<S>,
+    clock: &(dyn Fn() -> i64 + Send + Sync),
+    config: &PaymentConfig,
+) -> Result<usize, triad_runtime::StoreError> {
+    let mut open = std::collections::BTreeSet::new();
+    let mut after = 0;
+    loop {
+        let records = runtime.store().read_all(after, BATCH).await?;
+        let Some(last) = records.last().map(|record| record.position) else {
+            break;
+        };
+        for record in &records {
+            if record.aggregate != payment::Payment::NAME {
+                continue;
+            }
+            match record.event_type.as_str() {
+                "Requested" => {
+                    open.insert(record.stream_id.clone());
+                }
+                "Approved" | "Declined" | "TimedOut" => {
+                    open.remove(&record.stream_id);
+                }
+                _ => {}
+            }
+        }
+        after = last;
+        if records.len() < usize::try_from(BATCH).unwrap_or(usize::MAX) {
+            break;
+        }
+    }
+    let now = clock();
+    let mut settled = 0;
+    for id in open {
+        let Ok(loaded) = runtime.load::<payment::Payment>(&id).await else {
+            continue;
+        };
+        if loaded.state.status != payment::PaymentStatus::Requested {
+            continue;
+        }
+        if matches!(
+            payment::settlement(
+                &loaded.state.card_last4,
+                loaded.state.requested_at,
+                now,
+                config.delay_ms,
+                config.timeout_ms,
+                config.decline_rate_bps,
+            ),
+            payment::Settlement::NotReady
+        ) {
+            continue;
+        }
+        let command = payment::PaymentCommand::Settle(payment::Settle {
+            delay_ms: config.delay_ms,
+            timeout_ms: config.timeout_ms,
+            decline_rate_bps: config.decline_rate_bps,
+        });
+        let mut ctx = Ctx::new(now);
+        ctx.actor = Some("process:payment".into());
+        ctx.tenant = Some("process".into());
+        let key = format!("payment:{id}:{}", loaded.state.requested_at);
+        if runtime
+            .execute_with::<payment::Payment>(
+                &id,
+                &command,
+                &ctx,
+                triad_runtime::ExecuteOptions::idempotent(key),
+            )
+            .await
+            .is_ok()
+        {
+            settled += 1;
+        }
+    }
+    Ok(settled)
 }
 
 /// Milliseconds since the Unix epoch.
@@ -117,6 +247,7 @@ async fn dispatch<S: Store + 'static>(
 ) {
     let mut ctx = Ctx::new(at_ms);
     ctx.actor = Some(format!("process:{process}"));
+    ctx.tenant = Some("process".into());
     ctx.correlation_id.clone_from(&cause.meta.correlation_id);
     ctx.causation_id = Some(cause.event_id.clone());
     ctx.aggregate_id = Some(intent.id.clone());
@@ -134,6 +265,7 @@ async fn dispatch<S: Store + 'static>(
         supplier::Supplier::NAME => {
             exec::<supplier::Supplier, S>(runtime, &intent, &ctx, key).await
         }
+        staff::Staff::NAME => exec::<staff::Staff, S>(runtime, &intent, &ctx, key).await,
         purchase_order::PurchaseOrder::NAME => {
             exec::<purchase_order::PurchaseOrder, S>(runtime, &intent, &ctx, key).await
         }
