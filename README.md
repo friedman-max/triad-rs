@@ -10,6 +10,24 @@
 
 crates.io has **0.1.0**. This repository is **0.2.0** and is not published. MSRV 1.85. [status.md](docs/status.md) is the row-by-row list.
 
+## Principles
+
+The same list, written as decision rules, is in [the agent guide](docs/ai-agent-guide.md#principles).
+
+1. **Keep context close and simple.** Everything about a feature lives in one place, so it is easy to read and reason about. A command's types, rule, route, errors and scenarios sit together.
+2. **Performance.** Stay fast under load. Choose designs that keep the hot path cheap, and measure them.
+3. **Event sourcing when you want it, not when you don't.** Event sourcing is available, not required. Persist current state instead, without rewriting the domain.
+4. **Security.** Secure by default. Callers are authorized and scoped, secrets stay out of the codebase, and the supply chain is audited.
+5. **Flexibility and escape hatches.** The happy path is opinionated. Step off it when a block does not fit.
+6. **Easy local dev and CI/CD.** Getting started and staying green is one command, locally and in CI.
+7. **One source of truth.** The spec, validation, API description, tests and docs come from one definition, so they cannot drift apart.
+8. **AI-first and predictable.** Fixed conventions and explicit types, so an agent or a new human can add a feature by following the pattern.
+9. **Behavior-driven and testable.** Every command ships with its scenarios, and one test command runs them.
+10. **Server-rendered, minimal client code.** The server builds the page. The browser shows HTML and a small amount of script.
+11. **Domain language first.** Name code for the domain and for commands, events, queries, projections and processes, not for request plumbing.
+12. **The compiler catches it.** Mistakes fail at build time, not in production.
+13. **Observable by default.** You can see what the system is doing without bolting on a separate observability stack.
+
 ## Quickstart
 
 Rust 1.85 or newer. No database and no clone. Run this outside any Cargo workspace.

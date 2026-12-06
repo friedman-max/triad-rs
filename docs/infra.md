@@ -127,6 +127,16 @@ What was checked:
 
 The cost estimate, the teardown order and the accepted scanner findings are in [examples/aws-deploy/README.md](../examples/aws-deploy/README.md).
 
+## Web UI in front of a load balancer
+
+`triad-rs-web` sets these on every response. A proxy that replaces them has to keep the same allowances. Details and the form rules are in [web.md](web.md#security).
+
+- **Content security policy.** Scripts come from this origin, and `'unsafe-eval'` stays, because Datastar evaluates `data-*` expressions. Dropping either one blocks the page. The value is `triad_web::CONTENT_SECURITY_POLICY`.
+- **Cross-site requests.** A command POST must send `Datastar-Request: true`. When `Origin` is present it must match `Host`. Anything else is 403. A cross-site form cannot set that header.
+- **HTTP/2.** The web crate enables axum's `http2` feature, so a direct TLS connection can multiplex the page and a live stream. Browsers do not speak cleartext HTTP/2 to the app. This stack's target group is `protocol = "HTTP"` with no `protocol_version`, so the hop from the load balancer to the task is HTTP/1.1. Multiplexing in front of that load balancer is its HTTPS listener, not the crate feature.
+- **Connections per task.** One browser tab holds one server-sent-events connection per live view and one per live query. The process follows the log once and fans the rendered fragment out. Size the task for open tabs, not for one database poll per tab.
+- **Idle timeout.** Live connections send a comment every 15 seconds and set `x-accel-buffering: no`. The ALB idle timeout is 60 seconds when the stack does not set one, which is above that keep-alive. If you lower it, keep it above 15 seconds or the stream drops and the browser reconnects.
+
 ## Security checklist before exposing anything
 
 1. **Add authentication.** Nothing in triad-rs authenticates callers, and `x-actor` is just a header. Use, for example, an ALB with OIDC/Cognito, or middleware in your server.

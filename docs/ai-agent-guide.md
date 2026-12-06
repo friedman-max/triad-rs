@@ -4,6 +4,42 @@ This page is written for **coding agents** (Claude Code, Codex, Cursor and other
 
 Everything here **works today** unless it is marked planned. If a command on this page fails, report it instead of improvising around it.
 
+## Principles
+
+When two principles pull in different directions, prefer the one that keeps the feature easy to reason about, without weakening security or the compiler's guarantees. Performance comes next. Escape hatches exist so the happy path can stay strict.
+
+The short list is also in [README.md](../README.md#principles). Statements stay free of library names. Where each one shows up today is at the end of this section.
+
+1. **Keep context close and simple.** When in doubt, put a command's types, rule, route, errors and scenarios in one place. A feature that is spread across layers is harder for a person and for an agent to change safely.
+2. **Performance.** When in doubt, keep the hot path cheap and measure it. Prefer work on the server, avoid a global bottleneck, and keep a budget for what each page costs the browser.
+3. **Event sourcing when you want it, not when you don't.** When in doubt, keep the domain code the same and choose persistence when the aggregate is registered. Event sourcing is available. It is not required.
+4. **Security.** When in doubt, refuse the request. Callers are authorized and scoped, secrets stay out of the codebase, and the supply chain is audited. Do not trade this away for a shorter demo.
+5. **Flexibility and escape hatches.** When in doubt, keep the happy path strict and leave an escape hatch. Odd routes, the underlying HTTP stack, and pluggable stores stay available so the default does not have to cover every case.
+6. **Easy local dev and CI/CD.** When in doubt, make the local command and the CI command the same. A new app should scaffold and gate quickly.
+7. **One source of truth.** When in doubt, extend the declaration instead of writing a second description. The spec, validation, API description, tests and docs come from that one definition.
+8. **AI-first and predictable.** When in doubt, follow the existing recipe. Fixed conventions and explicit types mean the gate can say exactly what is missing.
+9. **Behavior-driven and testable.** When in doubt, add the scenario first. A command without one fails the gate. The same test command is what CI and agents run.
+10. **Server-rendered, minimal client code.** When in doubt, build the page on the server. The browser displays HTML and a small amount of script. A new screen is a template, not a separate frontend app.
+11. **Domain language first.** When in doubt, use the business's words and the command, event, query, projection and process names. Do not name a rule after the request library that delivers it.
+12. **The compiler catches it.** When in doubt, make the mistake a type error. A renamed field or a new variant should fail the build everywhere it is used, including templates.
+13. **Observable by default.** When in doubt, record what each command did from the first run. A developer should see the log, the projections and health without adding a second stack.
+
+### Where this shows up today
+
+1. **Context close and simple.** [ADR 0005](adr/0005-self-contained-ddd-blocks.md) and `triad_core::blocks`. `examples/bank` is written this way. The long samples are in [design/adr-0005-blocks.md](../design/adr-0005-blocks.md).
+2. **Performance.** [ADR 0001](adr/0001-web-adapter-axum-maud-datastar.md) keeps the UI on the server. [ADR 0002](adr/0002-ordered-log-without-a-global-lock.md) keeps the log ordered without a global lock. The write benchmark has not been re-run since that lock was removed.
+3. **Event sourcing optional.** `Persistence::EventSourced` and `Persistence::StateStored` on `App::aggregate`. The same `decide` and `evolve` run either way. `examples/ledger` and the tutorial are state-stored. `examples/bank` is event-sourced. Switching modes does not migrate existing data. Events still go to the log and the outbox in both modes. There is no mode that skips the log.
+4. **Security.** Authorize and scope hooks on routes, queries and live queries. The web crate sets a content security policy. Secrets guidance is in [infra.md](infra.md). There is no built-in identity system (`x-actor` is unauthenticated). Supply-chain policy is `deny.toml`, `SECURITY.md` and `.github/workflows/supply-chain.yml` (issue #38).
+5. **Flexibility.** `triad_http::endpoint` for health and other odd routes. `Api` is a router you can extend. `Store` is a port (`MemoryStore`, `PostgresStore`). Adapter crates are marked `[package.metadata.triad] role = "adapter"`. The legacy `Aggregate` trait remains for ledger, tasks and dunning through 0.3.
+6. **Easy local dev and CI/CD.** `cargo triad new`, `doctor`, `dev`, and `check` (also `test`). Contributors and CI run `scripts/check.sh`. Docs use `scripts/check-docs.sh`. CI is `.github/workflows/check.yml`.
+7. **One source of truth.** Declarations, the catalog, `cargo triad describe` (including OpenAPI and Mermaid), scenarios and the coverage gate.
+8. **AI-first.** `AGENTS.md`, this guide, `cargo triad describe` / `query` / `check --json --strict`, and the Claude plugin under `plugin/`.
+9. **Behavior-driven.** Every command needs at least one scenario. `cargo triad check` and `cargo triad test` run the same gate. The phrase table is in [design/adr-0005-blocks.md](../design/adr-0005-blocks.md).
+10. **Server-rendered.** [ADR 0001](adr/0001-web-adapter-axum-maud-datastar.md) and [web.md](web.md). Forms are commands. Templates use domain types.
+11. **Domain language.** Block and catalog names follow the domain. See [ADR 0005](adr/0005-self-contained-ddd-blocks.md) and [concepts.md](concepts.md).
+12. **The compiler catches it.** Templates use domain types. `Variants` and `DomainError` derives name variants and error codes. Undeclared behaviour fails the gate and the runtime.
+13. **Observable by default.** `triad.command` and `triad.projection` tracing spans. There is no metrics API. The dev dashboard at `/_triad` is opt-in (`Api::dev_dashboard()`). `bank-web` mounts it only in debug builds, `tasks-server` mounts it in every build, and `bank-server` mounts it when `TRIAD_DEV_DASHBOARD=1`.
+
 **Setup.** This page is for a checkout of the repository. Inside the checkout, the commands below use `-p bank-triad` (or `cargo run -q -p bank-triad --`), which is this tree and does not need a crates.io install. To build an app without cloning, follow [quickstart.md](quickstart.md#1-install-and-create-a-project): `cargo install cargo-triad` is 0.1.0, and that release's `new` writes a git dependency you replace with `version = "=0.1.0"`. `add`, `dev`, `--with`, `describe --openapi` and `mcp` are unreleased (0.2.0). They need `cargo install --git https://github.com/justhamade/triad-rs cargo-triad` and libraries from the same git URL. A 0.1.0 pin cannot compile `add`. See [unreleased.md](unreleased.md). `cargo triad doctor` checks the toolchain and the wiring. A vague idea: [discovery.md](discovery.md). An existing service: [migration.md](migration.md).
 
 ## 1. Orient yourself (read these first, in order)
@@ -104,14 +140,14 @@ command::<Account>("Withdraw")
 
 Register with `bind_aggregate!(Account, AccountCommand, account)` and `App::aggregate::<Account>(...)`. That macro implements the legacy `Aggregate` + `Spec` traits, so the runtime, HTTP and the web UI keep one path. `App::projection_block(account_balance())` installs a projection block (`bind_projection!` implements `Projection`). `App::query(balance())` takes the query block. `App::process(...)` registers a process. Odd routes use `triad_http::endpoint` (bank-server's `/healthz`).
 
-`triad test` is `check`: it runs every behavior. Phrases are the table in ADR 0005 (`command emits`, `command is rejected with`, `event has`, `state has`, `response status is`, `response body has`, `response body is empty`, `sends …`, `sends no commands`). A routed command must mention every status it can return (200 and each rejection's status). A block query must mention 200, plus 404 when it is `by_key`, plus 401 when it has `authorize`.
+`triad test` is `check`: it runs every behavior. Phrases are the table in [design/adr-0005-blocks.md](../design/adr-0005-blocks.md) (`command emits`, `command is rejected with`, `event has`, `state has`, `response status is`, `response body has`, `response body is empty`, `sends …`, `sends no commands`). A routed command must mention every status it can return (200 and each rejection's status). A block query must mention 200, plus 404 when it is `by_key`, plus 401 when it has `authorize`.
 
 Where the code differs from the prototype in the ADR:
 
 - Command names are the serde wire names (`Withdraw`), which are PascalCase. `"withdraw"` fails the existing name gate and would rename `Account.Withdraw`.
 - One `.emits` makes `decide` return that event. A second `.emits` makes `decide` return `Vec<Event>`, checked at run time like undeclared behaviour. `.decide_with_ctx` passes `Ctx`.
 - `events!` / `commands!` build externally tagged newtype enums (same JSON as a struct variant). Bank keeps struct variants so `AccountEvent::Opened { owner, .. }` across the workspace still matches. Stored JSON is unchanged.
-- The legacy trait is not deprecated yet. Ledger, tasks and dunning still use it. Deprecate it once they move.
+- The legacy trait is not deprecated yet. Ledger, tasks and dunning still use it through 0.3. Deprecate it once they move. Do not remove it in 0.2.
 - `App::projection::<T>(lifecycle)` keeps its name. A block uses `App::projection_block`.
 - Query `authorize` takes `HeaderView` and returns `blocks::Problem`, not axum types, so the domain crate stays free of HTTP crates. `Api::query` maps that to problem+json.
 - Command success is HTTP 200. The generic `POST /{base}/{id}/commands` route stays.

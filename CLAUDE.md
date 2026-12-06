@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Read [AGENTS.md](AGENTS.md) first. Its rules and commands apply to Claude Code unchanged.
+Read [AGENTS.md](AGENTS.md) first. Its rules and commands apply to Claude Code unchanged. The principles are in [docs/ai-agent-guide.md](docs/ai-agent-guide.md#principles) and [README.md](README.md#principles).
 
 - **Done** means `scripts/check.sh` exits 0 and prints `ALL CHECKS PASSED`, and `cargo deny --locked check` exits 0. For changes to docs or examples, `scripts/check-docs.sh` must also exit 0.
 - **Install, don't clone, to use triad-rs:** `cargo install cargo-triad`, then `cargo triad new my-app`. The clone is for contributors ([CONTRIBUTING.md](CONTRIBUTING.md)). Vague idea? [docs/discovery.md](docs/discovery.md). Existing service? [docs/migration.md](docs/migration.md).

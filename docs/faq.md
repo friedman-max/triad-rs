@@ -98,6 +98,9 @@ An input does not match the command. In a debug build, the page says which field
 **Commands answer `403`**
 A command must come from Datastar on the same site: the `Datastar-Request: true` header, and an `Origin` that matches `Host`. A plain HTML form post or a cross-site request is refused. Scripts and tests send that header.
 
+**The browser console says the content security policy blocked a script**
+Datastar evaluates `data-*` expressions, so the default policy allows `'unsafe-eval'` and scripts from this origin only (`triad_web::CONTENT_SECURITY_POLICY`). A proxy or a tighter policy that drops either of those stops the page. Do not load the script from a CDN. The file is served by the app.
+
 **The page does not update live**
 The store must support `read_all`. `MemoryStore` and `PostgresStore` both do. Behind a proxy, make sure it does not buffer `text/event-stream`. The app sends `x-accel-buffering: no`, which nginx honours.
 

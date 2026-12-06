@@ -17,6 +17,7 @@ crates.io has 0.1.0. This repository is 0.2.0 and is not published. `new`, `doct
 | Page | For | Time |
 |---|---|---|
 | [concepts.md](concepts.md) | Aggregates, declarations, scenarios, the gate, the catalog, the runtime | 15 min |
+| [ai-agent-guide.md](ai-agent-guide.md#principles) | The thirteen principles, as decision rules | 10 min |
 | [coming-from.md](coming-from.md) | The same ideas under the names used by cqrs-es, Encore, Axon, Marten and Decider | 10 min |
 | [cqrs-comparison.md](cqrs-comparison.md) | Read models, sagas, outbox and upcasting next to Marten, Wolverine and Axon. Section 3 is design, not code | 15 min |
 
@@ -74,6 +75,6 @@ Architecture decision records in [adr/](adr/):
 - [0002](adr/0002-ordered-log-without-a-global-lock.md) is accepted and built. Writers do not take a global log lock. The write benchmark has not been re-run ([bench/README.md](../bench/README.md)).
 - [0003](adr/0003-the-read-side.md) records declared projections, the runner and declared queries. Those are in this repository and unreleased (0.2.0). `Lifecycle::Inline` is refused. Live queries are built (`QueryDecl::live`). See [patterns.md](patterns.md).
 - [0004](adr/0004-migrations.md) sets who migrates what: triad-rs's tables, your tables, projection tables, and why stored events are never rewritten.
-- [0005](adr/0005-self-contained-ddd-blocks.md) proposes self-contained blocks for aggregates, commands, events, projections, queries and processes.
+- [0005](adr/0005-self-contained-ddd-blocks.md) is accepted and built: self-contained blocks for aggregates, commands, events, projections, queries and processes. The long samples are in [design/adr-0005-blocks.md](../design/adr-0005-blocks.md). Ledger, tasks and dunning stay on the legacy trait through 0.3.
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) is how to work on triad-rs itself. [AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md) are the short files agents read.

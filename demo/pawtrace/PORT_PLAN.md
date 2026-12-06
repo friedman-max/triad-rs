@@ -236,9 +236,8 @@ system.
 
 ## 5. New domain work
 
-None of this exists yet. It uses today's `Aggregate` + `Spec` + `Projection` + `QueryDecl`
-API. ADR 0005's blocks are still a proposal; when they land, Pawtrace moves to them with the
-other examples.
+This section is the plan as it was approved. The blocks have landed, and Pawtrace uses them.
+[As built](#as-built) is what shipped. The lists below are that proposal, not the current crates.
 
 | Kind | New |
 |---|---|
@@ -270,7 +269,7 @@ The payment provider is a port with a fake adapter. Card `4242 4242 4242 4242` s
 | 3 | Query params are all required, so a table's sort, filter and page can't be optional | `QueryDecl::optional_param`, or always send defaults (no framework change) |
 | 4 | A query without `by_key` loads every row of its projection | Fine at demo size. Note it in docs/status.md |
 | 5 | No load-at-version, which order replay needs | `Runtime::load_at(id, version)`: ADR 0003 lists it as "small, later". Otherwise fold `load_events` in the web crate |
-| 6 | ADR 0005 process blocks are not built | Use `Policy` + `drive_policy` + a saga aggregate |
+| 6 | ADR 0005 process blocks (landed) | Pawtrace uses `Process` blocks; see [As built](#as-built). `Policy` + `drive_policy` remains for code that has not moved |
 | 7 | `page()` has no head hook (font preloads, `data-theme` on `<html>`) | Put the theme on a wrapper element; add `page_with` only if preloads measurably help |
 | 8 | Funnel steps "Sessions" and "Viewed product" aren't domain events | Either record `ProductViewed` (a write per page view), or start the funnel at "Added to cart" |
 

@@ -4,6 +4,24 @@ triad-rs: a Rust domain model (pure `decide`/`evolve` aggregates, declarations, 
 also the test suite, the coverage gate and a JSON catalog. Full guide: `docs/ai-agent-guide.md`.
 What exists vs what is planned: `docs/status.md` (do not call planned features).
 
+Principles, in order. The decision-rule form is [docs/ai-agent-guide.md](docs/ai-agent-guide.md#principles). The short form is [README.md](README.md#principles).
+
+1. Keep context close and simple.
+2. Performance: keep the hot path cheap, and measure it.
+3. Event sourcing when you want it, not when you don't.
+4. Security by default.
+5. Flexibility and escape hatches.
+6. Easy local dev and CI/CD.
+7. One source of truth.
+8. AI-first and predictable.
+9. Behavior-driven and testable.
+10. Server-rendered, minimal client code.
+11. Domain language first.
+12. The compiler catches it.
+13. Observable by default.
+
+When two of these conflict, prefer the one that keeps the feature easy to reason about, without weakening security or the compiler's guarantees. Performance comes next. Escape hatches exist so the happy path can stay strict.
+
 This file is for working **inside the triad-rs repository**. To build an app, follow
 `docs/quickstart.md`. `cargo install cargo-triad` installs 0.1.0. That release's `new` writes a
 git dependency on this private repository and rejects `--version`. A binary built from this tree

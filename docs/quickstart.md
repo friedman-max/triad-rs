@@ -54,6 +54,8 @@ cargo triad query uncovered_commands
 
 This page's `cargo triad new` is the published 0.1.0 tool, which does not write supply-chain files. A project from this repository's binary does: `deny.toml`, `SECURITY.md`, Dependabot and GitHub Actions. The generated README has the commands. See [unreleased](unreleased.md).
 
+A server-rendered UI is `cargo triad new my-app --with web` from this repository's binary, not from the published 0.1.0 tool. The walk is [web.md](web.md).
+
 On this 0.1.0 tool, `cargo triad add aggregate Invoice` exits 2. The first line is:
 
 ```text

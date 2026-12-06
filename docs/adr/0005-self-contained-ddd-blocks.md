@@ -3,14 +3,15 @@
 - **Status:** Accepted. Implemented in this repository (not published). The builders live in
   `triad_core::blocks` (`aggregate`, `command`, `event`, `projection`, `query`, `process`) and
   `triad_http::endpoint`. `examples/bank` and `examples/bank-web` are written with them.
-  `triad test` runs the same gate as `check`. The legacy `Aggregate` trait stays for ledger,
-  tasks and dunning. Notes on where the code differs from the prototype are in
-  [ai-agent-guide.md](../ai-agent-guide.md#self-contained-blocks).
+  Ledger, tasks and dunning stay on the legacy `Aggregate` trait through 0.3. Deprecate that
+  trait once those examples have moved; do not remove it in 0.2. The long samples and the phrase
+  table are in [design/adr-0005-blocks.md](../../design/adr-0005-blocks.md). Notes on where the
+  code differs from those samples are in [ai-agent-guide.md](../ai-agent-guide.md#self-contained-blocks).
 - **Date:** 2026-12-04
 - **Replaces:** the first draft of this ADR, a generic `endpoint(..)` for every route.
 
 Today one business rule in triad-rs is spread over ten places in one file, plus three more
-files, and its HTTP route is never written down. We will give each DDD concept its own
+files, and its HTTP route is never written down. Each DDD concept has its own
 self-contained block: aggregate, command, event, projection, query and process. Each block
 holds its docs, types, optional route, rules and given/when/then scenarios in one place, the
 way a TriadJS endpoint does, and the gate checks that every rule, rejection and status has a
@@ -20,7 +21,7 @@ scenario.
 
 **The problem.** A TriadJS `endpoint({...})` is one block: path, docs, request and responses,
 handler, scenarios. Its `createPet` is 56 lines in one file. In triad-rs, the closest thing,
-"withdraw from an account over HTTP", looks like this today:
+"withdraw from an account over HTTP", looked like this before the blocks:
 
 | Where | What a reader learns there |
 |---|---|
@@ -30,8 +31,9 @@ handler, scenarios. Its `createPet` is 56 lines in one file. In triad-rs, the cl
 | `examples/bank/tests/spec.rs` | `assert_passes` runs the scenarios |
 | `triad-core` and `triad-http` sources | Where the URL, the body and the status codes come from |
 
-That is about 100 lines over four example files and two framework files, and the route
-(`POST /accounts/{id}/commands`) still isn't written anywhere. The code is split by layer, not
+Bank has since moved onto the blocks. The split below is what this ADR set out to remove.
+That was about 100 lines over four example files and two framework files, and the route
+(`POST /accounts/{id}/commands`) was not written anywhere. The code is split by layer, not
 by behaviour: one `decide` match holds every rule, one `evolve` match every event, and strings
 such as `"account.insufficient_funds"` tie them together. Hand-written routes such as
 `/accounts/{id}/export` get no OpenAPI and no scenarios.
@@ -43,7 +45,10 @@ around `decide` and `evolve` instead.
 ## What
 
 Six blocks, named after the concept each one is. Here is the withdraw command, next to the
-TriadJS original. Both are complete and run as written; the Rust is copied from the prototype.
+TriadJS original. The TriadJS block is shortened from a file that runs. The Rust is the
+prototype's shape, not a sample that compiles: the command name has to be the PascalCase wire
+name (`Withdraw`, not `"withdraw"`), and bank stores `Withdrawn`, not `MoneyWithdrawn`. The
+code that runs is [`examples/bank`](../../examples/bank).
 
 **TriadJS** (`examples/petstore/src/endpoints/pets.ts`, shortened):
 
@@ -145,196 +150,26 @@ pub fn withdraw() -> Command<Account, Withdraw> {
 The route, input, event, rejections and their statuses, the rule, and three scenarios are all
 in this one block. The scenarios are checked against `decide` and over HTTP.
 
+
 ### The six blocks
 
-**1. Aggregate: the consistency boundary.** It owns the state, `evolve`, the invariants and
-the list of its commands. It has no route. A small trait links the state to its event and
-error types.
+One paragraph each. The withdraw command above is the worked example. The other five, in full,
+are in [design/adr-0005-blocks.md](../../design/adr-0005-blocks.md). The code that runs is
+[`examples/bank`](../../examples/bank); it keeps the stored event names (`Opened`, `Deposited`,
+`Withdrawn`).
 
-```rust
-impl Aggregate for Account {
-    const NAME: &'static str = "Account";
-    type Event = AccountEvent;
-    type Error = AccountError;
-}
+1. **Aggregate.** The consistency boundary. It owns the state, `evolve`, the invariants and the
+   list of commands. It has no route.
+2. **Command.** One business rule: the input, what it emits and rejects, `decide`, an optional
+   route, and the scenarios. A command without `.post(..)` has no route.
+3. **Event.** What happened. A payload struct, a version and upcasters. `events!` can build the
+   enum; bank writes the enum by hand so existing patterns still match.
+4. **Projection.** A read model folded from events. `reads` comes from typed `.on::<Event>()`
+   calls. The lifecycle is the one from ADR 0003.
+5. **Query.** A GET over a projection, with authorize, scope and an optional live update.
+6. **Process.** A reaction that sends commands. Anything else (health, export) stays an
+   `endpoint`.
 
-pub fn account() -> AggregateBlock<Account> {
-    account_without_commands()
-        .command(open())
-        .command(deposit())
-        .command(withdraw())
-        .command(flag_for_review())
-}
-
-/// The state rules alone; tests add their own commands.
-pub fn account_without_commands() -> AggregateBlock<Account> {
-    aggregate::<Account>()
-        .doc("A customer's bank account. The balance may go below zero, down to the overdraft limit.")
-        .evolve(|account, event| match event {
-            AccountEvent::AccountOpened(e) => {
-                account.open = true;
-                account.overdraft_limit_cents = e.overdraft_limit_cents as i64;
-            }
-            AccountEvent::MoneyDeposited(e) => account.balance_cents += e.amount_cents.get() as i64,
-            AccountEvent::MoneyWithdrawn(e) => account.balance_cents = e.balance_after_cents,
-            AccountEvent::FlaggedForReview(_) => account.flagged = true,
-        })
-        .invariant(
-            "balance_within_overdraft",
-            "The balance never goes below minus the overdraft limit.",
-            |account| account.balance_cents >= -account.overdraft_limit_cents,
-        )
-        .event(money_deposited())
-}
-```
-
-(`account_without_commands` exists so tests can register their own commands.)
-
-**2. Command: one business rule.** This is the withdraw block above. A command without
-`.post(..)` has no route, like `flagForReview`, which only the process below sends.
-
-**3. Event: what happened.** An event is a plain struct, and `events!` builds the aggregate's
-event enum. An event block adds a version and *upcasters*, which turn a payload stored in an
-old shape into the current one:
-
-```rust
-events! {
-    /// Everything that can happen to an account.
-    pub enum AccountEvent for Account {
-        AccountOpened,
-        MoneyDeposited,
-        MoneyWithdrawn,
-        FlaggedForReview,
-    }
-}
-
-/// Version 1 stored the amount as `cents`; version 2 renamed it to `amount_cents`.
-pub fn money_deposited() -> EventBlock<MoneyDeposited> {
-    event::<MoneyDeposited>()
-        .doc("Money was paid in.")
-        .version(2)
-        .upcast_from(1, |old| Ok(json!({ "amount_cents": old["cents"] })))
-}
-```
-
-**4. Projection: a read model folded from events.** This is the same model as ADR 0003's
-`Projection` trait and `Lifecycle`, but `reads` comes from typed `.on::<Event>()` calls rather
-than strings. (`// …` marks lines left out.)
-
-```rust
-pub fn account_balance() -> Projection<AccountBalance> {
-    projection::<AccountBalance>("AccountBalance")
-        .doc("One row per account: owner, balance, and whether it is flagged for review.")
-        .lifecycle(Lifecycle::Background)
-        .on::<AccountOpened>(|row, e| row.owner = e.owner.clone())
-        .on::<MoneyDeposited>(|row, e| row.balance_cents += e.amount_cents.get() as i64)
-        .on::<MoneyWithdrawn>(|row, e| row.balance_cents = e.balance_after_cents)
-        .on::<FlaggedForReview>(|row, _| row.flagged = true)
-        // … scenarios: given events, then_row("acc-1", AccountBalance { .. })
-```
-
-**5. Query: reads a projection.** This is `QueryDecl` plus `QueryRoute` (with `live()` from
-#33) in one block.
-
-```rust
-pub fn balance() -> Query<AccountBalance> {
-    query::<AccountBalance>("balance")
-        .get("/accounts/{id}/balance")
-        .summary("The balance of one account")
-        .by_key("id")
-        .authorize(|headers| match headers.get("x-user") {
-            Some(_) => Ok(()),
-            None => Err(Problem::unauthorized("send an x-user header")),
-        })
-        .live()
-        // … scenarios for 200, 404 and 401
-```
-
-**6. Process: reacts to events by sending commands**, like the dunning policies.
-
-```rust
-pub fn overdraft_review() -> Process {
-    process("overdraftReview")
-        .doc("Flags an account for review when a withdrawal takes it below zero.")
-        .on::<MoneyWithdrawn>(|event, ctx| {
-            if event.balance_after_cents < 0 {
-                vec![ctx.send::<Account>(
-                    ctx.stream_id(),
-                    FlagForReview {
-                        reason: "overdrawn".into(),
-                    },
-                )]
-            } else {
-                vec![]
-            }
-        })
-        .behaviors(|scenario| {
-            vec![
-                scenario("An overdraft is flagged")
-                    .when_event(
-                        "acc-1",
-                        MoneyWithdrawn {
-                            amount_cents: cents(120),
-                            balance_after_cents: -70,
-                        },
-                    )
-                    .then("sends FlagForReview to Account acc-1"),
-                scenario("A withdrawal that stays above zero is ignored")
-                    .when_event(
-                        "acc-1",
-                        MoneyWithdrawn {
-                            amount_cents: cents(20),
-                            balance_after_cents: 30,
-                        },
-                    )
-                    .then("sends no commands"),
-            ]
-        })
-}
-```
-
-**Plain `endpoint` stays only for odd routes** such as health, export and webhooks, which
-are neither commands nor queries:
-
-```rust
-pub fn healthz() -> Endpoint<()> {
-    endpoint::<()>("healthz")
-        .get("/healthz")
-        .summary("Liveness check")
-        .responds::<200, Health>("The process is up")
-        .handler(|ctx| async move {
-            ctx.respond::<200>().json(Health {
-                status: "ok".into(),
-            })
-        })
-        .behaviors(|scenario| {
-            vec![
-                scenario("The service answers")
-                    .then("response status is 200")
-                    .and(r#"response body has status "ok""#),
-            ]
-        })
-}
-```
-
-**Other DDD ideas fit inside these blocks rather than becoming new ones:**
-
-- **Value objects** are field types. `NonZeroU64` makes a zero amount a 400 before `decide` runs.
-- **Domain services** are pure functions that `decide` calls. Anything doing I/O goes in a
-  process or an endpoint.
-- **Integration events** go out through the existing outbox. Marking an event public comes later.
-- **Snapshots** would be a later option on the aggregate block.
-- **A bounded context** is one `App`, in its own module or crate:
-
-```rust
-pub fn app() -> App {
-    App::new("bank")
-        .aggregate(account::account())
-        .projection(balance::account_balance())
-        .query(balance::balance())
-        .process(review::overdraft_review())
-}
-```
 
 ### Where things live
 
@@ -343,83 +178,46 @@ pub fn app() -> App {
 | aggregate | `account.rs` | state, `evolve`, invariants, events, commands | none | (through its commands) | `App::aggregate` |
 | command | `commands.rs` | input, emits, rejects, `decide` | optional `POST` | decide, state, HTTP | `.command(..)` on the aggregate |
 | event | `events.rs` | payload, version, upcasters | none | (through commands and projections) | `.event(..)` on the aggregate |
-| projection | `balance.rs` | row type, `.on::<Event>` folds, `Lifecycle` | none | rows | `App::projection` |
+| projection | `balance.rs` | row type, `.on::<Event>` folds, `Lifecycle` | none | rows | `App::projection_block` |
 | query | `balance.rs` | route, key, authorize, `live` | `GET` | HTTP | `App::query` |
-| process | `review.rs` | `.on::<Event>` reactions | none | commands sent | `App::process` |
-| endpoint | `health.rs` | anything else | any | HTTP | merged into the router |
+| process | none in bank | `.on::<Event>` reactions | none | commands sent | `App::process` (`triad-core` tests) |
+| endpoint | `bank-server` health | anything else | any | HTTP | `triad_http::endpoint` |
+
 
 ## How it works
 
-### Registering commands without one big `decide`
+Each command keeps its own `decide`. The aggregate block holds the list (`.command(withdraw())`).
+A request picks the command by its route, and a process picks it by its input type. The runtime
+replays the stream through `evolve`, then calls only that block's `decide`.
 
-Each command keeps its own `decide`, and the aggregate block holds the list
-(`.command(withdraw())`). A request picks the command by its route, and a process picks it by
-its input type. The runtime replays the stream through `evolve`, then calls only that block's
-`decide`. There is no central match.
+**The compiler** rejects a forgotten `evolve` arm, an `.emits::<E>()` that is not one of this
+aggregate's events, a `decide` that returns a different event, and a scenario `.when(..)` that
+passes another command's input.
 
-### What checks what
+**The gate** needs a scenario for every command, every event it emits, every declared rejection,
+every projection, and every process. A command with a route also needs every status it can
+return: 200 plus each rejection's status. A query needs 200, plus 404 when it reads by key,
+plus 401 when it has `authorize`. Phrases are the table in
+[design/adr-0005-blocks.md](../../design/adr-0005-blocks.md). A gap reads, for example:
+``Account.Withdraw: no scenario checks `response status is 409` ``.
 
-**The compiler** (all four errors below are real output from the prototype):
+A block is not a `Command` until `.decide` or `.decide_with_ctx`. Registration rejects a
+duplicate command, a route without `{id}`, and a query whose projection is not registered.
+Scenarios fold each event through `evolve` and check the invariants after it.
 
-| Mistake | Error |
-|---|---|
-| `evolve` forgets an event | `non-exhaustive patterns: &AccountEvent::FlaggedForReview(_) not covered` |
-| `.emits::<E>()` names something that is not one of this aggregate's events | ``the trait bound `Health: Event` is not satisfied`` |
-| `decide` returns a different event than `.emits` declared | `mismatched types` |
-| a scenario's `.when(..)` gets another command's input | ``expected `Withdraw`, found `Deposit` `` |
+**At run time**, a rejection that `.rejects(..)` does not list is a 500 and nothing is saved.
+A block that is written but never registered with `.command(..)` is not caught; keeping the
+function private makes that a dead-code warning.
 
-**Checking emitted events against `evolve`.** `.emits::<E>()` only accepts one of the
-aggregate's events, and `evolve` is an exhaustive match on them, so every event a command can
-emit has an `evolve` arm. Scenarios then replay the given and emitted events through `evolve`
-and check the invariants after each one.
+Scenarios run through the domain (`evolve`, then `decide`) and, for a routed command, over the
+route with the same events seeded into an in-memory store. Command, event and state phrases
+check the first run. `response …` phrases check the second.
 
-**Every command is handled by construction.** A block only becomes a `Command` at
-`.decide(..)`, so a command with no rule can't be registered. Registration also rejects a
-duplicate command, a route without `{id}`, a missing `evolve`, and a query with no projection.
-
-**The coverage gate** (`check`) needs a scenario for each of these:
-
-- every command, every event it emits (`command emits MoneyWithdrawn`) and every declared
-  rejection (`command is rejected with insufficient_funds`);
-- for a command with a route, every status it can return: 200 plus each rejection's status;
-- for a query, 200, plus 404 when it reads by key, plus 401 when it has `authorize`;
-- every projection and every process.
-
-A gap reads, for example: ``Account.withdraw: no scenario checks `response status is 409` ``.
-
-**At run time**, a rejection that `.rejects(..)` doesn't list is a 500 and nothing is saved, as
-with today's `UndeclaredBehaviour`. **Not caught:** a block that is written but never added with
-`.command(..)`. Keeping blocks module-private makes that a dead-code warning.
-
-### How scenarios run
-
-`app().assert_passes().await` in one `#[tokio::test]` runs every block's scenarios. A command
-scenario runs twice: once on the domain (`evolve`, then `decide`), and once over its real
-route with the same events seeded into an in-memory store. Phrases about the command, event and
-state check the first run, and `response …` phrases check the second, which tests the HTTP
-mapping. Projections compare rows, queries send the GET, and processes compare the commands
-they send.
-
-| Phrase | Checks |
-|---|---|
-| `command emits <Event>` | `decide` returned that event |
-| `command is rejected with <code>` | the rejection's code (full, or the part after the dot) |
-| `event has <path> <value>` | a field of the emitted event |
-| `state has <path> <value>` | a field of the state afterwards |
-| `response status is <N>` | the status over the route (TriadJS's phrase) |
-| `response body has <path> <value>` | a body field, including `code "<CODE>"` (TriadJS's phrase) |
-| `response body is empty` | no body |
-| `sends <Input> to <Aggregate> <id>` | a process sent that command |
-| `sends no commands` | a process sent nothing |
-
-`<value>` is `"text"`, a number, `true` or `false`. Anything else fails as `Unrecognized
-assertion` and lists the table.
-
-### How it fits what exists
+## How it fits what exists
 
 | Today | With blocks | Breaking? |
 |---|---|---|
-| `Aggregate` trait: `Command`, `decide`, `evolve`, `declaration`, `invariants` | Trait keeps `NAME`, `Id`, `Event`, `Error`. The rest moves into blocks | **Yes**, for new code. The old trait stays supported (one big `decide` = one legacy block) until the examples move |
+| `Aggregate` trait: `Command`, `decide`, `evolve`, `declaration`, `invariants` | Trait keeps `NAME`, `Id`, `Event`, `Error`. The rest moves into blocks | **Yes**, for new code. The old trait stays supported through 0.3 (one big `decide` = one legacy block). Ledger, tasks and dunning still use it |
 | `Declaration`, `CommandDecl`, `EventDecl`, `ErrorDecl` | Generated from the blocks: `emits`, `rejects` (with status), versions, upcasters. The catalog keeps its shape, so `describe`, `/model`, `mcp` and the snapshot keep working | No |
 | `Spec` scenarios (`then_events`, `then_error`) | Command scenarios with phrases, plus HTTP | Old scenarios keep running |
 | `EventDecl::version`, `upcast_from` | The event block, with the same `fn(Value) -> Result<Value, String>` | No |
@@ -447,48 +245,41 @@ assertion` and lists the table.
   outbox and Postgres. Domain logic stays synchronous and free of tokio.
 - **Worse, and accepted:**
   - Mixed events in `given_events([..])` each need `.into()`.
-  - `decide` returns one event type for now (see the open questions).
+  - A second `.emits` changes `decide` from one event to a `Vec`. Callers have to match that shape.
   - A process picks a command by input type, so two commands can't share one input type.
-  - There are two ways to write an aggregate until the old trait is retired, and every example
-    has to move.
+  - There are two ways to write an aggregate until ledger, tasks and dunning move. That is
+    deliberate through 0.3.
   - Odd routes keep `endpoint`'s `ctx.respond::<200>().json(..)` instead of TriadJS's
     `respond[200]`.
 
-## Rollout
+## Decisions
 
-The work starts after [#31](https://github.com/justhamade/triad-rs/pull/31) (docs),
-[#32](https://github.com/justhamade/triad-rs/pull/32) (web shutdown) and
-[#33](https://github.com/justhamade/triad-rs/pull/33) (the rest of the read side) are merged,
-because PR 2 builds on #33's `QueryDecl::live`. Nothing is opened until Justin says yes.
+These were open while the blocks were a proposal. The implementation answered them.
 
-1. **Aggregate, command and event blocks in `triad-core`** (about 2,500–3,000 lines with tests):
-   the builders, `events!` or a derive, catalog generation, the coverage rules in
-   `check --strict`, and the old `Aggregate` trait kept working. The runtime calls a block's
-   `decide` by name.
-2. **Projection, query and process blocks, and the routes** (about 1,500–2,000 lines):
-   builders over the existing `Projection`, `QueryDecl` and `Policy`, per-command routes and
-   OpenAPI in `triad-http`, and the HTTP half of command scenarios.
-3. **`endpoint` for odd routes** (about 1,000 lines): `bank-server`'s export and health routes.
-4. **Examples, docs and scaffold** (about 2,000 lines): `bank`, `tasks`, `ledger`, `dunning` (its
-   two policies become process blocks), the quickstart, the AI agent guide, the plugin skills,
-   and `cargo triad add command`.
+1. **Several events per command.** `.emits` can be called more than once. The first call makes
+   `decide` return that event. A second call makes `decide` return `Vec<Event>`, and each event
+   is checked against the list at run time, the same way undeclared behaviour is.
+2. **Names.** Command names and event names are the serde wire names, PascalCase (`Withdraw`,
+   `Withdrawn`). `"withdraw"` fails the name gate. Keep stored event names. Renaming one needs
+   `upcast_renamed_from`. The withdraw sample above uses `"withdraw"` and `MoneyWithdrawn` to
+   show the shape; bank does not.
+3. **The legacy `Aggregate` trait.** Keep it through 0.3. Ledger, tasks and dunning still use it.
+   Deprecate it once those examples are blocks. Do not remove it in 0.2.
+4. **The generic `POST /{plural}/{id}/commands` route.** Keep it for 0.x. Leave it out of the
+   quickstart. Each command can still declare its own route.
+5. **`events!` and derives.** `events!` builds an externally tagged enum and implements `Event`
+   for each payload. `#[derive(Variants)]` names variants without serializing them.
+   `#[derive(Events)]` was not added. Bank writes the enum by hand so `AccountEvent::Opened { .. }`
+   still matches. Both styles store the same JSON.
+6. **Clock and actor.** `.decide_with_ctx(|state, input, ctx| ..)` exists. Most rules stay on
+   `.decide`, which does not take `Ctx`.
 
-PRs 1 and 2 can be one PR, and 3 and 4 another, if we want two big ones.
+## What landed
 
-**Done when:** every example is written in blocks, `cargo triad check --strict` reports no
-coverage gaps, and `/openapi.json` and `describe` list every route and block.
+[#31](https://github.com/justhamade/triad-rs/pull/31), [#32](https://github.com/justhamade/triad-rs/pull/32)
+and [#33](https://github.com/justhamade/triad-rs/pull/33) have merged. The blocks, the routes and
+the HTTP half of command scenarios are in this repository. `examples/bank` and `examples/bank-web`
+use them. `cargo triad check` runs the scenarios.
 
-## Open questions for the owner
-
-1. **Several events per command:** let `decide` return a list, each listed in `.emits`?
-   **Recommendation:** yes, checked at run time like `UndeclaredBehaviour`.
-2. **Event names:** keep stored names (`Withdrawn`), or rename them (`MoneyWithdrawn`) with an
-   upcaster? **Recommendation:** keep stored names, and use full names in new code.
-3. **The old `Aggregate` trait:** deprecate it in 0.3, or keep it for good?
-   **Recommendation:** keep it through 0.3, and deprecate it once the examples have moved.
-4. **The generic `POST /{plural}/{id}/commands` route:** keep it?
-   **Recommendation:** yes for 0.x, but leave it out of the quickstart.
-5. **`events!` or `#[derive(Events)]`:** **Recommendation:** a derive in `triad-macros`,
-   because rustfmt formats its input.
-6. **Clock and actor:** add `.decide_with_ctx(|account, input, ctx| ..)` as a second form?
-   **Recommendation:** yes, so most rules keep two arguments.
+Still open, and not part of this ADR's rollout: moving ledger, tasks and dunning off the legacy
+trait (decision 3).
