@@ -69,6 +69,12 @@ async fn postgres_lists_streams_and_filters_the_log() {
     assert!(ids.contains(&"state-only"), "{ids:?}");
     let opened = page.iter().find(|row| row.id == first).unwrap();
     assert_eq!(opened.version, 2);
+    assert_eq!(store.stream_version(&aggregate, &first).await.unwrap(), 2);
+    assert_eq!(
+        store.stream_version(&aggregate, "s").await.unwrap(),
+        0,
+        "a substring of a stream id is not that stream"
+    );
     assert_eq!(opened.last_event.as_deref(), Some("Deposited"));
     assert!(opened.updated_at_ms > 0);
 

@@ -158,6 +158,8 @@ struct DetailForm {
     event_type: Option<String>,
     from: Option<String>,
     to: Option<String>,
+    /// Exclusive log position. The next page starts after the last row shown.
+    after: Option<u64>,
 }
 
 async fn stream_detail<S: Store>(
@@ -176,25 +178,54 @@ async fn stream_detail<S: Store>(
         },
         Persistence::EventSourced => (None, 0),
     };
-    let mut filter = LogFilter {
+    let filter = LogFilter {
+        after_position: form.after.unwrap_or(0),
         aggregate: Some(aggregate.clone()),
         stream_id: Some(id.clone()),
         event_type: blank(form.event_type.clone()),
         since_ms: form.from.as_deref().and_then(parse_time),
         until_ms: form.to.as_deref().and_then(parse_time),
-        limit: 200,
+        limit: PAGE + 1,
         ..LogFilter::default()
     };
-    let _ = &mut filter;
     let events = match rt.store().read_filtered(&filter).await {
         Ok(events) => events,
         Err(error) => return store_down(error),
     };
+    let more = events.len() > PAGE as usize;
+    let events: Vec<_> = events.into_iter().take(PAGE as usize).collect();
+    // A state row already has the version. An event-sourced stream reads that one id.
     let version = if version_from_state > 0 {
         version_from_state
     } else {
-        events.last().map(|event| event.stream_version).unwrap_or(0)
+        match rt.store().stream_version(&aggregate, &id).await {
+            Ok(version) => version,
+            Err(error) => return store_down(error),
+        }
     };
+    let waiting = rt.store().gap_wait().map(|(position, waited)| {
+        (
+            position,
+            u64::try_from(waited.as_millis()).unwrap_or(u64::MAX),
+        )
+    });
+    let preserved = view::preserved(&[
+        ("type", form.event_type.as_deref().unwrap_or("")),
+        ("from", form.from.as_deref().unwrap_or("")),
+        ("to", form.to.as_deref().unwrap_or("")),
+    ]);
+    let base = format!(
+        "/_triad/x/streams/{}/{}",
+        view::enc(&aggregate),
+        view::enc(&id)
+    );
+    let more_href = more.then(|| {
+        let after = events
+            .last()
+            .map(|event| event.position)
+            .unwrap_or(filter.after_position);
+        view::with_param(&base, &preserved, "after", &after.to_string())
+    });
     let kinds: Vec<String> = model
         .events
         .iter()
@@ -215,6 +246,8 @@ async fn stream_detail<S: Store>(
         selected_type: form.event_type.as_deref().unwrap_or(""),
         from: form.from.as_deref().unwrap_or(""),
         to: form.to.as_deref().unwrap_or(""),
+        more_href: more_href.as_deref(),
+        waiting,
     })
     .into_response()
 }
@@ -616,10 +649,20 @@ async fn render_log<S: Store>(
     } else {
         "/_triad/x/log"
     };
-    let actor = if let Some(process) = blank(form.process.clone()) {
-        Some(format!("process:{process}"))
+    // A process name is an actor (`process:{name}`). When both filters are set, the process
+    // is the one that is applied, and the actor select is left unset.
+    let process_wins = blank(form.process.clone()).is_some();
+    let actor = if process_wins {
+        form.process
+            .as_ref()
+            .map(|process| format!("process:{process}"))
     } else {
         blank(form.actor.clone())
+    };
+    let shown_actor = if process_wins {
+        ""
+    } else {
+        form.actor.as_deref().unwrap_or("")
     };
     let filter = LogFilter {
         after_position: form.after.unwrap_or(0),
@@ -679,7 +722,7 @@ async fn render_log<S: Store>(
         ("type", form.event_type.as_deref().unwrap_or("")),
         ("aggregate", form.aggregate.as_deref().unwrap_or("")),
         ("stream", form.stream.as_deref().unwrap_or("")),
-        ("actor", form.actor.as_deref().unwrap_or("")),
+        ("actor", shown_actor),
         ("tenant", form.tenant.as_deref().unwrap_or("")),
         ("process", form.process.as_deref().unwrap_or("")),
         ("q", form.q.as_deref().unwrap_or("")),
@@ -738,7 +781,7 @@ async fn render_log<S: Store>(
         selected_type: form.event_type.as_deref().unwrap_or(""),
         selected_aggregate: form.aggregate.as_deref().unwrap_or(""),
         selected_stream: form.stream.as_deref().unwrap_or(""),
-        selected_actor: form.actor.as_deref().unwrap_or(""),
+        selected_actor: shown_actor,
         selected_tenant: form.tenant.as_deref().unwrap_or(""),
         selected_process: form.process.as_deref().unwrap_or(""),
         search: form.q.as_deref().unwrap_or(""),

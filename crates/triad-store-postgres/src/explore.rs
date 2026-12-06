@@ -42,6 +42,32 @@ fn pattern(value: &Option<String>) -> Option<String> {
 }
 
 impl PostgresStore {
+    /// Latest `stream_version` for this exact id. `0` when the log has no such stream.
+    ///
+    /// One indexed read of `(aggregate, stream_id)`. Not the aggregate-wide `DISTINCT ON`
+    /// used by [`Self::streams_page`].
+    pub(crate) async fn one_stream_version(
+        &self,
+        aggregate: &str,
+        id: &str,
+    ) -> Result<u64, StoreError> {
+        let version: Option<i64> = sqlx::query_scalar(
+            "SELECT stream_version FROM triad_log \
+             WHERE aggregate = $1 AND stream_id = $2 \
+             ORDER BY position DESC \
+             LIMIT 1",
+        )
+        .bind(aggregate)
+        .bind(id)
+        .fetch_optional(self.pool())
+        .await
+        .map_err(backend)?;
+        match version {
+            Some(version) => to_u64(version),
+            None => Ok(0),
+        }
+    }
+
     pub(crate) async fn streams_page(
         &self,
         query: &StreamQuery,

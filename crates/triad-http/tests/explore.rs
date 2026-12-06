@@ -133,6 +133,94 @@ async fn a_visitor_reaches_a_stream_and_a_query_without_typing_an_id() {
     assert_eq!(status, StatusCode::OK, "{trace}");
     assert!(trace.contains("/_triad/x/streams/Account/a1"));
     assert!(trace.contains("Opened"));
+
+    let (status, script) = text(&app, "GET", "/_triad/dashboard.js", None).await;
+    assert_eq!(status, StatusCode::OK, "{script}");
+    assert!(
+        script.contains("\"Datastar-Request\": \"true\""),
+        "Try's Send must pass the header WebApp requires"
+    );
+}
+
+#[tokio::test]
+async fn a_long_stream_pages_and_keeps_its_real_version() {
+    let (app, _) = router(true);
+    command(
+        &app,
+        "long",
+        json!({"Open": {"owner": "ada", "overdraft_limit_cents": 0}}),
+    )
+    .await;
+    for _ in 0..51 {
+        command(&app, "long", json!({"Deposit": {"amount_cents": 1}})).await;
+    }
+    let (status, first) = text(&app, "GET", "/_triad/x/streams/Account/long", None).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert!(
+        first.contains("version 52"),
+        "the version is the stream's, not the last row on this page: {first}"
+    );
+    assert!(first.contains("Next page"), "{first}");
+    assert!(
+        !first.contains("<td>52</td>"),
+        "the newest event stays on the next page: {first}"
+    );
+    let next_href = href_of(&first, "Next page");
+    let (status, next) = text(&app, "GET", &next_href, None).await;
+    assert_eq!(status, StatusCode::OK, "{next}");
+    assert!(next.contains("version 52"), "{next}");
+    assert!(next.contains("<td>52</td>"), "{next}");
+}
+
+fn href_of(html: &str, label: &str) -> String {
+    let at = html.find(label).expect("link label");
+    let start = html[..at].rfind("href=\"").expect("href") + 6;
+    let end = start + html[start..].find('"').expect("end of href");
+    html[start..end].replace("&amp;", "&")
+}
+
+#[tokio::test]
+async fn a_process_filter_wins_over_an_actor_filter() {
+    let (app, _) = router(true);
+    command_as(
+        &app,
+        "p1",
+        "ada",
+        json!({"Open": {"owner": "ada", "overdraft_limit_cents": 0}}),
+    )
+    .await;
+    command_as(
+        &app,
+        "p1",
+        "process:billing",
+        json!({"Deposit": {"amount_cents": 1}}),
+    )
+    .await;
+    let (status, page) = text(&app, "GET", "/_triad/x/log?actor=ada&process=billing", None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(page.contains("value=\"billing\" selected"), "{page}");
+    assert!(
+        !page.contains("value=\"ada\" selected"),
+        "the ignored actor filter still looked selected: {page}"
+    );
+    let rows = page.split("id=\"log-rows\"").nth(1).unwrap_or("");
+    assert!(rows.contains("Deposited"), "{rows}");
+    assert!(
+        !rows.contains("Opened"),
+        "ada's event was still listed: {rows}"
+    );
+}
+
+async fn command_as(app: &Router, id: &str, actor: &str, body: serde_json::Value) {
+    let request = Request::builder()
+        .method("POST")
+        .uri(format!("/accounts/{id}/commands"))
+        .header("content-type", "application/json")
+        .header("x-actor", actor)
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
 }
 
 #[tokio::test]

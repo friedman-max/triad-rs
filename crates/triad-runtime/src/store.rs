@@ -399,6 +399,25 @@ pub trait Store: Send + Sync {
         }
     }
 
+    /// Latest version of one stream, or `0` when this store has no such id.
+    ///
+    /// The id is exact. This is not a search of the aggregate. Event-sourced streams report
+    /// the `stream_version` of the latest log row. A state row with no log events reports
+    /// that row's version. The default fails. [`MemoryStore`](crate::MemoryStore) and
+    /// `PostgresStore` implement it.
+    fn stream_version(
+        &self,
+        aggregate: &str,
+        id: &str,
+    ) -> impl Future<Output = Result<u64, StoreError>> + Send {
+        async move {
+            let _ = (aggregate, id);
+            Err(StoreError::Backend(
+                "stream_version is not implemented by this store".into(),
+            ))
+        }
+    }
+
     /// Streams of one aggregate, in stream-id order, one page at a time.
     ///
     /// Includes state-stored streams that have a state row and no log events. The default
@@ -905,6 +924,10 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
         limit: u32,
     ) -> Result<Vec<LogRecord>, StoreError> {
         self.as_ref().read_all(after_position, limit).await
+    }
+
+    async fn stream_version(&self, aggregate: &str, id: &str) -> Result<u64, StoreError> {
+        self.as_ref().stream_version(aggregate, id).await
     }
 
     async fn list_streams(

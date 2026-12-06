@@ -331,6 +331,21 @@ impl Store for MemoryStore {
             .collect())
     }
 
+    async fn stream_version(&self, aggregate: &str, id: &str) -> Result<u64, StoreError> {
+        let inner = self.lock()?;
+        let mut version = inner
+            .states
+            .get(&key(aggregate, id))
+            .map(|(version, _)| *version)
+            .unwrap_or(0);
+        for record in &inner.log {
+            if record.aggregate == aggregate && record.stream_id == id {
+                version = version.max(record.stream_version);
+            }
+        }
+        Ok(version)
+    }
+
     async fn list_streams(&self, query: &StreamQuery) -> Result<Vec<StreamSummary>, StoreError> {
         let inner = self.lock()?;
         let mut by_id: std::collections::BTreeMap<String, StreamSummary> =

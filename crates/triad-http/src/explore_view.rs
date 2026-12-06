@@ -199,6 +199,9 @@ pub struct StreamDetail<'a> {
     pub selected_type: &'a str,
     pub from: &'a str,
     pub to: &'a str,
+    pub more_href: Option<&'a str>,
+    /// Open log hole: position, and how long it has been noticed, in milliseconds.
+    pub waiting: Option<(u64, u64)>,
 }
 
 pub fn stream_detail(detail: &StreamDetail<'_>) -> Markup {
@@ -212,6 +215,8 @@ pub fn stream_detail(detail: &StreamDetail<'_>) -> Markup {
     let selected_type = detail.selected_type;
     let from = detail.from;
     let to = detail.to;
+    let more_href = detail.more_href;
+    let waiting = detail.waiting;
     let base = format!("/_triad/x/streams/{}/{}", enc(aggregate), enc(id));
     page(
         id,
@@ -223,7 +228,12 @@ pub fn stream_detail(detail: &StreamDetail<'_>) -> Markup {
                 (id, None),
             ]))
             h2 { (aggregate) " / " (id) }
-            p class="doc" { (persistence) " · version " (version) }
+            p class="doc" {
+                (persistence) " · version " (version)
+                @if let Some((position, waited_ms)) = waiting {
+                    " · waiting at position " (position) " for " (waited_ms / 1000) "s"
+                }
+            }
             form class="row" method="get" action=(base) data-on:change="el.requestSubmit()" {
                 select name="type" aria-label="Event type" {
                     option value="" selected[selected_type.is_empty()] { "every event type" }
@@ -244,6 +254,9 @@ pub fn stream_detail(detail: &StreamDetail<'_>) -> Markup {
                 p class="doc" { "No events match." }
             } @else {
                 (event_table(events))
+            }
+            @if let Some(more) = more_href {
+                p { a href=(more) { "Next page" } }
             }
         },
     )
@@ -736,7 +749,10 @@ pub fn problem_page(status: u16, detail: &str) -> Markup {
 fn event_table(records: &[LogRecord]) -> Markup {
     html! {
         table {
-            thead { tr { th { "#" } th { "when" } th { "stream" } th { "event" } th { "payload" } } }
+            thead { tr {
+                th { "#" } th { "trace" } th { "when" } th { "stream" }
+                th { "event" } th { "payload" } th { "metadata" }
+            } }
             tbody { (log_rows(records)) }
         }
     }

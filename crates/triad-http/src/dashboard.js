@@ -558,7 +558,7 @@ async function compose(box, agg, name, preset) {
   const out = el("div");
   const send = async () => {
     localStorage.setItem("triad.id." + agg.name, id.value);
-    const headers = { "content-type": "application/json" };
+    const headers = { "content-type": "application/json", "Datastar-Request": "true" };
     if (version.value) headers["x-expected-version"] = version.value;
     if (key.value) headers["idempotency-key"] = key.value;
     let url = `${base}/${enc(id.value)}/commands`;

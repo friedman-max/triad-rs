@@ -35,6 +35,13 @@ async fn lists_streams_without_typing_and_filters_the_log() {
         ["a1", "b1"]
     );
     assert_eq!(page[0].version, 2);
+    assert_eq!(store.stream_version("Account", "a1").await.unwrap(), 2);
+    assert_eq!(
+        store.stream_version("Account", "a").await.unwrap(),
+        0,
+        "a substring of a stream id is not that stream"
+    );
+    assert_eq!(store.stream_version("Ledger", "l1").await.unwrap(), 1);
     assert_eq!(page[0].last_event.as_deref(), Some("Deposited"));
     assert!(page[0].updated_at_ms > 0);
     assert!(page[0].position > 0);

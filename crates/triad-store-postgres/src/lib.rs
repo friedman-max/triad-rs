@@ -1062,6 +1062,10 @@ impl Store for PostgresStore {
         Ok(out)
     }
 
+    async fn stream_version(&self, aggregate: &str, id: &str) -> Result<u64, StoreError> {
+        self.one_stream_version(aggregate, id).await
+    }
+
     async fn list_streams(
         &self,
         query: &triad_runtime::StreamQuery,
