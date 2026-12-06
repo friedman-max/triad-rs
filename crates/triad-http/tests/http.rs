@@ -704,6 +704,125 @@ async fn dev_dashboard_serves_catalog_source_and_nothing_else() {
 }
 
 #[tokio::test]
+async fn dev_dashboard_has_one_guide_and_no_dead_app_links() {
+    let app = api(true);
+    let request = Request::builder()
+        .uri("/_triad")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let html = String::from_utf8_lossy(&response.into_body().collect().await.unwrap().to_bytes())
+        .into_owned();
+    assert!(html.contains("data-tab=\"guide\""));
+    assert!(html.contains("href=\"/_triad/x/guide\""));
+    assert!(
+        !html.contains("data-tab=\"tour\""),
+        "guide and tour are one entry"
+    );
+    assert!(!html.contains("__GUIDE_HREF__"));
+    assert!(!html.contains("__SURFACES__"));
+    assert!(
+        !html.contains("Storefront"),
+        "a plain app has no storefront link"
+    );
+    assert!(
+        !html.contains("Back office"),
+        "a plain app has no back office link"
+    );
+    assert!(!html.contains("aria-label=\"App\""));
+
+    let request = Request::builder()
+        .uri("/_triad/dashboard.js")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let script = String::from_utf8_lossy(&response.into_body().collect().await.unwrap().to_bytes())
+        .into_owned();
+    assert!(script.contains("redirectWalkthrough"));
+
+    let request = Request::builder()
+        .uri("/_triad/x/guide")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let guide = String::from_utf8_lossy(&response.into_body().collect().await.unwrap().to_bytes())
+        .into_owned();
+    assert!(guide.contains("How this app works"));
+    assert!(guide.contains("Account at /accounts"), "{guide}");
+    assert!(guide.contains("id=\"guide\""));
+    assert!(guide.contains("id=\"tour\""));
+    assert!(guide.contains("aria-label=\"Explorer\""));
+    assert!(guide.contains("aria-current=\"page\""));
+    assert!(!guide.contains("Storefront"));
+
+    let request = Request::builder()
+        .uri("/_triad/x/streams")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let streams =
+        String::from_utf8_lossy(&response.into_body().collect().await.unwrap().to_bytes())
+            .into_owned();
+    assert!(streams.contains("href=\"/_triad/x/guide\""));
+    assert!(!streams.contains("Storefront"));
+}
+
+#[tokio::test]
+async fn dev_dashboard_shows_only_the_links_it_was_given() {
+    let rt = Arc::new(Runtime::new(&bank::app(), MemoryStore::new()));
+    let app = Api::new(rt)
+        .aggregate::<Account>()
+        .dev_dashboard()
+        .dashboard_link("/", "Storefront")
+        .dashboard_link("/admin", "Back office")
+        .dashboard_link("https://evil.example", "Off site")
+        .dashboard_link("//evil.example", "Protocol relative")
+        .walkthrough("/_triad/tour")
+        .build();
+
+    let request = Request::builder()
+        .uri("/_triad")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let html = String::from_utf8_lossy(&response.into_body().collect().await.unwrap().to_bytes())
+        .into_owned();
+    assert!(html.contains("href=\"/_triad/tour\""));
+    assert!(html.contains(">Storefront<"));
+    assert!(html.contains(">Back office<"));
+    assert!(!html.contains("evil.example"), "{html}");
+    assert!(!html.contains("data-tab=\"tour\""));
+
+    let request = Request::builder()
+        .uri("/_triad/x/guide")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        response
+            .headers()
+            .get("location")
+            .and_then(|value| value.to_str().ok()),
+        Some("/_triad/tour")
+    );
+
+    let request = Request::builder()
+        .uri("/_triad/x/streams")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let streams =
+        String::from_utf8_lossy(&response.into_body().collect().await.unwrap().to_bytes())
+            .into_owned();
+    assert!(streams.contains("href=\"/_triad/tour\""));
+    assert!(streams.contains(">Storefront<"));
+    assert!(streams.contains(">Back office<"));
+    assert!(!streams.contains("evil.example"));
+}
+
+#[tokio::test]
 async fn dev_dashboard_draws_the_flow() {
     let app = api(true);
     let request = Request::builder()

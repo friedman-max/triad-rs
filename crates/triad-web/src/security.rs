@@ -15,8 +15,8 @@ pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'
      frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 /// [`CONTENT_SECURITY_POLICY`] with same-origin framing allowed (`frame-ancestors 'self'`), for
-/// debug pages the dev dashboard at `/_triad` shows in a frame: the component gallery, a guided
-/// tour. Set it on the response yourself; the layer keeps a policy that is already there.
+/// debug pages the dev dashboard at `/_triad` shows in a frame: the component gallery.
+/// Set it on the response yourself; the layer keeps a policy that is already there.
 pub const FRAMEABLE_CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'unsafe-eval'; \
      style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; \
      frame-ancestors 'self'; base-uri 'self'; form-action 'self'";

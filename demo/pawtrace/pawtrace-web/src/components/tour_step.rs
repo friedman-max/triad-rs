@@ -57,7 +57,7 @@ pub fn tour_step(props: &TourStepProps) -> Markup {
                 @for paragraph in &props.body { p { (prose(paragraph)) } }
                 @if !props.links.is_empty() {
                     ul.tour-links {
-                        @for (label, href) in &props.links { li { a.link href=(href) target="_top" { (label) } } }
+                        @for (label, href) in &props.links { li { a.link href=(href) { (label) } } }
                     }
                 }
             }

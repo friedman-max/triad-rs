@@ -110,7 +110,10 @@ pub fn shop_footer() -> Markup {
                 p { span.logo-text { "Pawtrace" } " is a demo shop for triad-rs. Nothing ships and no card is charged." }
                 nav aria-label="Footer" {
                     a.link.link-subtle href="/admin" { "Back office" }
-                    a.link.link-subtle href="/_triad" { "How it's built" }
+                    // `/_triad` is mounted in debug builds only.
+                    @if cfg!(debug_assertions) {
+                        a.link.link-subtle href="/_triad" { "How it's built" }
+                    }
                 }
             }
         }

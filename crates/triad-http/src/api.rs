@@ -7,7 +7,8 @@ use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query, RawPathParams, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{Html, IntoResponse};
+use axum::middleware::Next;
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -17,6 +18,7 @@ use triad_core::query::HeaderView;
 use triad_core::{Aggregate, Persistence};
 use triad_runtime::{EventMeta, LogRecord, QueryExecError, Store};
 
+use crate::chrome::{ExplorerChrome, is_app_path, surfaces_markup};
 use crate::{AggregateRoute, Problem, Shared, model_routes, problem};
 
 /// Every route of a service in one builder: each aggregate's command and load routes,
@@ -47,6 +49,10 @@ pub struct Api<S> {
     servers: Vec<String>,
     dashboard: bool,
     queries: Vec<MountedQuery>,
+    /// Same-origin links shown in the explorer nav. Empty for an app with no other surface.
+    links: Vec<crate::chrome::DashboardLink>,
+    /// Replaces `/_triad/x/guide` when the app has its own combined walkthrough.
+    walkthrough: Option<String>,
 }
 
 impl<S: Store + 'static> Api<S> {
@@ -61,6 +67,8 @@ impl<S: Store + 'static> Api<S> {
             servers: Vec::new(),
             dashboard: false,
             queries: Vec::new(),
+            links: Vec::new(),
+            walkthrough: None,
         }
     }
 
@@ -173,6 +181,44 @@ impl<S: Store + 'static> Api<S> {
         self
     }
 
+    /// A nav link from the explorer to another surface of this app, such as `/` or `/admin`.
+    ///
+    /// The href has to be a same-origin path. Anything else is ignored, so a plain app that
+    /// never calls this shows no storefront or back-office link. Call it with
+    /// [`dev_dashboard`](Self::dev_dashboard); it does nothing when the dashboard is off.
+    #[must_use]
+    pub fn dashboard_link(mut self, href: impl Into<String>, label: impl Into<String>) -> Self {
+        let href = href.into();
+        let label = label.into();
+        if !is_app_path(&href) {
+            tracing::warn!(href = %href, "dashboard link ignored; href must be a same-origin path");
+            return self;
+        }
+        if label.is_empty() || label.chars().any(char::is_control) {
+            tracing::warn!("dashboard link ignored; the label must be non-empty text");
+            return self;
+        }
+        self.links
+            .push(crate::chrome::DashboardLink { href, label });
+        self
+    }
+
+    /// Where the Guide entry, `/_triad`, `/_triad#guide`, `/_triad#tour` and `/_triad/x/guide` go.
+    ///
+    /// Unset, that place is the guide rendered at `/_triad/x/guide`. An app with its
+    /// own journeys (Pawtrace's `/_triad/tour`) sets this so the guide and the tour are one page.
+    /// The path has to be same-origin. Call it with [`dev_dashboard`](Self::dev_dashboard).
+    #[must_use]
+    pub fn walkthrough(mut self, path: impl Into<String>) -> Self {
+        let path = path.into();
+        if is_app_path(&path) {
+            self.walkthrough = Some(path);
+        } else {
+            tracing::warn!(path = %path, "walkthrough path ignored; it must be a same-origin path");
+        }
+        self
+    }
+
     /// The `(aggregate, base path)` pairs mounted so far.
     #[must_use]
     pub fn mounted(&self) -> &[(String, String)] {
@@ -219,9 +265,17 @@ impl<S: Store + 'static> Api<S> {
             tracing::warn!(
                 "triad dev dashboard is mounted at /_triad; it is unauthenticated, do not deploy it"
             );
+            let guide_href = self
+                .walkthrough
+                .clone()
+                .unwrap_or_else(|| crate::chrome::GUIDE_PATH.to_owned());
             router = router.merge(dashboard_routes::<S>(
                 Arc::new(self.mounted),
                 Arc::new(queries),
+                ExplorerChrome {
+                    guide_href,
+                    surfaces: self.links,
+                },
             ));
         }
         router.with_state(self.runtime)
@@ -453,12 +507,35 @@ const DASHBOARD_JS: &str = include_str!("dashboard.js");
 fn dashboard_routes<S: Store + 'static>(
     mounted: Arc<Vec<(String, String)>>,
     queries: Arc<Vec<MountedQuery>>,
+    chrome: ExplorerChrome,
 ) -> Router<Shared<S>> {
     let explore_mounted = Arc::clone(&mounted);
+    let guide_href = chrome.guide_href.clone();
+    let surfaces = surfaces_markup(&chrome.surfaces);
+    let layered = chrome.clone();
     Router::new()
         .route(
             "/_triad",
-            get(|| async { ([(header::CACHE_CONTROL, "no-store")], Html(DASHBOARD_HTML)) }),
+            get(move || {
+                let guide_href = guide_href.clone();
+                let surfaces = surfaces.clone();
+                async move {
+                    let html = DASHBOARD_HTML
+                        .replace("__GUIDE_HREF__", &guide_href)
+                        .replace("__SURFACES__", &surfaces);
+                    ([(header::CACHE_CONTROL, "no-store")], Html(html))
+                }
+            }),
+        )
+        .route(
+            "/_triad/x/guide",
+            get({
+                let mounted = Arc::clone(&mounted);
+                move |state| {
+                    let mounted = Arc::clone(&mounted);
+                    async move { guide_page(state, mounted).await }
+                }
+            }),
         )
         .route(
             "/_triad/dashboard.js",
@@ -522,6 +599,29 @@ fn dashboard_routes<S: Store + 'static>(
                 ))
             }),
         )
+        .layer(axum::middleware::from_fn(move |request, next: Next| {
+            let chrome = layered.clone();
+            async move { crate::chrome::scope(chrome, next.run(request)).await }
+        }))
+}
+
+async fn guide_page<S: Store>(
+    State(rt): State<Shared<S>>,
+    routes: Arc<Vec<(String, String)>>,
+) -> Response {
+    let chrome = crate::chrome::current();
+    if chrome.guide_href != crate::chrome::GUIDE_PATH {
+        return Redirect::to(&chrome.guide_href).into_response();
+    }
+    let pairs: Vec<(&str, &str)> = routes
+        .iter()
+        .map(|(name, base)| (name.as_str(), base.as_str()))
+        .collect();
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        crate::explore_view::guide_page(rt.catalog(), &pairs),
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]

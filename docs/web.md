@@ -381,11 +381,15 @@ html! {
 ```
 
 Add a test that every region the page names is found, so moving or renaming the code fails the
-build instead of leaving the page wrong. The dev dashboard shows a **Tour** tab when the app
-serves `/_triad/tour`, in a frame: send `FRAMEABLE_CONTENT_SECURITY_POLICY` on those pages,
-because the default policy forbids framing. Mount them in debug builds only.
+build instead of leaving the page wrong. Mount teaching pages in debug builds only. The dev
+dashboard's Guide is one walkthrough at `/_triad/x/guide`. `Api::walkthrough` points that entry
+at the app's own page, and `Api::dashboard_link` adds a nav link only for a path the app has.
+`/_triad#guide` and `/_triad#tour` redirect there. The component gallery is still framed: send
+`FRAMEABLE_CONTENT_SECURITY_POLICY` on `/_triad/components`, because the default policy forbids
+framing.
 
-Pawtrace's guided tour is the worked example: `demo/pawtrace/pawtrace-web/src/tour.rs`.
+Pawtrace's walkthrough is the worked example: `demo/pawtrace/pawtrace-web/src/tour.rs` serves
+`/_triad/tour` in the explorer's nav (the guide, then the journeys), not in the shop header.
 
 ## Writing your own events
 

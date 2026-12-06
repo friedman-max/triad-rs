@@ -14,6 +14,7 @@
 //! headers. [`AggregateRoute::authorize`] is where a real auth layer supplies the [`Ctx`].
 
 mod api;
+mod chrome;
 pub mod code;
 mod endpoint;
 mod explore;
@@ -21,7 +22,9 @@ mod explore_view;
 pub mod flow;
 
 pub use api::{Api, QueryRoute};
+pub use chrome::{DashboardLink, ExplorerChrome};
 pub use endpoint::{Endpoint, EndpointCtx, EndpointResponse, endpoint};
+pub use explore_view::{explorer_banner, guide_body};
 
 use std::marker::PhantomData;
 use std::sync::Arc;

@@ -37,7 +37,7 @@ expression: example.pretty()
     </p>
     <ul class="tour-links">
       <li>
-        <a class="link" href="/products/SKU-1042" target="_top">
+        <a class="link" href="/products/SKU-1042">
           Try it on a product page
         </a>
       </li>

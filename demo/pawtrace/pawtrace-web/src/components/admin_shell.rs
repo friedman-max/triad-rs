@@ -96,6 +96,10 @@ pub fn admin_shell_with(props: &AdminShellProps, body: Markup) -> Markup {
                 }
                 div.side-foot {
                     a.side-link href="/" { (svg(Icon::Store, 18)) span { "View storefront" } }
+                    // The explorer is mounted in debug builds only. A release binary has no `/_triad`.
+                    @if cfg!(debug_assertions) {
+                        a.side-link href="/_triad" { (svg(Icon::Layers, 18)) span { "Explorer" } }
+                    }
                     form method="post" action="/admin/logout" {
                         button.side-link type="submit" { "Log out" }
                     }
@@ -110,10 +114,13 @@ pub fn admin_shell_with(props: &AdminShellProps, body: Markup) -> Markup {
                             "account menu, signed in as {}",
                             if props.who.is_empty() { "Store Admin" } else { &props.who }
                         )),
-                        items: vec![
-                            MenuItem { label: "View storefront".into(), href: "/".into() },
-                            MenuItem { label: "Dev dashboard".into(), href: "/_triad".into() },
-                        ],
+                        items: {
+                            let mut items = vec![MenuItem { label: "View storefront".into(), href: "/".into() }];
+                            if cfg!(debug_assertions) {
+                                items.push(MenuItem { label: "Dev dashboard".into(), href: "/_triad".into() });
+                            }
+                            items
+                        },
                         align_end: true,
                         open: false,
                     }))

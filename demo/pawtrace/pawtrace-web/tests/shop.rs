@@ -212,6 +212,26 @@ async fn the_guided_tour_follows_each_journey_through_real_code() {
     let (status, html) = get(&app, "/_triad/tour").await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("How Pawtrace works"));
+    assert!(
+        html.contains("How this app works"),
+        "the guide is part of the tour"
+    );
+    assert!(html.contains("id=\"guide\""));
+    assert!(html.contains("id=\"tour\""));
+    assert!(
+        html.contains("aria-label=\"Explorer\""),
+        "the tour uses the explorer nav"
+    );
+    assert!(html.contains(">Storefront<"), "{html}");
+    assert!(html.contains(">Back office<"), "{html}");
+    assert!(
+        !html.contains("shop-header"),
+        "no storefront header: {html}"
+    );
+    assert!(
+        !html.contains("shop-footer"),
+        "no storefront footer: {html}"
+    );
     assert_light("/_triad/tour", &html);
 
     for path in pawtrace_web::tour::journey_paths() {
@@ -226,17 +246,17 @@ async fn the_guided_tour_follows_each_journey_through_real_code() {
     let (_, html) = get(&app, "/_triad/tour/declined").await;
     assert!(html.contains("/_triad#trace="), "{html}");
     assert!(
-        html.contains(r#"target="_top""#),
-        "links leave the dashboard's frame"
+        !html.contains("target=\"_top\""),
+        "the tour is the page, not a frame"
     );
 
-    // The dev dashboard frames the tour; the shop itself stays unframeable.
+    // The walkthrough is the explorer, so it is not framed. The shop is not either.
     let policy = |uri| support::header_of(&app, uri, axum::http::header::CONTENT_SECURITY_POLICY);
     assert!(
         policy("/_triad/tour/declined")
             .await
             .unwrap()
-            .contains("frame-ancestors 'self'")
+            .contains("frame-ancestors 'none'")
     );
     assert!(
         policy("/")
@@ -253,4 +273,85 @@ async fn the_guided_tour_follows_each_journey_through_real_code() {
         html.contains(r#"href="/_triad/tour/add-to-cart""#),
         "the drawer links the tour"
     );
+}
+
+#[tokio::test]
+async fn the_storefront_back_office_and_explorer_link_to_each_other() {
+    let app = router(&seeded().await);
+
+    let (status, shop) = get(&app, "/").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        shop.contains(r#"href="/admin""#),
+        "storefront links to the back office"
+    );
+    assert!(
+        shop.contains(r#"href="/_triad""#),
+        "storefront links to the explorer"
+    );
+
+    let (status, admin) = get(&app, "/admin").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        admin.contains(r#"href="/""#),
+        "back office keeps the storefront link"
+    );
+    assert!(admin.contains(">View storefront<"));
+    assert!(
+        admin.contains(r#"href="/_triad""#),
+        "back office links to the explorer"
+    );
+    assert!(admin.contains(">Explorer<"));
+
+    let (status, explorer) = get(&app, "/_triad").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        explorer.contains(r#"href="/_triad/tour""#),
+        "one guide entry, the walkthrough"
+    );
+    assert!(
+        !explorer.contains("data-tab=\"tour\""),
+        "no separate Tour tab"
+    );
+    assert!(explorer.contains(">Storefront<"));
+    assert!(explorer.contains(r#"href="/""#));
+    assert!(explorer.contains(">Back office<"));
+    assert!(explorer.contains(r#"href="/admin""#));
+    assert!(explorer.contains("/_triad/dashboard.js"));
+
+    let (_, js) = get(&app, "/_triad/dashboard.js").await;
+    assert!(
+        js.contains("redirectWalkthrough"),
+        "old #guide and #tour links redirect"
+    );
+
+    let response = {
+        use tower::ServiceExt as _;
+        app.clone()
+            .oneshot(
+                axum::http::Request::get("/_triad/x/guide")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    };
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        response
+            .headers()
+            .get(axum::http::header::LOCATION)
+            .and_then(|v| v.to_str().ok()),
+        Some("/_triad/tour")
+    );
+
+    let (status, streams) = get(&app, "/_triad/x/streams").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(streams.contains("aria-label=\"Explorer\""));
+    assert!(
+        streams.contains(r#"href="/_triad/tour""#),
+        "guide points at the walkthrough"
+    );
+    assert!(streams.contains(">Storefront<"));
+    assert!(streams.contains(">Back office<"));
 }

@@ -85,7 +85,10 @@ pub fn app<S: Store + 'static>(runtime: Shared<S>) -> WebApp<S> {
     let mut api = Api::new(runtime.clone());
     let mut web = web(runtime.clone());
     if cfg!(debug_assertions) {
-        api = api.dev_dashboard();
+        api = api.dev_dashboard().walkthrough(tour::TOUR);
+        for link in tour::surfaces() {
+            api = api.dashboard_link(link.href, link.label);
+        }
         web = web.merge(tour::routes(runtime));
     }
     let api = [
