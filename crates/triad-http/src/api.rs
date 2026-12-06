@@ -18,7 +18,7 @@ use triad_core::query::HeaderView;
 use triad_core::{Aggregate, Persistence};
 use triad_runtime::{EventMeta, LogRecord, QueryExecError, Store};
 
-use crate::chrome::{ExplorerChrome, is_app_path, surfaces_markup};
+use crate::chrome::{ExplorerChrome, is_app_path};
 use crate::{AggregateRoute, Problem, Shared, model_routes, problem};
 
 /// Every route of a service in one builder: each aggregate's command and load routes,
@@ -275,6 +275,8 @@ impl<S: Store + 'static> Api<S> {
                 ExplorerChrome {
                     guide_href,
                     surfaces: self.links,
+                    app: self.runtime.catalog().app.clone(),
+                    components: false,
                 },
             ));
         }
@@ -510,20 +512,26 @@ fn dashboard_routes<S: Store + 'static>(
     chrome: ExplorerChrome,
 ) -> Router<Shared<S>> {
     let explore_mounted = Arc::clone(&mounted);
-    let guide_href = chrome.guide_href.clone();
-    let surfaces = surfaces_markup(&chrome.surfaces);
+    // The same shell as `/_triad/x` and an app's walkthrough; `dashboard.js` fills the trail.
+    let dashboard: Arc<str> = DASHBOARD_HTML
+        .replace("__SHELL_CSS__", crate::shell::SHELL_CSS)
+        .replace(
+            "__SHELL__",
+            &crate::shell::explorer_shell("", crate::shell::Tabs::Explorer, &chrome, &[])
+                .into_string(),
+        )
+        .into();
     let layered = chrome.clone();
     Router::new()
         .route(
             "/_triad",
             get(move || {
-                let guide_href = guide_href.clone();
-                let surfaces = surfaces.clone();
+                let html = Arc::clone(&dashboard);
                 async move {
-                    let html = DASHBOARD_HTML
-                        .replace("__GUIDE_HREF__", &guide_href)
-                        .replace("__SURFACES__", &surfaces);
-                    ([(header::CACHE_CONTROL, "no-store")], Html(html))
+                    (
+                        [(header::CACHE_CONTROL, "no-store")],
+                        Html(html.to_string()),
+                    )
                 }
             }),
         )

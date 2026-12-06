@@ -20,11 +20,13 @@ mod endpoint;
 mod explore;
 mod explore_view;
 pub mod flow;
+mod shell;
 
 pub use api::{Api, QueryRoute};
 pub use chrome::{DashboardLink, ExplorerChrome};
 pub use endpoint::{Endpoint, EndpointCtx, EndpointResponse, endpoint};
 pub use explore_view::{explorer_banner, guide_body};
+pub use shell::{Crumb, SHELL_CSS, Tabs, explorer_shell};
 
 use std::marker::PhantomData;
 use std::sync::Arc;

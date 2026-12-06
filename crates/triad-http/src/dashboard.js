@@ -167,7 +167,7 @@ const processOf = (meta) => meta && meta.actor && meta.actor.startsWith("process
 // The shell: tabs, breadcrumbs with the API url this view reads, and the find box.
 
 function setTab(tab) {
-  for (const a of document.querySelectorAll(".tabs .tab")) {
+  for (const a of document.querySelectorAll(".xtabs .xtab")) {
     if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
 }

@@ -6,22 +6,13 @@
 <link rel="icon" href="/favicon.ico">
 <title>triad dev dashboard</title>
 <style>
-/* triad explorer. Five hues, one meaning each, the same in both themes: event teal, command
-   amber, projection violet, error red, focus blue. Everything else is neutral. Sans for what you
-   read; mono for what you could paste. No web fonts: Geist is used when it is installed. */
+/* triad explorer. The palette, fonts and the header and breadcrumbs are the shared shell
+   (triad_http::SHELL_CSS, on .xchrome). Sans for what you read; mono for what you could paste.
+   No web fonts: Geist is used when it is installed. */
+__SHELL_CSS__
 body{margin:0}
-.app{--mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font:13px/1.45 Geist,system-ui,-apple-system,'Segoe UI',sans-serif;background:var(--bg);color:var(--tx);min-height:100vh;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;
-  --bg:#F5F6F8;--sf:#FFFFFF;--sf2:#F0F2F5;--hv:#EBEEF2;--ln:#E0E4E9;--ln2:#C9D0D8;--tx:#10151B;--tx2:#475260;--tx3:#5F6976;--ev:#0A746B;--evb:rgba(10,116,107,.08);--cm:#955400;--cmb:rgba(149,84,0,.08);--pj:#6145C6;--pjb:rgba(97,69,198,.08);--er:#C02E28;--erb:rgba(192,46,40,.07);--fc:#1D63D6;--fcb:rgba(29,99,214,.08);--jk:#28579E;--js:#2F6A14;color-scheme:light}
-@media (prefers-color-scheme:dark){.app{--bg:#0B0E12;--sf:#11151A;--sf2:#161B21;--hv:#1A2028;--ln:#222932;--ln2:#323B46;--tx:#E7EBF0;--tx2:#A9B3BE;--tx3:#808B97;--ev:#46C3B5;--evb:rgba(70,195,181,.12);--cm:#E3A54A;--cmb:rgba(227,165,74,.12);--pj:#AE98F4;--pjb:rgba(174,152,244,.13);--er:#F26F67;--erb:rgba(242,111,103,.12);--fc:#62AAFF;--fcb:rgba(98,170,255,.12);--jk:#93B8EA;--js:#B4D98C;color-scheme:dark}}
-.app *{box-sizing:border-box}.app a{color:inherit;text-decoration:none}.app button,.app select{font:inherit;color:inherit}.mono{font-family:var(--mono)}.app .q{color:var(--tx3)}.app .q2{color:var(--tx2)}.app .ev{color:var(--ev)}.app .cm{color:var(--cm)}.app .pj{color:var(--pj)}.app .er{color:var(--er)}.app .fc{color:var(--fc)}.b{font-weight:600}
-.app :focus-visible{outline:2px solid var(--fc);outline-offset:1px;border-radius:3px}.app ::selection{background:var(--fcb)}.lk{text-decoration:underline;text-decoration-color:var(--ln2);text-underline-offset:3px;cursor:pointer}.app .lk:hover{color:var(--fc);text-decoration-color:currentColor}
-.app [hidden]{display:none!important}
-.top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:0 16px;min-height:46px;background:var(--sf);border-bottom:1px solid var(--ln)}.wm{display:flex;align-items:center;gap:7px;font:600 14px var(--mono);letter-spacing:-.02em}.appn{font:12px var(--mono);color:var(--tx2);padding:1px 7px;border:1px solid var(--ln);border-radius:4px}
-.tabs{display:flex;align-self:stretch;flex-wrap:wrap}.tab{display:flex;align-items:center;padding:0 10px;color:var(--tx2);border-bottom:2px solid transparent;margin-bottom:-1px;min-height:46px}.tab:hover{color:var(--tx)}.tab[aria-current=page]{color:var(--tx);border-color:var(--fc);font-weight:600}
-.surfaces{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.surfaces a{font-size:12px;color:var(--tx2);border:1px solid var(--ln);border-radius:999px;padding:2px 8px}.surfaces a:hover{color:var(--tx);border-color:var(--ln2)}
-.find{flex:1 1 220px;max-width:420px;margin-left:auto;display:flex;align-items:center;gap:8px;height:30px;padding:0 8px 0 10px;background:var(--bg);border:1px solid var(--ln2);border-radius:6px;color:var(--tx3)}.find:focus-within{border-color:var(--fc)}.find input{flex:1;min-width:0;border:0;background:none;outline:0;color:var(--tx);font:12px var(--mono)}.find input::placeholder{color:var(--tx3)}.kbd{font:10.5px var(--mono);color:var(--tx3);border:1px solid var(--ln);border-radius:3px;padding:0 5px}
-.dev{font:11px var(--mono);color:var(--tx3);display:flex;align-items:center;gap:6px;white-space:nowrap}.dev i{width:6px;height:6px;border-radius:50%;border:1.5px solid var(--tx3)}
-.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:0 16px;min-height:34px;border-bottom:1px solid var(--ln);color:var(--tx3);font-size:12px}.crumbs .sep{color:var(--ln2)}.crumbs .cur{color:var(--tx)}.crumbs .url{margin-left:auto;font:11px var(--mono)}
+.app{min-height:100vh}
+.mono{font-family:var(--mono)}.app .q{color:var(--tx3)}.app .q2{color:var(--tx2)}.app .ev{color:var(--ev)}.app .cm{color:var(--cm)}.app .pj{color:var(--pj)}.app .er{color:var(--er)}.app .fc{color:var(--fc)}.b{font-weight:600}
 .page{padding:16px 20px 48px}.hd{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}h1{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em}h2{margin:0;font-size:13px;font-weight:600}h3{margin:18px 0 8px;font-size:12.5px;font-weight:600}.lbl{font-size:11px;color:var(--tx3);margin-bottom:6px}p.doc{margin:4px 0 14px;color:var(--tx3);max-width:72em}
 .btn{height:28px;padding:0 10px;border:1px solid var(--ln2);background:var(--sf);border-radius:5px;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.btn:hover{background:var(--hv)}.btn.pri{background:var(--fc);border-color:var(--fc);color:var(--bg);font-weight:600}.btn.sm{height:24px;padding:0 8px;font-size:11px}.btn:disabled{opacity:.45;cursor:default}
 .inp{height:28px;padding:0 8px;border:1px solid var(--ln2);background:var(--bg);color:var(--tx);border-radius:5px;font:12px var(--mono);outline:0}.inp:focus{border-color:var(--fc)}.inp::placeholder{color:var(--tx3)}textarea.inp{height:auto;min-height:9rem;width:100%;padding:8px;line-height:1.5}
@@ -63,30 +54,12 @@ pre.code{white-space:pre;overflow-x:auto;padding:10px 12px;border-radius:6px;bac
 iframe.gallery{width:100%;height:calc(100vh - 8rem);border:1px solid var(--ln);border-radius:8px;background:#fff}
 .split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(320px,1fr);gap:16px}
 @media (prefers-reduced-motion:reduce){.app *{animation:none!important;transition:none!important}}
-@media (max-width:1180px){.tab{padding:0 7px}.side{display:none!important}.fbar{display:flex!important}.wide-only{display:none!important}.split,.tld,.xd{grid-template-columns:minmax(0,1fr)!important}.lv,.ql{grid-template-columns:minmax(0,1fr)}.flow4{grid-template-columns:repeat(2,minmax(0,1fr))}.tn,.trh{grid-template-columns:minmax(0,1fr) 160px}}
+@media (max-width:1180px){.side{display:none!important}.fbar{display:flex!important}.wide-only{display:none!important}.split,.tld,.xd{grid-template-columns:minmax(0,1fr)!important}.lv,.ql{grid-template-columns:minmax(0,1fr)}.flow4{grid-template-columns:repeat(2,minmax(0,1fr))}.tn,.trh{grid-template-columns:minmax(0,1fr) 160px}}
 </style>
 </head>
 <body>
-<div class="app">
-<header class="top">
-  <a class="wm" href="__GUIDE_HREF__"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M8.2 5.6 4.7 11.6M9.8 5.6l3.5 6M6 13.6h6" stroke="currentColor" stroke-width="1.2" opacity=".5"></path><circle cx="9" cy="3.6" r="2.2" fill="var(--fc)"></circle><circle cx="3.6" cy="13.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.4"></circle><circle cx="14.4" cy="13.6" r="2.1" fill="none" stroke="currentColor" stroke-width="1.4"></circle></svg>triad</a>
-  <span class="appn" id="title" title="App mounted at /_triad">app</span>
-  <nav class="tabs" aria-label="Explorer">
-    <a class="tab" data-tab="guide" href="__GUIDE_HREF__">Guide</a>
-    <a class="tab" data-tab="model" href="#model">Model</a>
-    <a class="tab" data-tab="queries" href="#queries">Queries</a>
-    <a class="tab" data-tab="projections" href="#projections">Projections</a>
-    <a class="tab" data-tab="streams" href="#streams">Streams</a>
-    <a class="tab" data-tab="events" href="#events">Events</a>
-    <a class="tab" data-tab="log" href="#log">Log</a>
-    <a class="tab" data-tab="trace" href="#trace">Trace</a>
-    <a class="tab" data-tab="components" href="#components" id="components-tab" hidden>Components</a>
-  </nav>
-  __SURFACES__
-  <form class="find" id="find" role="search"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg><input id="find-input" aria-label="Find a stream id, event id, log position or correlation id" placeholder="stream id, event id, #position, correlation"><span class="kbd">Enter</span></form>
-  <span class="dev" title="Mounted on a developer machine only; no authentication"><i></i>dev only<span class="wide-only">&#160;· unauthenticated</span></span>
-</header>
-<nav class="crumbs" aria-label="Breadcrumb" id="crumbs"></nav>
+<div class="app xchrome">
+__SHELL__
 <main class="page" id="view"></main>
 </div>
 <script src="/_triad/dashboard.js" defer></script>

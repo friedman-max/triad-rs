@@ -393,7 +393,8 @@ at the app's own page, and `Api::dashboard_link` adds a nav link only for a path
 framing.
 
 Pawtrace's walkthrough is the worked example: `demo/pawtrace/pawtrace-web/src/tour.rs` serves
-`/_triad/tour` in the explorer's nav (the guide, then the journeys), not in the shop header.
+`/_triad/tour` (the guide, then the journeys) under `triad_http::explorer_banner`: the same
+header and `Explorer / Tour` breadcrumbs as every other `/_triad` page, not the shop header.
 
 ## Writing your own events
 

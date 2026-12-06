@@ -70,6 +70,18 @@ pub async fn get(app: &Router, uri: &str) -> (StatusCode, String) {
     send(app, request).await
 }
 
+/// A page, as the test visitor with the theme cookie set to `theme` (`light`, `dark`, `system`).
+pub async fn get_themed(app: &Router, uri: &str, theme: &str) -> (StatusCode, String) {
+    let request = Request::get(uri)
+        .header(
+            header::COOKIE,
+            format!("{}; pt_theme={theme}", cookies(app, uri).await),
+        )
+        .body(Body::empty())
+        .unwrap();
+    send(app, request).await
+}
+
 /// A response header, as the test visitor sees it.
 pub async fn header_of(app: &Router, uri: &str, name: header::HeaderName) -> Option<String> {
     use tower::ServiceExt as _;

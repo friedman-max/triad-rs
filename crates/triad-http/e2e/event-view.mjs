@@ -92,6 +92,7 @@ const document = {
     walk(body, (node) => { if (node.attrs && node.attrs.id === id) found = node; });
     return found;
   },
+  querySelector: () => null,
   querySelectorAll: () => [],
 };
 const hashListeners = [];

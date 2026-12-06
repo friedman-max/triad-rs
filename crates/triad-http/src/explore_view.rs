@@ -5,6 +5,8 @@ use serde_json::Value;
 use triad_core::catalog::Catalog;
 use triad_runtime::{LogBucket, LogRecord, StreamSummary};
 
+use crate::shell::{Crumb, SHELL_CSS, Tabs, explorer_shell};
+
 const STYLE: &str = r#"
 :root { color-scheme: light dark; --fg:#1d1d1f; --muted:#6e6e73; --bg:#fff; --panel:#f5f5f7;
   --line:#d2d2d7; --accent:#0a66c2; --ok:#1a7f37; --err:#cf222e; }
@@ -14,13 +16,6 @@ const STYLE: &str = r#"
 }
 * { box-sizing: border-box; }
 body { margin:0; font:14px/1.45 system-ui,sans-serif; color:var(--fg); background:var(--bg); }
-header { display:flex; gap:1rem; align-items:center; flex-wrap:wrap; padding:.75rem 1.25rem;
-  border-bottom:1px solid var(--line); }
-header h1, header .brand { font-size:1rem; margin:0; font-weight:600; }
-header .warn { color:var(--err); font-size:.8rem; }
-nav a, nav span.tab { padding:.25rem .5rem; color:var(--muted); text-decoration:none;
-  border-bottom:2px solid transparent; }
-nav a.on { color:var(--fg); border-color:var(--accent); }
 main { padding:1rem 1.25rem 2rem; }
 h2 { margin:0 0 .25rem; font-size:1.15rem; }
 p.doc, .doc { color:var(--muted); }
@@ -35,8 +30,6 @@ input, select, textarea { background:var(--bg); color:var(--fg); border:1px soli
   border-radius:6px; padding:.35rem .5rem; }
 button, .go { background:var(--accent); color:#fff; border:0; border-radius:6px; padding:.4rem .8rem;
   cursor:pointer; font:inherit; text-decoration:none; display:inline-block; }
-.crumbs { font-size:.85rem; color:var(--muted); margin:0 0 .75rem; }
-.crumbs a { text-decoration:none; }
 .chip { display:inline-block; padding:0 .4rem; margin:0 .2rem .2rem 0; border-radius:999px;
   border:1px solid var(--line); font-size:.78rem; text-decoration:none; color:inherit; }
 .chip.on { border-color:var(--accent); color:var(--accent); }
@@ -50,7 +43,6 @@ details > summary { cursor:pointer; color:var(--accent); }
 .tree { list-style:none; padding:0; margin:0; }
 .tree li { border-left:2px solid var(--line); padding:.35rem 0 .35rem .75rem; }
 .tree li.focus { border-left-color:var(--accent); background:var(--panel); }
-.finder input { min-width:16rem; }
 .walkthrough { display:grid; gap:.75rem; margin:0 0 1.5rem; }
 .walkthrough ol { list-style:decimal; padding-left:1.25rem; display:grid; gap:.85rem; margin:0; }
 .walkthrough li h3 { font-size:1rem; margin:0; }
@@ -60,27 +52,28 @@ details > summary { cursor:pointer; color:var(--accent); }
 @media (prefers-color-scheme: dark) { .tour-flow { --flow-on:#1e3a8a; } }
 "#;
 
-const TABS: &[(&str, &str, &str)] = &[
-    ("guide", "Guide", crate::chrome::GUIDE_PATH),
-    ("model", "Model", "/_triad#model"),
-    ("queries", "Queries", "/_triad/x/queries"),
-    ("projections", "Projections", "/_triad/x/projections"),
-    ("streams", "Streams", "/_triad/x/streams"),
-    ("events", "Events", "/_triad/x/events"),
-    ("log", "Log", "/_triad/x/log"),
-    ("trace", "Trace", "/_triad/x/trace"),
-];
-
-pub fn page(title: &str, active: &str, body: Markup) -> Markup {
-    document(title, active, &crate::chrome::current(), body)
+/// A `/_triad/x` page: the explorer shell with `crumbs` after `Explorer`, then `body`.
+pub fn page(title: &str, active: &str, crumbs: &[Crumb<'_>], body: Markup) -> Markup {
+    document(title, active, &crate::chrome::current(), crumbs, body)
 }
 
-/// The explorer bar, with the styles an app page needs when it does not use [`page`].
+/// The explorer shell for an app's own page (Pawtrace's walkthrough), with the styles it needs.
+///
+/// It is the same header and `Explorer / ...` trail as `/_triad` and the `/_triad/x` pages, and
+/// its tabs open the hash explorer. `crumbs` follow `Explorer`; the last one is this page.
 #[must_use]
-pub fn explorer_banner(active: &str, chrome: &crate::chrome::ExplorerChrome) -> Markup {
+pub fn explorer_banner(
+    active: &str,
+    chrome: &crate::chrome::ExplorerChrome,
+    crumbs: &[Crumb<'_>],
+) -> Markup {
     html! {
-        style { (PreEscaped(crate::chrome::BANNER_CSS)) (PreEscaped(crate::flow::CSS)) }
-        (explorer_header(active, chrome))
+        style {
+            (PreEscaped(SHELL_CSS))
+            (PreEscaped(crate::chrome::BANNER_CSS))
+            (PreEscaped(crate::flow::CSS))
+        }
+        (explorer_shell(active, Tabs::Explorer, chrome, crumbs))
     }
 }
 
@@ -121,8 +114,8 @@ pub fn guide_page(catalog: &Catalog, routes: &[(&str, &str)]) -> Markup {
     page(
         "Guide",
         "guide",
+        &[("Guide", None)],
         html! {
-            (crumbs(&[("Guide", None)]))
             (guide_body_with(catalog, routes))
             section class="walkthrough" id="tour" {
                 h2 { "Tour" }
@@ -144,6 +137,7 @@ fn document(
     title: &str,
     active: &str,
     chrome: &crate::chrome::ExplorerChrome,
+    crumbs: &[Crumb<'_>],
     body: Markup,
 ) -> Markup {
     html! {
@@ -155,43 +149,13 @@ fn document(
                 // The app's icon, when it serves one (`WebApp::favicon` does).
                 link rel="icon" href="/favicon.ico";
                 title { "triad · " (title) }
-                style { (PreEscaped(STYLE)) (PreEscaped(crate::flow::CSS)) }
+                style { (PreEscaped(STYLE)) (PreEscaped(SHELL_CSS)) (PreEscaped(crate::flow::CSS)) }
                 script type="module" src="/_triad/datastar-1.0.4.js" {}
             }
             body {
-                (explorer_header(active, chrome))
+                (explorer_shell(active, Tabs::Pages, chrome, crumbs))
                 main { (body) }
             }
-        }
-    }
-}
-
-fn explorer_header(active: &str, chrome: &crate::chrome::ExplorerChrome) -> Markup {
-    let guide = chrome.guide_href.as_str();
-    html! {
-        header class="xshell" {
-            p class="brand" { a href=(guide) { "triad" } }
-            nav aria-label="Explorer" {
-                @for (id, label, fallback) in TABS {
-                    @let href = if *id == "guide" { guide } else { *fallback };
-                    @let on = *id == active;
-                    a href=(href) class=(if on { "on" } else { "" }) aria-current=[on.then_some("page")] { (label) }
-                }
-            }
-            @if chrome.surfaces.iter().any(|link| crate::chrome::is_app_path(&link.href)) {
-                nav aria-label="App" {
-                    @for link in &chrome.surfaces {
-                        @if crate::chrome::is_app_path(&link.href) {
-                            a href=(link.href) { (link.label) }
-                        }
-                    }
-                }
-            }
-            form class="finder row" method="get" action="/_triad/x/find" {
-                input name="q" placeholder="stream, event, position, correlation";
-                button { "Find" }
-            }
-            span class="warn" { "dev only: unauthenticated" }
         }
     }
 }
@@ -285,28 +249,12 @@ fn in_this_app(catalog: &Catalog, routes: &[(&str, &str)], stage: crate::flow::S
     }
 }
 
-pub fn crumbs(parts: &[(&str, Option<&str>)]) -> Markup {
-    html! {
-        p class="crumbs" {
-            a href="/_triad/x/streams" { "Explorer" }
-            @for (label, href) in parts {
-                " / "
-                @if let Some(href) = href {
-                    a href=(href) { (label) }
-                } @else {
-                    (label)
-                }
-            }
-        }
-    }
-}
-
 pub fn streams_home(catalog: &Catalog) -> Markup {
     page(
         "Streams",
         "streams",
+        &[("Streams", None)],
         html! {
-            (crumbs(&[("Streams", None)]))
             h2 { "Streams" }
             p class="doc" { "Pick an aggregate. Its streams are listed from the store; you do not type an id." }
             ul {
@@ -336,11 +284,8 @@ pub fn stream_list(aggregate: &str, search: &str, rows: &[StreamSummary], more: 
     page(
         aggregate,
         "streams",
+        &[("Streams", Some("/_triad/x/streams")), (aggregate, None)],
         html! {
-            (crumbs(&[
-                ("Streams", Some("/_triad/x/streams")),
-                (aggregate, None),
-            ]))
             h2 { (aggregate) }
             p class="doc" { "Id, version, last event and when it was recorded. Sorted by id." }
             form class="row" method="get" data-on:change="el.requestSubmit()" {
@@ -411,12 +356,15 @@ pub fn stream_detail(detail: &StreamDetail<'_>) -> Markup {
     page(
         id,
         "streams",
+        &[
+            ("Streams", Some("/_triad/x/streams")),
+            (
+                aggregate,
+                Some(&format!("/_triad/x/streams/{}", enc(aggregate))),
+            ),
+            (id, None),
+        ],
         html! {
-            (crumbs(&[
-                ("Streams", Some("/_triad/x/streams")),
-                (aggregate, Some(&format!("/_triad/x/streams/{}", enc(aggregate)))),
-                (id, None),
-            ]))
             h2 { (aggregate) " / " (id) }
             p class="doc" {
                 (persistence) " · version " (version)
@@ -456,8 +404,8 @@ pub fn queries_home(catalog: &Catalog) -> Markup {
     page(
         "Queries",
         "queries",
+        &[("Queries", None)],
         html! {
-            (crumbs(&[("Queries", None)]))
             h2 { "Queries" }
             p class="doc" { "Each query is declared. Parameters that are ids are a picker." }
             @if catalog.queries.is_empty() {
@@ -499,8 +447,8 @@ pub fn query_page(
     page(
         name,
         "queries",
+        &[("Queries", Some("/_triad/x/queries")), (name, None)],
         html! {
-            (crumbs(&[("Queries", Some("/_triad/x/queries")), (name, None)]))
             h2 { (name) }
             @if !doc.is_empty() { p class="doc" { (doc) } }
             p { code { "GET " (route) } }
@@ -556,8 +504,8 @@ pub fn projections_page(rows: &[Value]) -> Markup {
     page(
         "Projections",
         "projections",
+        &[("Projections", None)],
         html! {
-            (crumbs(&[("Projections", None)]))
             h2 { "Projections" }
             p class="doc" { "Position, lag, the runner that holds the projection, events set aside, and leftover versions." }
             @if rows.is_empty() {
@@ -611,11 +559,8 @@ pub fn projection_rows_page(
     page(
         name,
         "projections",
+        &[("Projections", Some("/_triad/x/projections")), (name, None)],
         html! {
-            (crumbs(&[
-                ("Projections", Some("/_triad/x/projections")),
-                (name, None),
-            ]))
             h2 { (name) }
             p class="doc" { "Version " (version) ". Row keys link to the stream when the projection reads one aggregate." }
             form class="row" method="get" data-on:change="el.requestSubmit()" {
@@ -686,8 +631,8 @@ pub fn log_page(view: &LogView<'_>) -> Markup {
     page(
         view.title,
         view.active,
+        &[(view.title, None)],
         html! {
-            (crumbs(&[(view.title, None)]))
             h2 { (view.title) }
             p class="doc" {
                 "Head " (view.head) " · projection lag " (view.lag)
@@ -782,8 +727,11 @@ pub fn event_page(record: &LogRecord, caused: &[LogRecord], note: &Value) -> Mar
     page(
         &record.event_id,
         "events",
+        &[
+            ("Events", Some("/_triad/x/events")),
+            (&record.event_type, None),
+        ],
         html! {
-            (crumbs(&[("Events", Some("/_triad/x/events")), (&record.event_type, None)]))
             h2 { (record.event_type) }
             p class="doc" { "Position " (record.position) " · " (format_ms(record.recorded_at_ms)) }
             (links_for(record))
@@ -806,8 +754,11 @@ pub fn trace_page(body: &Value) -> Markup {
     page(
         "Trace",
         "trace",
+        &[
+            ("Trace", Some("/_triad/x/trace")),
+            (&position.to_string(), None),
+        ],
         html! {
-            (crumbs(&[("Trace", Some("/_triad/x/trace")), (&position.to_string(), None)]))
             h2 { "Trace #" (position) }
             p class="doc" {
                 "Root #" (body.get("root").and_then(Value::as_u64).unwrap_or(0))
@@ -834,8 +785,8 @@ pub fn trace_home(records: &[LogRecord]) -> Markup {
     page(
         "Trace",
         "trace",
+        &[("Trace", None)],
         html! {
-            (crumbs(&[("Trace", None)]))
             h2 { "Trace" }
             p class="doc" { "Pick an event. The trace walks causation up to the originating event and down to what followed." }
             (event_table(records))
@@ -847,8 +798,8 @@ pub fn correlation_page(id: &str, records: &[LogRecord]) -> Markup {
     page(
         "Correlation",
         "events",
+        &[("Correlation", None), (id, None)],
         html! {
-            (crumbs(&[("Correlation", None), (id, None)]))
             h2 { "Correlation " (id) }
             p class="doc" { "Every event stored with this correlation id." }
             (event_table(records))
@@ -860,8 +811,8 @@ pub fn find_page(query: &str, hits: &[(String, String)]) -> Markup {
     page(
         "Find",
         "streams",
+        &[("Find", None)],
         html! {
-            (crumbs(&[("Find", None)]))
             h2 { "Find" }
             p class="doc" { "Nothing matched " code { (query) } " exactly. These streams contain it." }
             ul {
@@ -888,12 +839,12 @@ pub fn try_page(
     page(
         command,
         "model",
+        &[
+            ("Model", Some("/_triad#model")),
+            (aggregate, None),
+            (command, None),
+        ],
         html! {
-            (crumbs(&[
-                ("Model", Some("/_triad#model")),
-                (aggregate, None),
-                (command, None),
-            ]))
             h2 { (aggregate) "." (command) }
             p class="doc" {
                 "Pick a stream. Send posts to "
@@ -918,6 +869,7 @@ pub fn missing(what: &str) -> Markup {
     page(
         "Not found",
         "",
+        &[],
         html! {
             h2 { "Not found" }
             p { (what) }
@@ -929,6 +881,7 @@ pub fn problem_page(status: u16, detail: &str) -> Markup {
     page(
         "Error",
         "",
+        &[],
         html! {
             h2 { "Store unavailable" }
             p class="out bad" { (status) " " (detail) }

@@ -25,7 +25,8 @@ the shop, the admin and the inspector at `/_triad` all run on one event log.
 
 Wherever it runs, open the shop at `/`, the back office at `/admin` and the inspector at
 `/_triad`. Each of those links to the other two. Debug builds serve one walkthrough at
-`/_triad/tour` (the guide, then five journeys through the code) in the explorer's own nav.
+`/_triad/tour` (the guide, then five journeys through the code) under the explorer's own header
+and breadcrumbs.
 A guest can browse and check out. An account is optional: sign up at `/signup` or
 log in at `/login`. Logging in merges the guest cart into the account cart (same SKU quantities
 are summed, capped at 20, and only the units stock can spare are kept). The session cookie is

@@ -719,8 +719,10 @@ async fn dev_dashboard_has_one_guide_and_no_dead_app_links() {
         !html.contains("data-tab=\"tour\""),
         "guide and tour are one entry"
     );
-    assert!(!html.contains("__GUIDE_HREF__"));
-    assert!(!html.contains("__SURFACES__"));
+    assert!(!html.contains("__SHELL"), "the shell is rendered in");
+    assert!(html.contains(r#"<div class="xchrome"><header class="top">"#));
+    assert!(html.contains(r#"<nav class="crumbs" aria-label="Breadcrumb" id="crumbs">"#));
+    assert!(html.contains(r#"data-tab="streams" href="/_triad#streams""#));
     assert!(
         !html.contains("Storefront"),
         "a plain app has no storefront link"
@@ -755,6 +757,15 @@ async fn dev_dashboard_has_one_guide_and_no_dead_app_links() {
     assert!(guide.contains("aria-label=\"Explorer\""));
     assert!(guide.contains("aria-current=\"page\""));
     assert!(!guide.contains("Storefront"));
+    // The same shell as `/_triad`: one header component, and the trail starts at Explorer.
+    assert_eq!(
+        shell_header(&guide)
+            .replace("/_triad#", "/_triad/x/")
+            .replace(r#" aria-current="page""#, ""),
+        shell_header(&html).replace("/_triad#", "/_triad/x/"),
+        "the server pages and the hash explorer share one header"
+    );
+    assert!(guide.contains(r#"<a class="lk" href="/_triad/x/guide">Explorer</a><span class="sep" aria-hidden="true">/</span><span class="cur" aria-current="page">Guide</span>"#), "{guide}");
 
     let request = Request::builder()
         .uri("/_triad/x/streams")
@@ -766,6 +777,15 @@ async fn dev_dashboard_has_one_guide_and_no_dead_app_links() {
             .into_owned();
     assert!(streams.contains("href=\"/_triad/x/guide\""));
     assert!(!streams.contains("Storefront"));
+}
+
+/// The explorer's `<header class="top">`, from any page that renders the shared shell.
+fn shell_header(html: &str) -> String {
+    let start = html
+        .find(r#"<header class="top">"#)
+        .expect("the shell header");
+    let end = start + html[start..].find("</header>").expect("end of header");
+    html[start..end].to_owned()
 }
 
 #[tokio::test]

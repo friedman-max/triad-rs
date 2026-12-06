@@ -1,6 +1,8 @@
 //! The walkthrough at `/_triad/tour`: the explorer's guide, then five journeys through Pawtrace,
 //! each told step by step beside the code that does it. Debug builds only. The page uses the
-//! explorer's nav, not the shop's header and footer. `/_triad#guide` and `/_triad#tour` open it.
+//! explorer's own header and `Explorer / Tour` breadcrumbs ([`triad_http::explorer_shell`], the
+//! same component as `/_triad`), not the shop's header and footer. `/_triad#guide` and
+//! `/_triad#tour` open it.
 //!
 //! The code is not copied into this file. Each piece is marked in its own file with
 //! `// region: tour-…` and `// endregion`, read here with `include_str!`, and cut out with
@@ -12,14 +14,13 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::get;
-use triad_http::{DashboardLink, ExplorerChrome, Shared, explorer_banner, guide_body};
+use triad_http::{Crumb, DashboardLink, ExplorerChrome, Shared, explorer_banner, guide_body};
 use triad_runtime::Store;
 use triad_web::maud::{Markup, html};
 use triad_web::teach::{self, Stage};
 
 use crate::components::card::{CardProps, card_with};
 use crate::components::code_block::CodeBlockProps;
-use crate::components::link::BreadcrumbProps;
 use crate::components::page_header::{PageHeaderProps, page_header};
 use crate::components::tour_step::{TourStepProps, prose, tour_step};
 use crate::session::Session;
@@ -37,20 +38,38 @@ pub fn surfaces() -> Vec<DashboardLink> {
     ]
 }
 
-fn chrome() -> ExplorerChrome {
+/// What the explorer shell shows on the tour: the same as `/_triad` (see `crate::app`).
+fn chrome(app: &str) -> ExplorerChrome {
     ExplorerChrome {
         guide_href: TOUR.into(),
         surfaces: surfaces(),
+        app: app.into(),
+        // The tour and the component gallery are both mounted in debug builds only.
+        components: true,
     }
 }
 
-/// The walkthrough document: explorer nav, then `body`. No shop header or footer.
-fn tour_document(title: &str, session: &Session, body: Markup) -> Markup {
+/// The tour's trail after `Explorer`: `Tour`, then `extra` (a journey's title).
+fn trail(extra: Option<&str>) -> Vec<Crumb<'_>> {
+    let mut crumbs = vec![("Tour", Some(TOUR))];
+    crumbs.extend(extra.map(|label| (label, None)));
+    crumbs
+}
+
+/// The walkthrough document: the explorer's header and breadcrumbs, then `body`. No shop header
+/// or footer.
+fn tour_document(
+    title: &str,
+    app: &str,
+    crumbs: &[Crumb<'_>],
+    session: &Session,
+    body: Markup,
+) -> Markup {
     triad_web::page(
         &format!("{title} · triad"),
         html! {
             div.app data-theme=(session.theme.as_str()) {
-                (explorer_banner("guide", &chrome()))
+                (explorer_banner("guide", &chrome(app), crumbs))
                 main.xmain id="main" { (body) }
             }
         },
@@ -508,7 +527,6 @@ fn journey_body(index: usize, journey: &Journey, traced: Option<u64>) -> Markup 
             eyebrow: Some(format!("Journey {} of {}", index + 1, JOURNEYS.len())),
             title: journey.title.into(),
             description: Some(journey.summary.into()),
-            crumbs: Some(BreadcrumbProps::of(&[("Tour", Some(TOUR)), (journey.title, None)])),
             ..PageHeaderProps::default()
         }))
         div.tour {
@@ -562,10 +580,11 @@ async fn index<S: Store + 'static>(
         (guide_body(runtime.catalog()))
         section id="tour" { (index_body()) }
     };
+    let app = &runtime.catalog().app;
     tour_page(
         &session,
         StatusCode::OK,
-        tour_document("Guide", &session, body),
+        tour_document("Guide", app, &trail(None), &session, body),
     )
 }
 
@@ -575,6 +594,7 @@ async fn journey<S: Store + 'static>(
     headers: HeaderMap,
 ) -> Response {
     let session = Session::from_headers(&headers);
+    let app = &runtime.catalog().app;
     let Some((index, journey)) = JOURNEYS.iter().enumerate().find(|(_, j)| j.slug == slug) else {
         let body = html! {
             (page_header(&PageHeaderProps { title: "No such journey".into(), ..PageHeaderProps::default() }))
@@ -583,7 +603,13 @@ async fn journey<S: Store + 'static>(
         return tour_page(
             &session,
             StatusCode::NOT_FOUND,
-            tour_document("Guide", &session, body),
+            tour_document(
+                "Guide",
+                app,
+                &trail(Some("No such journey")),
+                &session,
+                body,
+            ),
         );
     };
     let traced = latest(&runtime, journey.trace.0, journey.trace.1).await;
@@ -592,6 +618,8 @@ async fn journey<S: Store + 'static>(
         StatusCode::OK,
         tour_document(
             journey.title,
+            app,
+            &trail(Some(journey.title)),
             &session,
             journey_body(index, journey, traced),
         ),
@@ -606,12 +634,12 @@ pub fn routes<S: Store + 'static>(runtime: Shared<S>) -> Router {
         .with_state(runtime)
 }
 
-/// Every journey's address.
+/// Every journey's address and title (the last crumb of its trail).
 #[must_use]
-pub fn journey_paths() -> Vec<String> {
+pub fn journeys() -> Vec<(String, &'static str)> {
     JOURNEYS
         .iter()
-        .map(|j| format!("{TOUR}/{}", j.slug))
+        .map(|j| (format!("{TOUR}/{}", j.slug), j.title))
         .collect()
 }
 
