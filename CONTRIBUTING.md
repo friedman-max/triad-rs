@@ -26,7 +26,7 @@ cargo deny --locked check bans licenses sources
 
 That is the license allowlist, bans (wildcard requirements fail, duplicate versions warn) and sources (crates.io only). It does not clone the RustSec database.
 
-The thorough review runs when commits land on `main` (`.github/workflows/supply-chain.yml`), and on demand. It is not part of `check` / `msrv` / `docs` / `smoke`:
+The thorough review runs when commits land on `main`, every Monday, and on demand (`.github/workflows/supply-chain.yml`). It is not part of `check` / `msrv` / `docs` / `smoke`:
 
 ```sh
 cargo deny --locked check
@@ -34,13 +34,23 @@ cargo deny --locked check
 
 That adds RustSec advisories and yanked crates, and a new advisory fails the `main` job. It does not fail an open pull request. Ignore one only in `deny.toml`, with a reason and an expiry. Run this command locally before you merge.
 
+`cargo vet` 0.10.3 is the other gate. Pull requests and the Monday job run:
+
+```sh
+cargo vet check --locked --no-all-features
+```
+
+`--no-all-features` follows `Cargo.lock`. `--all-features` would resolve crates that are not locked. The store is `supply-chain/`. Imports are mozilla, google, bytecode-alliance, isrg and zcash. Everything else starts exempt. A new or upgraded crate without an audit or an exemption fails the job. Do not refresh `imports.lock` in CI (`--locked` refuses that).
+
+`sha2` 0.10 and 0.11 both appear in the lockfile. `triad-rs-web` and `triad-rs-store-postgres` dev-depend on 0.11. Transitive crates (sqlx, the AWS SDK, p256) still need 0.10. `multiple-versions = "warn"` reports it. Do not pin those dev-dependencies back to 0.10. Revisit when those users can take 0.11.
+
 Dependabot opens one grouped cargo pull request and one grouped Actions pull request each week (`.github/dependabot.yml`).
 
 ### Not in this gate
 
-Issue #38 Phase 2 and Phase 3 are not done here:
+Issue #38 Phase 2 is in this repository. Phase 3 is not:
 
-- **Phase 2.** `cargo vet` with imported audits and a starting set of exemptions. A scheduled workflow (`workflow_dispatch` plus `schedule`) that runs `cargo deny check advisories` and `rustsec/audit-check` even when nobody has merged, and does not start `check`, `msrv`, `docs` or `smoke`. The push-to-`main` job above only sees an advisory on the next merge. OpenSSF Scorecard with the private-repo workflow, results not published to the public API. Actions pinned to full commit SHAs, with Dependabot bumping the pins.
+- **Phase 2, done here.** `cargo vet` with imported audits and a starting exemption for every other locked crate (`supply-chain/`; each exemption has the same note). A Monday workflow, also runnable on demand, runs `cargo deny check` (all four axes) and does not start `check`, `msrv`, `docs` or `smoke`. `rustsec/audit-check` files an issue only on that Monday schedule. A manual run posts a check instead, so that job has `checks: write`. Its `ignore` list repeats the advisories in `deny.toml`, because cargo-audit does not read that file. The pinned action still declares Node 20. OpenSSF Scorecard is `.github/workflows/scorecard.yml` with `publish_results: false` and no OIDC token. The SARIF file is not uploaded to code scanning. Actions are pinned to full commit SHAs. Dependabot's `github-actions` group bumps those pins. `dtolnay/rust-toolchain` stays ignored, because its tags are toolchain names. The compiler is selected with `toolchain:`.
 - **Phase 3.** crates.io Trusted Publishing, already specified in [docs/publishing.md](docs/publishing.md) and the commented `publish` job in `release.yml`. Do not enable it or revoke tokens without a separate yes. A CycloneDX SBOM attached to the GitHub Release, `cargo-auditable` when `cargo-triad` binaries are shipped, `actions/attest-build-provenance` once a release has artifacts, and `cargo-semver-checks` against the last crates.io release.
 
 Secret scanning, push protection and CodeQL need GitHub Code Security or Secret Protection on this private repository. They are not workflows in this change. Web CSP and CSRF stay in issue #9.

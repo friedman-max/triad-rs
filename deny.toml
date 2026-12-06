@@ -66,6 +66,10 @@ exceptions = [
 ]
 
 [bans]
+# sha2 0.10 stays for transitive crates (sqlx, the AWS SDK, p256 and others).
+# triad-rs-web and triad-rs-store-postgres dev-depend on 0.11. multiple-versions
+# warns about that split on every run. Do not pin those dev-dependencies back
+# to 0.10. Revisit when the transitive users can take 0.11.
 # Several majors coexist in the AWS SDK / hyper / windows-sys graph (base64,
 # rustls, windows-sys, …). Warn so a new duplicate is visible. Do not fail
 # the build on it until those stacks share a version.

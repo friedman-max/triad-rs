@@ -175,6 +175,6 @@ cargo test --workspace --locked
 # + dependency denylist for domain crates (no tokio/axum/sqlx/... in pure code)
 ```
 
-`--locked` keeps that run on `Cargo.lock`. Licenses, bans and sources are `cargo deny --locked check bans licenses sources` on a pull request. Advisories are included in `cargo deny --locked check`, which runs on push to `main`. Both are documented in [CONTRIBUTING.md](../CONTRIBUTING.md#supply-chain-checks).
+`--locked` keeps that run on `Cargo.lock`. Licenses, bans and sources are `cargo deny --locked check bans licenses sources` on a pull request. Advisories are included in `cargo deny --locked check`, which runs on push to `main`, every Monday, and on demand (`.github/workflows/supply-chain.yml`). Both are documented in [CONTRIBUTING.md](../CONTRIBUTING.md#supply-chain-checks).
 
 `scripts/check-docs.sh` checks the docs and examples without Docker or AWS: links, shell syntax, the Compose file, hadolint, `terraform validate`, and the documented CLI commands. See [cli.md](cli.md#scriptscheck-docssh).

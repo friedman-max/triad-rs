@@ -10,13 +10,14 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # action pin; toolchain input selects the compiler
         with:
+          toolchain: stable
           components: clippy, rustfmt
       # v2.1.5 bundles cargo-deny 0.22.2. Advisories run on push to the default
       # branch (supply-chain.yml), so a new RustSec advisory does not fail this job.
-      - uses: EmbarkStudios/cargo-deny-action@v2.1.5
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           arguments: --locked
           command: check

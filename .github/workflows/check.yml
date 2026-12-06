@@ -33,11 +33,12 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # action pin; toolchain input selects the compiler
         with:
+          toolchain: stable
           components: clippy, rustfmt
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -63,11 +64,12 @@ jobs:
     # bank-server is excluded: it depends on the AWS SDK, which needs Rust 1.88 (its own rust-version).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      # The ref is the Rust toolchain, not an action release. Keep it on the MSRV in
-      # Cargo.toml. Dependabot ignores this action (see dependabot.yml) so it does not
-      # replace 1.85.0 with a tag that does not exist.
-      - uses: dtolnay/rust-toolchain@1.85.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The action is pinned by commit. `toolchain: 1.85.0` is the MSRV in Cargo.toml.
+      # Dependabot ignores this action (see dependabot.yml).
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # action pin; toolchain input selects the compiler
+        with:
+          toolchain: 1.85.0
       # rust-toolchain.toml says `stable`; a toolchain file outranks `rustup default`, so pin it
       # explicitly and print the version that actually runs.
       - run: rustc --version
@@ -81,9 +83,11 @@ jobs:
     # output, plugin frontmatter, shellcheck, compose config, hadolint, terraform validate.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: hashicorp/setup-terraform@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # action pin; toolchain input selects the compiler
+        with:
+          toolchain: stable
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_wrapper: false
       - name: Install hadolint
@@ -119,9 +123,11 @@ jobs:
         ports:
           - 4566:4566
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/cache@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # action pin; toolchain input selects the compiler
+        with:
+          toolchain: stable
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -143,16 +149,22 @@ jobs:
     # bans, licenses and sources only. Advisories run on push to main
     # (supply-chain.yml) so a newly published RustSec advisory does not block
     # an unrelated pull request and does not start a second runner.
-    # cargo-audit is not a second gate. It reads the same RustSec database.
-    # A scheduled rustsec/audit-check that opens an issue is Phase 2 of issue #38.
+    # cargo-audit is not a second pull-request gate. It reads the same RustSec
+    # database. supply-chain.yml runs advisories on push to main, weekly, and
+    # on demand. rustsec/audit-check files an issue only on the Monday schedule.
     name: cargo-deny
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # v2.1.5 bundles cargo-deny 0.22.2. arguments replaces the action's
       # default `--all-features`, so CI checks the committed lockfile.
-      - uses: EmbarkStudios/cargo-deny-action@v2.1.5
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           arguments: --locked
           command: check
           command-arguments: bans licenses sources
+      - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
+        with:
+          tool: cargo-vet@0.10.3
+      - name: cargo vet
+        run: cargo vet check --locked --no-all-features
