@@ -134,6 +134,15 @@ jobs:
             ~/.cargo/git
             target
           key: cargo-smoke-${{ hashFiles('**/Cargo.lock') }}
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - name: Refuse a non-local endpoint
+        run: |
+          if AWS_ENDPOINT_URL=https://sqs.us-east-1.amazonaws.com bash -c 'source examples/local-ministack/env.sh'; then
+            echo "env.sh accepted a real AWS endpoint" >&2
+            exit 1
+          fi
       - name: Smoke (in-memory store)
         run: bash examples/local-ministack/smoke.sh
         env:

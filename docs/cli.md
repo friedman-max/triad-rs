@@ -496,6 +496,6 @@ This runs the docs and examples checks, none of which needs Docker, a database o
 - `bash -n` on all scripts, plus `shellcheck` if it is installed;
 - `docker compose config`;
 - `hadolint`;
-- `terraform fmt`, `init -backend=false` and `validate`.
+- `terraform fmt`, then `init -backend=false` and `validate` for `examples/aws-deploy/terraform` and `examples/aws-deploy/envs/local`.
 
 A tool that is not installed is reported as `SKIPPED`. CI installs all of them.

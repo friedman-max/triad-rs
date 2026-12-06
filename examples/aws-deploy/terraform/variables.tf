@@ -1,3 +1,5 @@
+# Keep this file in sync with ../modules/aws_platform/variables.tf. The module is the
+# resource root; this file exists so `terraform.tfvars` in this directory still works.
 variable "name" {
   description = "Prefix for every resource name."
   type        = string

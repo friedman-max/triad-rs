@@ -6,19 +6,20 @@ Terraform (OpenTofu-compatible HCL) that runs the **same image** as [examples/do
 |---|---|---|
 | `DATABASE_URL` | `postgres://triad:…@postgres:5432/triad` | `postgres://triad@<rds>:5432/triad?sslmode=verify-full&sslrootcert=/etc/ssl/certs/rds-global-bundle.pem` |
 | `DATABASE_PASSWORD` | unset (password is in the URL) | injected by ECS from the RDS-managed Secrets Manager secret |
-| `TRIAD_EVENTS_QUEUE_URL` | Ministack queue | `aws_sqs_queue.events.url` |
+| `TRIAD_EVENTS_QUEUE_URL` | Ministack queue | output `events_queue_url` |
 | `TRIAD_EXPORT_BUCKET` | `triad-exports` | generated bucket name |
 | `AWS_ENDPOINT_URL` | `http://ministack:4566` | unset (real AWS endpoints) |
 | credentials | dummy `test`/`test` | ECS task role (no keys anywhere) |
 
-> **Verification status (2026-12-03): this stack has never been applied to a real AWS account.** No AWS credentials were used, and `terraform plan` was not run because it needs credentials.
+> **Verification status (2026-12-06): this AWS root has never been applied to a real AWS account.** No AWS credentials were used, and `terraform plan` was not run because it needs credentials.
 >
 > What *was* run:
 >
-> - `terraform fmt -check`, `terraform init -backend=false` and `terraform validate` passed (Terraform 1.17.3, hashicorp/aws 6.74.0).
-> - `trivy config` (0.77.0) was run. Its remaining findings are accepted and explained [below](#security-scan-accepted-findings).
+> - `terraform fmt -check`, `terraform init -backend=false` and `terraform validate` on this root and on `envs/local` (Terraform 1.14.3). Both roots lock hashicorp/aws 6.75.0. An earlier pass of this root used 6.74.0.
+> - `trivy config` (0.77.0) was run before the module split. Its remaining findings are accepted and explained [below](#security-scan-accepted-findings). The resource types those findings name did not change.
+> - The shared messaging module *was* applied, to MiniStack only, from [`envs/local`](envs/local). See [local-ministack](../local-ministack/README.md).
 >
-> Treat the first `apply` as a test: read the plan.
+> Treat the first real `apply` as a test: read the plan.
 
 ## What gets created
 
@@ -35,13 +36,29 @@ Terraform (OpenTofu-compatible HCL) that runs the **same image** as [examples/do
 
 | File | Resources |
 |---|---|
-| `network.tf` | VPC, 2 public and 2 private subnets in 2 AZs, IGW, one NAT gateway, S3 gateway endpoint, default SG emptied, VPC flow logs (rejects only) |
-| `security.tf` | Security groups: ALB ← `alb_ingress_cidrs`; tasks ← ALB only; RDS ← tasks only |
-| `database.tf` | RDS PostgreSQL: `publicly_accessible = false`, `storage_encrypted`, `rds.force_ssl = 1`, `idle_in_transaction_session_timeout = 60000` (so a session left idle in a transaction cannot stall log readers), master password managed in Secrets Manager (`manage_master_user_password`, never in state), 7-day backups, deletion protection on |
-| `messaging.tf` | SQS queue + DLQ (SSE); S3 bucket (public access blocked, bucket-owner-enforced, SSE-S3, versioning, deny non-TLS) |
-| `iam.tf` | Execution role: pull this ECR repo, write this log group, read this one secret. Task role: send to this queue, put under `exports/` in this bucket. The only `*` is `ecr:GetAuthorizationToken`, which has no resource-level permissions |
-| `service.tf` | ECR (immutable tags, scan on push, keep 20), log group (30 days), ECS cluster (Container Insights), task definition (read-only root FS, uid 65532, container health check), ALB + target group (`/healthz`, so a database blip does not drain every task), service with circuit-breaker rollback |
-| `outputs.tf` | `url`, `ecr_repository_url`, `events_queue_url`, `exports_bucket`, `db_endpoint`, `db_secret_arn`, `log_group` |
+| `modules/aws_platform/network.tf` | VPC, 2 public and 2 private subnets in 2 AZs, IGW, one NAT gateway, S3 gateway endpoint, default SG emptied, VPC flow logs (rejects only) |
+| `modules/aws_platform/security.tf` | Security groups: ALB ← `alb_ingress_cidrs`; tasks ← ALB only; RDS ← tasks only |
+| `modules/aws_platform/database.tf` | RDS PostgreSQL: `publicly_accessible = false`, `storage_encrypted`, `rds.force_ssl = 1`, `idle_in_transaction_session_timeout = 60000` (so a session left idle in a transaction cannot stall log readers), master password managed in Secrets Manager (`manage_master_user_password`, never in state), 7-day backups, deletion protection on |
+| `modules/messaging` | SQS queue + DLQ (SSE); S3 bucket (public access blocked, bucket-owner-enforced, SSE-S3, versioning, deny non-TLS). The local MiniStack env uses this module with the TLS-only policy off |
+| `modules/aws_platform/iam.tf` | Execution role: pull this ECR repo, write this log group, read this one secret. Task role: send to this queue, put under `exports/` in this bucket. The only `*` is `ecr:GetAuthorizationToken`, which has no resource-level permissions |
+| `modules/aws_platform/service.tf` | ECR (immutable tags, scan on push, keep 20), log group (30 days), ECS cluster (Container Insights), task definition (read-only root FS, uid 65532, container health check), ALB + target group (`/healthz`, so a database blip does not drain every task), service with circuit-breaker rollback |
+| `terraform/outputs.tf` | `url`, `ecr_repository_url`, `events_queue_url`, `exports_bucket`, `db_endpoint`, `db_secret_arn`, `log_group` |
+
+`terraform/` is a thin root: it configures the AWS provider and calls `modules/aws_platform`. It has no remote backend.
+
+## Local (MiniStack)
+
+`envs/local` calls the same messaging module with the provider pointed at MiniStack:
+
+- `access_key` / `secret_key` = `test` (real AWS rejects this key)
+- `skip_credentials_validation`, `skip_metadata_api_check`, `skip_requesting_account_id`
+- `s3_use_path_style = true`
+- every endpoint in the provider block set to `var.ministack_endpoint`
+- endpoint validation: `http://localhost`, `127.0.0.1`, `ministack`, or `host.docker.internal` with a port. `amazonaws.com` is rejected
+
+VPC, NAT, flow logs, RDS, ALB, ECS and Secrets Manager are not applied locally. Postgres stays a real database (`DATABASE_URL`). The TLS-only bucket policy is off because MiniStack is plain HTTP. Queue SSE, the dead-letter redrive policy, bucket versioning, SSE-S3, the public access block and ownership controls are on; they applied on MiniStack 1.5.46.
+
+`examples/local-ministack/setup.sh` runs `terraform apply` in `envs/local`. Do not apply this directory with real AWS credentials. See [local-ministack](../local-ministack/README.md).
 
 ## Deploy
 
@@ -57,7 +74,7 @@ cp terraform.tfvars.example terraform.tfvars   # set alb_ingress_cidrs (required
 terraform init
 
 # 1. Create the ECR repository first (the service needs an image to start).
-terraform apply -target=aws_ecr_repository.app
+terraform apply -target=module.platform.aws_ecr_repository.app
 
 # 2. Build and push the image (from the repository root). Tags are immutable: use a new tag per
 #    release, and use the *same* value as `image_tag` in terraform.tfvars (required, no default).

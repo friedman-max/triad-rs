@@ -74,7 +74,7 @@ Message body:
 
 ```sh
 cargo test -p bank-server                                  # in-memory, always runs
-examples/local-ministack/smoke.sh                          # needs Ministack + aws CLI
+examples/local-ministack/smoke.sh                          # MiniStack + terraform + aws CLI
 DATABASE_URL=postgres://... examples/local-ministack/smoke.sh   # also exercises Postgres
 ```
 

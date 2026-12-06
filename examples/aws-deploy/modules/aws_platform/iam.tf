@@ -60,12 +60,12 @@ data "aws_iam_policy_document" "task" {
   statement {
     sid       = "OutboxRelay"
     actions   = ["sqs:SendMessage"]
-    resources = [aws_sqs_queue.events.arn]
+    resources = [module.messaging.queue_arn]
   }
   statement {
     sid       = "Exports"
     actions   = ["s3:PutObject"]
-    resources = ["${aws_s3_bucket.exports.arn}/exports/*"]
+    resources = ["${module.messaging.bucket_arn}/exports/*"]
   }
 }
 

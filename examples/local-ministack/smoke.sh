@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end smoke test: bank-server (in-memory or $DATABASE_URL) + Ministack S3/SQS.
+# setup.sh applies examples/aws-deploy/envs/local, which creates the queue and bucket.
 # Starts bank-server on $PORT (default 18080), sends commands, then checks that the outbox
 # relay delivered the events to SQS and that an export landed in S3. Exits non-zero on failure.
 set -euo pipefail

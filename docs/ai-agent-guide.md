@@ -187,11 +187,11 @@ Fix the cause the message names. Do not weaken the expectation unless the behavi
 | In-memory service | `cargo run -p bank-server` | nothing |
 | Postgres | `DATABASE_URL=postgres://… cargo run -p bank-server` | a Postgres |
 | Postgres tests | `TRIAD_TEST_DATABASE_URL=postgres://… cargo test -p triad-store-postgres` | a Postgres |
-| AWS emulation smoke test | `examples/local-ministack/smoke.sh` | Ministack on :4566 and the `aws` CLI |
-| Full local stack | `cd examples/docker && make up` | Docker (unverified so far) |
+| AWS emulation smoke test | `examples/local-ministack/smoke.sh` | MiniStack on :4566, `terraform`, and the `aws` CLI. The script applies `examples/aws-deploy/envs/local` |
+| Full local stack | `cd examples/docker && make up` | Docker. `make up` applies the same local Terraform |
 | Docs and examples checks | `scripts/check-docs.sh` | Python 3; optional tools are skipped if missing |
 
-**Never run Terraform `apply`/`destroy` or anything against a real AWS account unless a human asked for exactly that.** `terraform validate` needs no credentials and is always safe.
+**Never run Terraform `apply`/`destroy` of the AWS stack (`examples/aws-deploy/terraform`), or anything against a real AWS account, unless a human asked for exactly that.** Applying `examples/aws-deploy/envs/local` to MiniStack is the emulator path. `terraform validate` needs no credentials and is always safe.
 
 ## 7. Things that do not exist yet (do not call them)
 

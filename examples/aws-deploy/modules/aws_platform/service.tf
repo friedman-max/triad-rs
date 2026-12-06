@@ -68,8 +68,8 @@ resource "aws_ecs_task_definition" "app" {
       { name = "RUST_LOG", value = var.rust_log },
       { name = "AWS_REGION", value = var.aws_region },
       { name = "DATABASE_URL", value = local.database_url },
-      { name = "TRIAD_EVENTS_QUEUE_URL", value = aws_sqs_queue.events.url },
-      { name = "TRIAD_EXPORT_BUCKET", value = aws_s3_bucket.exports.bucket },
+      { name = "TRIAD_EVENTS_QUEUE_URL", value = module.messaging.queue_url },
+      { name = "TRIAD_EXPORT_BUCKET", value = module.messaging.bucket_name },
     ]
     secrets = [
       { name = "DATABASE_PASSWORD", valueFrom = "${aws_db_instance.this.master_user_secret[0].secret_arn}:password::" },

@@ -89,13 +89,13 @@ It needs Rust 1.88+ because of the AWS SDK.
 |---|---|---|
 | In memory | `cargo run -p bank-server` | yes |
 | Postgres | `DATABASE_URL=postgres://… cargo run -p bank-server` | yes (PG 17) |
-| Ministack (S3 + SQS on :4566) | `examples/local-ministack/setup.sh`, then `smoke.sh`. Use `awsl` (`aws --endpoint-url …`), **never** plain `aws`: CLI v1 ignores `AWS_ENDPOINT_URL` for SQS | yes (Ministack 1.5.46 via pip) |
-| Docker Compose (app + postgres:17 + ministack) | `cd examples/docker && cp .env.example .env && docker compose up --build` | config and hadolint only; **never run** |
-| AWS | `examples/aws-deploy/terraform` | `terraform validate` and trivy only; **never applied** |
+| Ministack (S3 + SQS on :4566) | `examples/local-ministack/setup.sh` applies `examples/aws-deploy/envs/local` (dummy key `test`, local endpoint only), then `smoke.sh`. Use `awsl` (`aws --endpoint-url …`), **never** plain `aws`: CLI v1 ignores `AWS_ENDPOINT_URL` for SQS | yes (MiniStack 1.5.46 via pip; Terraform apply is the source of truth for the queue and bucket) |
+| Docker Compose (app + postgres:17 + ministack) | `cd examples/docker && cp .env.example .env && make up` (`COMPOSE='podman compose'` works the same). `make up` applies the same local Terraform before the app starts | yes, manually on 2026-12-06 (`make demo`); not in CI |
+| AWS | `examples/aws-deploy/terraform` calls `modules/aws_platform` | `terraform validate` and trivy only; **never applied** to a real account |
 
 ## Safety rules for agents
 
-- **Never** run `terraform apply`/`destroy`, `aws` commands against real AWS, or `docker push` to a real registry unless the human asked for exactly that action. `terraform fmt`/`init -backend=false`/`validate` are safe and need no credentials.
+- **Never** run `terraform apply`/`destroy` of the AWS root (`examples/aws-deploy/terraform`), `aws` commands against real AWS, or `docker push` to a real registry unless the human asked for exactly that action. `terraform fmt`/`init -backend=false`/`validate` are safe and need no credentials. `terraform apply` of `examples/aws-deploy/envs/local` is the MiniStack path; its validation refuses any endpoint that is not local.
 - **Never** put real secrets in `.env`, Compose files or task definitions. On AWS the DB password comes from the RDS-managed Secrets Manager secret.
 - `alb_ingress_cidrs` has **no default**. Do not set it to `0.0.0.0/0` while there is no authentication.
 

@@ -1,9 +1,12 @@
 # Run from examples/docker/. `make help` lists targets.
+# COMPOSE can be `docker compose` or `podman compose`.
 COMPOSE ?= docker compose
 APP ?= http://127.0.0.1:8080
 ID ?= acc-1
+# Host address of the published MiniStack port. Terraform refuses any other host.
+TF_ENDPOINT ?= http://127.0.0.1:4566
 
-.PHONY: help env build up down clean logs ps config lint demo
+.PHONY: help env build up down clean logs ps config lint demo tf reset
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -14,8 +17,27 @@ env: ## Create .env from .env.example (once)
 build: env ## Build the bank-server image
 	$(COMPOSE) build app
 
-up: env ## Start postgres + ministack + app (detached)
-	$(COMPOSE) up --build -d
+up: env ## Start postgres + ministack, apply local Terraform, then the app
+	$(COMPOSE) up -d postgres ministack
+	@i=0; \
+	while [ $$i -lt 60 ]; do \
+	  curl -fsS $(TF_ENDPOINT)/_ministack/health >/dev/null 2>&1 && break; \
+	  i=$$((i+1)); sleep 1; \
+	done
+	curl -fsS $(TF_ENDPOINT)/_ministack/health >/dev/null
+	$(MAKE) tf
+	$(COMPOSE) up --build -d app
+
+# Bucket and queue names come from .env, the same file Compose gives the app.
+# The endpoint stays the published host port: inside the app it is http://ministack:4566.
+tf: env ## Apply local Terraform to MiniStack (dummy key, local endpoint only)
+	set -a; . ./.env; set +a; \
+	AWS_ENDPOINT_URL=$(TF_ENDPOINT) ../local-ministack/setup.sh
+
+reset: ## Reset MiniStack, drop local state, and apply Terraform again
+	curl -fsS -X POST $(TF_ENDPOINT)/_ministack/reset >/dev/null
+	rm -f ../aws-deploy/envs/local/terraform.tfstate ../aws-deploy/envs/local/terraform.tfstate.backup
+	$(MAKE) tf
 
 down: ## Stop the stack (keeps the database volume)
 	$(COMPOSE) down

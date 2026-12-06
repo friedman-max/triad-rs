@@ -34,10 +34,11 @@ if command -v hadolint >/dev/null; then hadolint examples/docker/Dockerfile demo
 
 echo "== terraform"
 if command -v terraform >/dev/null; then
-  (cd examples/aws-deploy/terraform \
-    && terraform fmt -check -recursive \
-    && terraform init -backend=false -input=false >/dev/null \
-    && terraform validate -no-color)
+  terraform fmt -check -recursive examples/aws-deploy
+  for dir in examples/aws-deploy/terraform examples/aws-deploy/envs/local; do
+    echo "-- validate $dir"
+    (cd "$dir" && terraform init -backend=false -input=false >/dev/null && terraform validate -no-color)
+  done
 else
   echo "SKIPPED terraform (not installed)"
 fi

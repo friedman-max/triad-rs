@@ -1,54 +1,54 @@
 output "url" {
   description = "Service URL (HTTP unless certificate_arn is set; point your DNS at alb_dns_name for HTTPS)."
-  value       = "${var.certificate_arn == "" ? "http" : "https"}://${aws_lb.this.dns_name}"
+  value       = module.platform.url
 }
 
 output "alb_dns_name" {
   description = "Load balancer DNS name."
-  value       = aws_lb.this.dns_name
+  value       = module.platform.alb_dns_name
 }
 
 output "ecr_repository_url" {
   description = "Push the bank-server image here."
-  value       = aws_ecr_repository.app.repository_url
+  value       = module.platform.ecr_repository_url
 }
 
 output "events_queue_url" {
   description = "SQS queue the outbox relay publishes to."
-  value       = aws_sqs_queue.events.url
+  value       = module.platform.events_queue_url
 }
 
 output "exports_bucket" {
   description = "S3 bucket for POST /accounts/{id}/export."
-  value       = aws_s3_bucket.exports.bucket
+  value       = module.platform.exports_bucket
 }
 
 output "db_endpoint" {
   description = "RDS endpoint (private; reachable only from the tasks' security group)."
-  value       = aws_db_instance.this.address
+  value       = module.platform.db_endpoint
 }
 
 output "db_secret_arn" {
   description = "Secrets Manager secret holding the RDS master credentials (managed and rotated by RDS)."
-  value       = aws_db_instance.this.master_user_secret[0].secret_arn
+  value       = module.platform.db_secret_arn
 }
 
 output "log_group" {
   description = "CloudWatch Logs group with the service's JSON logs."
-  value       = aws_cloudwatch_log_group.app.name
+  value       = module.platform.log_group
 }
 
 output "cluster_name" {
   description = "ECS cluster name (for aws ecs update-service after a password rotation)."
-  value       = aws_ecs_cluster.this.name
+  value       = module.platform.cluster_name
 }
 
 output "service_name" {
   description = "ECS service name."
-  value       = aws_ecs_service.app.name
+  value       = module.platform.service_name
 }
 
 output "image_uri" {
   description = "ECR image URI the service is configured to run (`repository_url:image_tag`)."
-  value       = "${aws_ecr_repository.app.repository_url}:${var.image_tag}"
+  value       = module.platform.image_uri
 }

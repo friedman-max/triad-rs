@@ -1,5 +1,7 @@
 # Local stack: bank-server + PostgreSQL 17 + Ministack (S3/SQS on :4566).
-#   cp .env.example .env && docker compose up --build
+# The bucket and queue are not created here. `make up` applies
+# examples/aws-deploy/envs/local (dummy credentials, local endpoint only) before the app starts.
+#   cd examples/docker && cp .env.example .env && make up && make demo
 name: triad-bank
 
 x-aws-env: &aws-env
@@ -30,25 +32,6 @@ services:
     ports:
       - "127.0.0.1:4566:4566"
 
-  # One-shot: creates the bucket and queue, retrying until Ministack answers.
-  aws-init:
-    image: amazon/aws-cli:2.43.2
-    environment:
-      <<: *aws-env
-      TRIAD_EXPORT_BUCKET: ${TRIAD_EXPORT_BUCKET:-triad-exports}
-      TRIAD_EVENTS_QUEUE_NAME: ${TRIAD_EVENTS_QUEUE_NAME:-triad-events}
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        for i in $$(seq 1 60); do
-          aws --endpoint-url "$$AWS_ENDPOINT_URL" sqs list-queues >/dev/null 2>&1 && break
-          sleep 1
-        done
-        aws --endpoint-url "$$AWS_ENDPOINT_URL" s3api create-bucket --bucket "$$TRIAD_EXPORT_BUCKET" >/dev/null 2>&1 || true
-        aws --endpoint-url "$$AWS_ENDPOINT_URL" sqs create-queue --queue-name "$$TRIAD_EVENTS_QUEUE_NAME"
-    depends_on:
-      - ministack
-
   app:
     build:
       context: ../..
@@ -67,8 +50,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      aws-init:
-        condition: service_completed_successfully
+      ministack:
+        condition: service_started
     read_only: true
     security_opt:
       - no-new-privileges:true

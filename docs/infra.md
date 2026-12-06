@@ -6,9 +6,9 @@ This page explains how a triad-rs service runs in each environment. One binary, 
 |---|---|---|---|---|
 | Laptop, nothing installed | in-memory | off | `cargo run -p bank-server` | works today, verified |
 | Laptop + Postgres | PostgreSQL | off | `DATABASE_URL=… cargo run -p bank-server` | works today, verified with PG 17 |
-| Laptop + Ministack | memory or PG | SQS + S3 (emulated) | [examples/local-ministack](../examples/local-ministack/README.md) | works today, verified (Ministack 1.5.46 via pip) |
-| Docker Compose | Postgres container | Ministack container | [examples/docker](../examples/docker/README.md) | **written, not yet run**: hadolint and `compose config` only (no Docker on the build machine) |
-| AWS | RDS PostgreSQL | SQS + S3 | [examples/aws-deploy](../examples/aws-deploy/README.md) (Terraform) | **written, not yet run**: validated; never applied (no AWS account used) |
+| Laptop + Ministack | memory or PG | SQS + S3 (emulated) | [examples/local-ministack](../examples/local-ministack/README.md): `setup.sh` applies [envs/local](../examples/aws-deploy/envs/local) | works today, verified (Ministack 1.5.46 via pip, Terraform) |
+| Docker Compose | Postgres container | Ministack container | [examples/docker](../examples/docker/README.md): `make up` applies the local Terraform, then the app | works today, verified manually on 2026-12-06 (`make demo`; not in CI) |
+| AWS | RDS PostgreSQL | SQS + S3 | [examples/aws-deploy](../examples/aws-deploy/README.md) (Terraform modules; the AWS root has no remote backend yet) | **written, not yet run**: validated; never applied (no AWS account used) |
 | `cargo triad dev` (gate + server restart on save) | your choice | off | [cli.md](cli.md#cargo-triad-dev) | **unreleased (0.2.0)** in this tree; not in crates.io 0.1.0. Starting Postgres and emulators from code is **planned (M1c/M2b)** |
 | IaC generated from the model | — | — | — | **planned (M3)**; today's Terraform is hand-written |
 
@@ -89,12 +89,14 @@ POST /accounts/a/commands ──▶ one DB transaction: events (or state row) + 
 
 ## Ministack (local AWS)
 
-[Ministack](https://github.com/ministackorg/ministack) emulates S3, SQS and many more services on port 4566. Two ways to run it:
+[Ministack](https://github.com/ministackorg/ministack) emulates S3, SQS and many more services on port 4566. Two ways to run it, both pinned to image or package `1.5.46`:
 
 - with Docker: `docker run -p 4566:4566 ministackorg/ministack:1.5.46`;
-- without Docker: `pip install ministack && ministack`.
+- without Docker: `pip install ministack==1.5.46 && ministack`.
 
-Watch out for the **AWS CLI v1**: it ignores `AWS_ENDPOINT_URL` for SQS and would call real AWS. Our scripts always pass `--endpoint-url`, through the `awsl` helper in `env.sh`. The Rust SDK honours `AWS_ENDPOINT_URL`; the smoke test proves it, because the messages arrived in Ministack.
+`examples/local-ministack/setup.sh` is a thin wrapper around `terraform apply` in [`examples/aws-deploy/envs/local`](../examples/aws-deploy/envs/local). That directory uses the shared messaging module (the same queue, dead-letter queue and export bucket the AWS stack uses) with the provider pointed only at the emulator: dummy key `test`, the three `skip_*` flags, path-style S3, and an `endpoints` block. The endpoint variable rejects anything that is not `localhost`, `127.0.0.1`, `ministack` or `host.docker.internal`. VPC, NAT, RDS, ALB, ECS and Secrets Manager are not applied locally; Postgres is a real database via `DATABASE_URL`. The TLS-only bucket policy is off because the emulator speaks plain HTTP.
+
+Watch out for the **AWS CLI v1**: it ignores `AWS_ENDPOINT_URL` for SQS and would call real AWS. Our scripts always pass `--endpoint-url`, through the `awsl` helper in `env.sh`. The Rust SDK honours `AWS_ENDPOINT_URL`; the smoke test proves it, because the messages arrived in MiniStack.
 
 ## Containers
 
@@ -108,9 +110,8 @@ The image's `HEALTHCHECK` is `bank-server healthcheck`, which calls `GET /health
 What was checked:
 
 - `docker compose config` and hadolint pass;
-- the static musl build, done with `cargo zigbuild` outside Docker, works.
-
-**The image itself has not been built**, because no Docker daemon was available.
+- the static musl build, done with `cargo zigbuild` outside Docker, works;
+- on 2026-12-06 the image was built with `make up` (Docker 29.1.3, Compose 2.40.3) and `make demo` opened an account. Postgres stored the events, MiniStack's queue received them, and the export object was in `triad-exports`. That run is not in CI.
 
 ## AWS (Terraform)
 
