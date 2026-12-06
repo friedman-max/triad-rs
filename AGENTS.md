@@ -66,6 +66,10 @@ Rules (the gate enforces most of them):
     starts in lower case, and the header is at most 100 characters. CI lints **every commit in a
     pull request**, not only its title, so fixing a message later means rewriting the branch.
     Check before you push: `npx --yes commitlint --from origin/main --to HEAD`.
+17. Open pull requests against `main`. A stacked pull request is retargeted with
+    `gh pr edit <n> --base main` as soon as its parent merges. Merging into a parent
+    branch that is already merged drops the commits (see #47 and #50). The order,
+    squash add/add conflicts, and the conflict checklist are in [docs/merging.md](docs/merging.md).
 
 Map of the repo:
 

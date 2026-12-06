@@ -84,8 +84,9 @@ The CI smoke job runs examples/local-ministack/smoke.sh. It does not upload a Pl
 
 ## Checklist
 
-<!-- commitlint runs on the pull request (`.github/workflows/commitlint.yml`). The check workflow runs `scripts/check.sh` with `TRIAD_TEST_DATABASE_URL`, and `scripts/check-docs.sh`. -->
+<!-- commitlint runs on the pull request (`.github/workflows/commitlint.yml`). The check workflow runs `scripts/check.sh` with `TRIAD_TEST_DATABASE_URL`, and `scripts/check-docs.sh`. pr-hygiene labels a base other than main and fails when that base's pull request is already merged or closed (docs/merging.md). -->
 
+- [ ] Base is main (or this is a stacked PR and docs/merging.md was followed)
 - [ ] Conventional commit title (commitlint: `type(scope): summary`, at most 100 characters)
 - [ ] Tests and scenarios added or updated
 - [ ] Docs and the ADR updated (link `docs/adr/` when this records a decision)

@@ -1,0 +1,66 @@
+name: pr-hygiene
+
+# Merge order and conflict state for open pull requests.
+# Does not use pull_request_target. Checkout loads pr-hygiene.cjs.
+# The unit-test job has contents: read only, so the pull request's test
+# file does not run with a write token. This workflow does not build the
+# Rust workspace.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review, closed]
+  push:
+    branches: [main]
+  schedule:
+    # Once a day. A push to main refreshes conflict labels the same day.
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+  workflow_run:
+    # Refresh the CI column when the other workflows finish. This workflow
+    # is not in the list, so its own completion does not start another run.
+    workflows: [check, commitlint, supply-chain]
+    types: [completed]
+
+# Default is read. The hygiene job adds write for comments and labels.
+# checks: read is the CI column. Unspecified permissions are none.
+# Label definitions are created by hand (stacked, needs-rebase). This token
+# does not get issues: write.
+permissions:
+  contents: read
+
+# Do not cancel an in-progress run. Cancelling the pull_request job would hide
+# a failed base check behind a newer push.
+concurrency:
+  group: pr-hygiene
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Unit tests
+        run: node --test .github/pr-hygiene.test.cjs
+
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pull request hygiene
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { run } = require('./.github/pr-hygiene.cjs')
+            await run({ github, context, core })

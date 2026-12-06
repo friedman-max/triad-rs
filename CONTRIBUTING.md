@@ -67,6 +67,10 @@ Install your working copy of the tool with `cargo install --path crates/cargo-tr
 - Small commits, one topic each. Do not publish to crates.io from a laptop; see [docs/publishing.md](docs/publishing.md).
 - Pull requests start from [.github/pull_request_template.md](.github/pull_request_template.md).
 
+## Merging
+
+Open every pull request against `main`. A stacked pull request is retargeted with `gh pr edit <n> --base main` as soon as its parent merges. Merging into a parent branch that is already merged drops the commits: that is how #47 and #50 missed `main`. The order, squash add/add conflicts, and the conflict checklist are in [docs/merging.md](docs/merging.md).
+
 ## Adding a triad-rs migration
 
 triad-rs's own schema changes are SQL files in `crates/triad-store-postgres/migrations/`. [ADR 0004](docs/adr/0004-migrations.md) says who migrates what. A new triad-rs migration follows these rules:
