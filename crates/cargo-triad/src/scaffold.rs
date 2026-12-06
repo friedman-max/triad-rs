@@ -349,6 +349,11 @@ pub fn write_project(
         deps.push('\n');
         deps.push_str(&source.dependency("triad-store-postgres"));
     }
+    // `unknown-git = "deny"` would reject the dependency `new --git` just wrote.
+    let git_allow = match source {
+        Source::Git { url, .. } => format!("\"{}\"", toml_escape(url)),
+        Source::Path(_) | Source::Version(_) => String::new(),
+    };
     let mut written = Vec::new();
     let mut put = |relative: String, content: String| -> Result<(), String> {
         let path = dir.join(&relative);
@@ -360,7 +365,10 @@ pub fn write_project(
         Ok(())
     };
     for (relative, template) in FILES {
-        put((*relative).to_owned(), render(template, name, &deps))?;
+        put(
+            (*relative).to_owned(),
+            render(template, name, &deps).replace("{{git_allow}}", &git_allow),
+        )?;
     }
     if features.http {
         let server = if features.postgres {
@@ -627,5 +635,49 @@ mod tests {
         assert_eq!(version_requirement("0.1.0").unwrap(), "=0.1.0");
         assert_eq!(version_requirement("^0.1").unwrap(), "^0.1");
         assert!(version_requirement("not a version").is_err());
+    }
+
+    #[test]
+    fn a_git_source_is_listed_in_the_generated_deny_policy() {
+        let root = std::env::temp_dir().join(format!("triad-deny-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let git_dir = root.join("git-app");
+        write_project(
+            &git_dir,
+            "git-app",
+            &Source::Git {
+                url: "https://example.com/triad-rs".into(),
+                pin: None,
+            },
+            Features::default(),
+        )
+        .unwrap();
+        let git_policy = std::fs::read_to_string(git_dir.join("deny.toml")).unwrap();
+        assert!(
+            git_policy.contains("allow-git = [\"https://example.com/triad-rs\"]"),
+            "{git_policy}"
+        );
+        assert!(
+            !git_policy.contains("{{git_allow}}"),
+            "placeholder left in deny.toml: {git_policy}"
+        );
+
+        let version_dir = root.join("ver-app");
+        write_project(
+            &version_dir,
+            "ver-app",
+            &Source::Version("=0.2.0".into()),
+            Features::default(),
+        )
+        .unwrap();
+        let version_policy = std::fs::read_to_string(version_dir.join("deny.toml")).unwrap();
+        assert!(
+            version_policy.contains("allow-git = []"),
+            "{version_policy}"
+        );
+        // `--locked` is a global flag. `cargo deny check --locked` exits 2.
+        assert!(version_policy.contains("cargo deny --locked check"));
+        assert!(!version_policy.contains("cargo deny check --locked"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

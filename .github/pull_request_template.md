@@ -32,13 +32,13 @@ Refs #
 2. Supply-chain gate. The pull-request job checks bans, licenses and sources. Expect exit 0.
 
    ```sh
-   cargo deny check --locked bans licenses sources
+   cargo deny --locked check bans licenses sources
    ```
 
    The thorough check, including advisories, is what runs on push to `main`. Run it before merge. Expect exit 0.
 
    ```sh
-   cargo deny check --locked
+   cargo deny --locked check
    ```
 
 3. Docs and examples (required when those change). Expect `DOCS CHECKS PASSED`. A tool that is not installed prints `SKIPPED`.

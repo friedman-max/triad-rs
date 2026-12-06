@@ -24,3 +24,7 @@ updates:
       github-actions:
         patterns:
           - "*"
+    # Tags on this action are Rust toolchain versions (`1.85.0`, `stable`), not
+    # releases of the action. A bump of the MSRV job's ref breaks that job.
+    ignore:
+      - dependency-name: "dtolnay/rust-toolchain"

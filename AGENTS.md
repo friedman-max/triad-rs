@@ -18,7 +18,7 @@ Run these before you say you are done (one command: `scripts/check.sh`):
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
 
-`scripts/check.sh` passes `--locked` and still runs the domain-purity denylist. The supply-chain policy is separate: `cargo deny check --locked` (`deny.toml`). See CONTRIBUTING.md.
+`scripts/check.sh` passes `--locked` and still runs the domain-purity denylist. The supply-chain policy is separate: `cargo deny --locked check` (`deny.toml`). See CONTRIBUTING.md.
 
 Ask the model, don't grep for it (the per-app binary lives in its own crate):
 

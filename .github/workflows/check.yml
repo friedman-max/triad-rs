@@ -64,7 +64,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.120.0
+      # The ref is the Rust toolchain, not an action release. Keep it on the MSRV in
+      # Cargo.toml. Dependabot ignores this action (see dependabot.yml) so it does not
+      # replace 1.85.0 with a tag that does not exist.
+      - uses: dtolnay/rust-toolchain@1.85.0
       # rust-toolchain.toml says `stable`; a toolchain file outranks `rustup default`, so pin it
       # explicitly and print the version that actually runs.
       - run: rustc --version

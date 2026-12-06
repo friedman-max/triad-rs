@@ -2,7 +2,7 @@
 
 Read [AGENTS.md](AGENTS.md) first. Its rules and commands apply to Claude Code unchanged.
 
-- **Done** means `scripts/check.sh` exits 0 and prints `ALL CHECKS PASSED`, and `cargo deny check --locked` exits 0. For changes to docs or examples, `scripts/check-docs.sh` must also exit 0.
+- **Done** means `scripts/check.sh` exits 0 and prints `ALL CHECKS PASSED`, and `cargo deny --locked check` exits 0. For changes to docs or examples, `scripts/check-docs.sh` must also exit 0.
 - **Install, don't clone, to use triad-rs:** `cargo install cargo-triad`, then `cargo triad new my-app`. The clone is for contributors ([CONTRIBUTING.md](CONTRIBUTING.md)). Vague idea? [docs/discovery.md](docs/discovery.md). Existing service? [docs/migration.md](docs/migration.md).
 - **Ask the model, don't grep it:** `cargo triad -p bank-triad describe --json --no-schemas`, `query uncovered_commands`, `query scenarios_for Agg.Cmd`, `check --json --strict`. Swap `bank` for `ledger` or `tasks`.
 - **Skills:** when the triad-rs plugin is installed, the `using-triad` skill loads automatically, and `/triad-rs:new|aggregate|scenario|check|deploy|discover|migrate` are available. Without the plugin, read `plugin/skills/*/SKILL.md` directly; they are plain Markdown.

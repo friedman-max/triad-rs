@@ -21,7 +21,7 @@ The supply-chain policy is `deny.toml`. Install cargo-deny 0.22.x. CI uses [Emba
 A pull request runs one quick job, the same as:
 
 ```sh
-cargo deny check --locked bans licenses sources
+cargo deny --locked check bans licenses sources
 ```
 
 That is the license allowlist, bans (wildcard requirements fail, duplicate versions warn) and sources (crates.io only). It does not clone the RustSec database.
@@ -29,7 +29,7 @@ That is the license allowlist, bans (wildcard requirements fail, duplicate versi
 The thorough review runs when commits land on `main` (`.github/workflows/supply-chain.yml`), and on demand. It is not part of `check` / `msrv` / `docs` / `smoke`:
 
 ```sh
-cargo deny check --locked
+cargo deny --locked check
 ```
 
 That adds RustSec advisories and yanked crates, and a new advisory fails the `main` job. It does not fail an open pull request. Ignore one only in `deny.toml`, with a reason and an expiry. Run this command locally before you merge.

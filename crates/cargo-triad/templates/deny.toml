@@ -1,6 +1,6 @@
 # Supply-chain policy for this application. `cargo triad new` writes it.
-# Pull requests: `cargo deny check --locked bans licenses sources`
-# Default branch: `cargo deny check --locked` (adds RustSec advisories)
+# Pull requests: `cargo deny --locked check bans licenses sources`
+# Default branch: `cargo deny --locked check` (adds RustSec advisories)
 #
 # The license list is wider than one dependency graph, and unused entries are
 # allowed, because the same file is used with and without `--with http`,
@@ -49,4 +49,5 @@ highlight = "simplest-path"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = []
+# `cargo triad new --git` writes that repository here. Other sources leave it empty.
+allow-git = [{{git_allow}}]

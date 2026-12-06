@@ -1,5 +1,5 @@
 # Supply-chain policy for the whole workspace, including examples and dev-dependencies.
-# Run it with `cargo deny check --locked` (CONTRIBUTING.md).
+# Run it with `cargo deny --locked check` (CONTRIBUTING.md).
 # This is not the domain-purity denylist in scripts/check.sh.
 
 [graph]

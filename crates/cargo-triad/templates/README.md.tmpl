@@ -24,13 +24,13 @@ Where things are:
 Commit `Cargo.lock`. The pull-request workflow checks formatting, clippy, tests and:
 
 ```sh
-cargo deny check --locked bans licenses sources
+cargo deny --locked check bans licenses sources
 ```
 
 A push to the default branch also checks RustSec advisories:
 
 ```sh
-cargo deny check --locked
+cargo deny --locked check
 ```
 
 `SECURITY.md` uses `OWNER/REPO` as a placeholder. An admin turns on private vulnerability reporting in the repository settings. Delete `.github/` if the project is not on GitHub. `deny.toml` still applies locally.

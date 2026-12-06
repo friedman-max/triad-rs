@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The one command CI and agents run. Exits non-zero on the first failure.
 # clippy, test and the denylist pass --locked so they build Cargo.lock and not
-# a newer graph. The supply-chain policy is a separate command: `cargo deny check --locked`.
+# a newer graph. The supply-chain policy is a separate command: `cargo deny --locked check`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 unset TRIAD_UPDATE # a leaked variable would make the snapshot tests rewrite instead of compare

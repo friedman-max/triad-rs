@@ -728,7 +728,7 @@ fn assert_supply_chain(project: &Path) {
         let (stdout, stderr) = text(&out);
         assert!(
             out.status.success(),
-            "cargo deny check --locked bans licenses sources failed:\n{stdout}{stderr}"
+            "cargo deny --locked check bans licenses sources failed:\n{stdout}{stderr}"
         );
     } else {
         eprintln!("skipped cargo deny check (cargo-deny not installed)");

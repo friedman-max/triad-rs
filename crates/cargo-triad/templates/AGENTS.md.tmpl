@@ -13,9 +13,9 @@ Run these before you say you are done:
     cargo clippy --all-targets --locked -- -D warnings
     cargo test --locked
     cargo triad check --strict
-    cargo deny check --locked bans licenses sources
+    cargo deny --locked check bans licenses sources
 
-`cargo deny check --locked` is the same check plus RustSec advisories. Run it before merging to the default branch. Commit `Cargo.lock`. `deny.toml` is the policy.
+`cargo deny --locked check` is the same check plus RustSec advisories. Run it before merging to the default branch. Commit `Cargo.lock`. `deny.toml` is the policy.
 
 Ask the model, don't grep for it:
 
