@@ -638,6 +638,7 @@ pub fn order_view() -> Projection<OrderRow> {
         })
         .on::<Cancelled, _>(|row, e| {
             row.status = OrderStatus::Cancelled;
+            // Keep a specific payment failure; cancellation fills in only a missing reason.
             row.problem.get_or_insert_with(|| e.reason.clone());
             step(
                 row,
@@ -704,7 +705,7 @@ pub fn order_view() -> Projection<OrderRow> {
             let mut declined = order_row_placed();
             declined.status = OrderStatus::Cancelled;
             declined.payment = PaymentStatus::Declined;
-            declined.problem = Some("Declined".into());
+            declined.problem = Some("Card issuer declined the charge".into());
             declined.steps = vec![
                 Step {
                     label: "Order placed".into(),
@@ -746,14 +747,14 @@ pub fn order_view() -> Projection<OrderRow> {
                         OrderEvent::from(Delivered { at_ms: 14 }),
                     )
                     .then_row("ord_1", expected),
-                scenario("a declined card cancels the order")
+                scenario("cancellation preserves the specific payment decline reason")
                     .given::<crate::order::Order>("ord_1", placed.clone())
                     .given::<crate::payment::Payment>(
                         "ord_1",
                         PaymentEvent::from(Declined {
                             amount_cents: 6_499,
                             card_last4: "0002".into(),
-                            reason: "Declined".into(),
+                            reason: "Card issuer declined the charge".into(),
                             at_ms: 11,
                         }),
                     )
@@ -768,6 +769,29 @@ pub fn order_view() -> Projection<OrderRow> {
                         }),
                     )
                     .then_row("ord_1", declined),
+                scenario("cancellation supplies a reason when there is no payment failure")
+                    .given::<crate::order::Order>("ord_1", placed.clone())
+                    .given::<crate::order::Order>(
+                        "ord_1",
+                        OrderEvent::from(Cancelled {
+                            cart_id: "cart_1".into(),
+                            reason: "Customer requested cancellation".into(),
+                            retry: false,
+                            lines: Vec::new(),
+                            at_ms: 11,
+                        }),
+                    )
+                    .then_row("ord_1", {
+                        let mut row = order_row_placed();
+                        row.status = OrderStatus::Cancelled;
+                        row.problem = Some("Customer requested cancellation".into());
+                        row.steps.push(Step {
+                            label: "Cancelled, stock released".into(),
+                            event: "Order.Cancelled".into(),
+                            at_ms: 11,
+                        });
+                        row
+                    }),
                 scenario("a payment can be awaiting approval or timed out")
                     .given::<crate::order::Order>("ord_2", placed)
                     .given::<crate::payment::Payment>(
