@@ -7,6 +7,8 @@
 #
 # Needs Node 22 and Playwright with Chromium (`npm i -g playwright && npx playwright install
 # chromium` if `node -e "require('playwright')"` fails). axe-core comes from `npm ci` here.
+# A Playwright installed elsewhere is found through NODE_PATH (its node_modules directory).
+# Videos and screenshots go to $PAWTRACE_ARTIFACTS (default: <tmp>/pawtrace-artifacts).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../../.." && pwd)"
@@ -15,7 +17,7 @@ cargo build -q -p pawtrace-web
 [ -d "$here/node_modules/axe-core" ] || (cd "$here" && npm ci --no-audit --no-fund)
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 log="$(mktemp)"
-PORT="$port" RUST_LOG=warn PAWTRACE_PAYMENT_DELAY_MS=4000 PAWTRACE_PAYMENT_TIMEOUT_MS=9000 PAWTRACE_PAYMENT_DECLINE_BPS=0 ./target/debug/pawtrace-web >"$log" 2>&1 &
+PORT="$port" RUST_LOG=warn PAWTRACE_PAYMENT_DELAY_MS=4000 PAWTRACE_PAYMENT_TIMEOUT_MS=9000 PAWTRACE_PAYMENT_DECLINE_BPS=0 "${CARGO_TARGET_DIR:-$root/target}/debug/pawtrace-web" >"$log" 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null || true; rm -f "$log"' EXIT
 for _ in $(seq 1 100); do

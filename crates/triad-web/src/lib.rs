@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+//!
 //! `triad-rs-web`: server-rendered UI for triad apps.
 //!
 //! Views are [Maud](https://maud.lambda.xyz) templates over your aggregate's state. Forms are
@@ -53,9 +55,11 @@ mod compress;
 mod feature;
 mod forms;
 mod live;
+mod mux;
 mod page;
 mod security;
 mod shutdown;
+mod ui;
 
 pub mod assets;
 pub mod gallery;
@@ -67,11 +71,12 @@ pub use maud;
 pub use feature::{Denied, Feature, QueryView, View, WebApp};
 pub use forms::{
     CommandForm, FormError, FormProblem, IDEMPOTENCY_FIELD, INSTANCE_FIELD, UI_FIELD_PREFIX,
-    VIEW_FIELD, busy, check_forms, decode_command,
+    VERSION_FIELD, VIEW_FIELD, busy, check_forms, decode_command,
 };
 pub use page::page;
 pub use security::{CONTENT_SECURITY_POLICY, FRAMEABLE_CONTENT_SECURITY_POLICY};
 pub use shutdown::{SHUTDOWN_GRACE, Shutdown, shutdown_signal, shutdown_signal_for};
+pub use ui::{UiFeature, UiLiveQuery, UiManifest, UiView, assert_ui_snapshot};
 
 /// Everything a feature module usually needs: `use triad_web::prelude::*;`.
 ///
@@ -105,6 +110,9 @@ pub fn named_view_id<A: triad_core::Aggregate>(id: &A::Id, name: &str) -> String
 /// `base` is the feature's base path, `view` a [`Feature::view`] name (`""` for the main view),
 /// and `markup` what that view renders for the current state at `version`.
 ///
+/// The region names its route (`GET {base}/{id}/live?view={name}`) and opens nothing itself:
+/// [`page`] opens one stream for every live region on the page ([`live_stream`]).
+///
 /// ```
 /// use triad_web::live_view;
 /// use triad_web::maud::html;
@@ -112,7 +120,7 @@ pub fn named_view_id<A: triad_core::Aggregate>(id: &A::Id, name: &str) -> String
 /// let id = "acc-1".to_owned();
 /// let html = live_view::<bank::Account>("/accounts", &id, "summary", 3, html! { p { "$5.00" } })
 ///     .into_string();
-/// assert!(html.contains("@get('/accounts/acc-1/live?view=summary')"));
+/// assert!(html.contains(r#"data-triad-live="/accounts/acc-1/live?view=summary""#));
 /// assert!(html.contains("id=\"account-acc-1--summary\""));
 /// ```
 #[must_use]
@@ -132,18 +140,41 @@ pub fn live_view<A: triad_core::Aggregate>(
         url.push_str("?view=");
         url.push_str(&forms::path_segment(view));
     }
-    let open = url.replace('\\', "\\\\").replace('\'', "\\'");
-    maud::html! {
-        div class="triad-live" data-init=(format!("@get('{open}')")) {
-            (view_frame::<A>(id, view, version, markup))
-        }
-    }
+    mux::region(&url, view_frame::<A>(id, view, version, markup))
+}
+
+/// The element that opens a page's one live stream: `GET /_triad/web/live` with every live
+/// region in `body` ([`live_view`], [`live_query_view`], a feature's page). [`page`] adds it;
+/// call it yourself only for a document you build without [`page`], and put it inside
+/// `<body>`, after `body`.
+///
+/// A browser allows six HTTP/1.1 connections per site, so a page holds one stream, however
+/// many live regions it shows. A Datastar patch that adds live regions to a page can also
+/// patch this element (its id is `triad-live`): the browser then reopens the stream with the
+/// new set. Empty when `body` has no live region, except in debug builds, where the same
+/// stream reloads the page after the server restarts.
+///
+/// ```
+/// use triad_web::maud::html;
+/// use triad_web::{live_query_view, live_stream};
+///
+/// let body = html! {
+///     (live_query_view("/q/dashboard/live", "query-dashboard-all", html! { "…" }))
+///     (live_query_view("/q/funnel/live", "query-funnel-all", html! { "…" }))
+/// };
+/// let html = live_stream(&body).into_string();
+/// assert_eq!(html.matches("@get(").count(), 1);
+/// assert!(html.contains("/_triad/web/live?s=%2Fq%2Fdashboard%2Flive&amp;s=%2Fq%2Ffunnel%2Flive"));
+/// ```
+#[must_use]
+pub fn live_stream(body: &maud::Markup) -> maud::Markup {
+    mux::live_stream(body)
 }
 
 /// Puts an aggregate's view on a page without a live stream: the view changes only when a form
 /// on the page asks for it back ([`CommandForm::view`]). Use it where nothing else changes the
-/// aggregate while the page is open, or where many views share a page: each [`live_view`] holds
-/// a connection open, and a browser allows six per site over HTTP/1.1.
+/// aggregate while the page is open. Live regions share one connection per page, so this is a
+/// choice about what should change on its own, not about connections.
 ///
 /// ```
 /// use triad_web::view_frame;
@@ -229,16 +260,39 @@ pub fn live_query_path(route: &str, params: &[(&str, &str)]) -> String {
     url
 }
 
-/// The element a page renders for a live query. Datastar GETs `url`; the first SSE event
-/// replaces the inner div, whose id is [`query_element_id`].
+/// The element a page renders for a live query, with a placeholder until the first event:
+/// [`live_query_view`] with `…` inside.
 #[must_use]
 pub fn query_host(url: &str, element_id: &str) -> maud::Markup {
-    let open = url.replace('\\', "\\\\").replace('\'', "\\'");
-    maud::html! {
-        div class="triad-live" data-init=(format!("@get('{open}')")) {
-            div id=(element_id) class="triad-query" {
-                p class="amount muted" { "…" }
-            }
-        }
-    }
+    live_query_view(
+        url,
+        element_id,
+        maud::html! { p class="amount muted" { "…" } },
+    )
+}
+
+/// A live query on a page, rendered now and kept current: `url` is the query's `/live` route
+/// ([`live_query_path`]), `element_id` its [`query_element_id`], and `markup` the answer as
+/// rendered for this request. Each event from the route replaces the inner element. Like
+/// [`live_view`], it opens nothing itself: the page's one stream carries it.
+///
+/// ```
+/// use triad_web::live_query_view;
+/// use triad_web::maud::html;
+///
+/// let html = live_query_view("/q/dashboard/live", "query-dashboard-all", html! { "3 orders" })
+///     .into_string();
+/// assert_eq!(
+///     html,
+///     r#"<div class="triad-live" data-triad-live="/q/dashboard/live"><div id="query-dashboard-all" class="triad-query">3 orders</div></div>"#
+/// );
+/// ```
+#[must_use]
+pub fn live_query_view(url: &str, element_id: &str, markup: maud::Markup) -> maud::Markup {
+    mux::region(
+        url,
+        maud::html! {
+            div id=(element_id) class="triad-query" { (markup) }
+        },
+    )
 }

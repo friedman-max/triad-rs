@@ -115,6 +115,48 @@ pub async fn post(app: &Router, uri: &str, body: &str) -> (StatusCode, String) {
     send(app, request).await
 }
 
+/// Every `@get` URL in a page that opens a live stream (one whose path ends in `/live`).
+pub fn live_streams(html: &str) -> Vec<String> {
+    html.split("@get('")
+        .skip(1)
+        .filter_map(|rest| rest.split('\'').next())
+        .filter(|url| {
+            url.split('?')
+                .next()
+                .is_some_and(|path| path.ends_with("/live"))
+        })
+        .map(|url| url.replace("&amp;", "&"))
+        .collect()
+}
+
+/// Opens the live stream `url` as the browser that loaded `page` would (the same cookies).
+pub async fn open_live(app: &Router, page: &str, url: &str) -> Body {
+    use tower::ServiceExt as _;
+    let request = Request::get(url)
+        .header(header::COOKIE, cookies(app, page).await)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "{url}");
+    response.into_body()
+}
+
+/// Reads a live stream until every needle has arrived since the call.
+pub async fn read_until(body: &mut Body, needles: &[&str]) -> String {
+    let mut seen = String::new();
+    while !needles.iter().all(|needle| seen.contains(needle)) {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), body.frame())
+            .await
+            .unwrap_or_else(|_| panic!("{needles:?} within 5s; got {seen}"))
+            .expect("the stream is open")
+            .expect("no body error");
+        if let Some(data) = frame.data_ref() {
+            seen.push_str(&String::from_utf8_lossy(data));
+        }
+    }
+    seen
+}
+
 async fn cookies(app: &Router, uri: &str) -> String {
     let mut cookie = format!("pt_session={VISITOR}");
     if uri.starts_with("/admin") && !uri.starts_with("/admin/login") {

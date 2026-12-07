@@ -21,6 +21,10 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+      # Check every second while Postgres starts, so the app starts sooner. Compose spec keys:
+      # Docker Compose 2.20.2+ and podman-compose 1.6.0+ use them; older podman-compose ignores them.
+      start_period: 5s
+      start_interval: 1s
 
   app:
     build:

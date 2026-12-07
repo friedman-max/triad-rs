@@ -51,6 +51,48 @@ fn queries_answer_as_json() {
 }
 
 #[test]
+fn ui_for_lists_the_forms_views_and_live_routes_of_a_command() {
+    let manifest =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bank-web/triad.ui.json");
+    let manifest = manifest.to_str().unwrap();
+    let out = run(&["query", "ui_for", "Account.Deposit", "--ui", manifest]).unwrap();
+    assert_eq!(out.exit, 0);
+    let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(value["emits"], serde_json::json!(["Account.Deposited"]));
+    assert_eq!(value["forms"][0]["post"], "/accounts/{id}/commands/Deposit");
+    assert_eq!(value["forms"][0]["page"], "/accounts/{id}");
+    assert_eq!(value["forms"][0]["live"], "/accounts/{id}/live");
+    assert_eq!(value["live_queries"][0]["query"], "Balance");
+    assert_eq!(
+        value["live_queries"][0]["live"],
+        "/accounts/{id}/balance/live"
+    );
+
+    // The test runs in crates/triad-cli: no manifest under it, so the answer says how to add one.
+    let out = run(&["query", "ui_for", "Account.Deposit"]).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    assert!(value["forms"].as_array().unwrap().is_empty());
+    assert!(
+        value["note"]
+            .as_str()
+            .unwrap()
+            .contains("assert_ui_snapshot")
+    );
+
+    assert!(run(&["query", "ui_for", "Account.deposit"]).is_err());
+    assert!(
+        run(&[
+            "query",
+            "ui_for",
+            "Account.Deposit",
+            "--ui",
+            "/no/such/file.json"
+        ])
+        .is_err()
+    );
+}
+
+#[test]
 fn mistyped_input_is_a_usage_error_not_silently_ignored() {
     assert!(run(&[]).is_err());
     assert!(run(&["describe", "--jsno"]).is_err());
@@ -242,6 +284,7 @@ fn mcp_session_lists_and_calls_tools() {
     assert_eq!(responses[0]["result"]["protocolVersion"], "2025-06-18");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     assert!(tools.iter().any(|t| t["name"] == "describe"));
+    assert!(tools.iter().any(|t| t["name"] == "ui_for"));
     assert_eq!(responses[2]["result"]["content"][0]["text"], "[]\n");
     assert_eq!(responses[3]["result"]["isError"], true);
     let check: serde_json::Value = serde_json::from_str(

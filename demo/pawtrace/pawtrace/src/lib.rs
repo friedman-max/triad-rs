@@ -34,6 +34,7 @@ pub fn app() -> App {
         .aggregate::<supplier::Supplier>(Persistence::EventSourced)
         .aggregate::<purchase_order::PurchaseOrder>(Persistence::EventSourced)
         .projection_block(views::catalog_view())
+        .projection_block(views::product_history_view())
         .projection_block(views::order_view())
         .projection_block(views::customer_view())
         .projection_block(views::follow_up_view())

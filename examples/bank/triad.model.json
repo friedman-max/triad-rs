@@ -3,7 +3,7 @@
   "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "bank",
-  "model_hash": "fnv1a64:9e7638f9f57b577b",
+  "model_hash": "fnv1a64:fa5b5dfeb81ebd38",
   "aggregates": [
     {
       "name": "Account",
@@ -906,8 +906,9 @@
       "params": [
         {
           "name": "id",
-          "doc": "",
-          "required": true
+          "doc": "The account id.",
+          "required": true,
+          "id_of": "Account"
         }
       ],
       "result_schema": {

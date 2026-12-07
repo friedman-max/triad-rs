@@ -20,6 +20,35 @@ pub(crate) trait Registered: Send + Sync {
     fn model(&self) -> AggregateModel;
     fn run_scenarios(&self, runner: &str) -> Vec<ScenarioResult>;
     fn declaration(&self) -> Option<Declaration>;
+    fn fold(&self) -> StateFold;
+}
+
+/// One aggregate's `evolve`, type-erased: upcast event JSON in, state JSON out.
+///
+/// Dev tools that only know an aggregate by name use it, for example the dashboard's
+/// "state at version N". The fold checks invariants like a replay does, and a panic in
+/// `evolve` is an `Err`, not a crash.
+#[derive(Clone)]
+pub struct StateFold {
+    fold: FoldFn,
+}
+
+type FoldFn = std::sync::Arc<dyn Fn(&[Value]) -> Result<Value, String> + Send + Sync>;
+
+impl std::fmt::Debug for StateFold {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("StateFold")
+    }
+}
+
+impl StateFold {
+    /// Folds externally tagged event JSON (already upcast) from the initial state.
+    ///
+    /// # Errors
+    /// An event that does not decode, a broken invariant, or a panic in `evolve`.
+    pub fn fold(&self, events: &[Value]) -> Result<Value, String> {
+        (self.fold)(events)
+    }
 }
 
 struct Entry<A: Spec> {
@@ -67,6 +96,29 @@ impl<A: Spec> Registered for Entry<A> {
     fn declaration(&self) -> Option<Declaration> {
         // User code; a panic is already reported by `model()` as `build_error`.
         catch_unwind(A::declaration).ok()
+    }
+
+    fn fold(&self) -> StateFold {
+        StateFold {
+            fold: std::sync::Arc::new(|events: &[Value]| {
+                let decoded = events
+                    .iter()
+                    .enumerate()
+                    .map(|(index, event)| {
+                        serde_json::from_value::<A::Event>(event.clone())
+                            .map_err(|err| format!("event {}: {err}", index + 1))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let state = catch_unwind(AssertUnwindSafe(|| A::replay_checked(&decoded)))
+                    .map_err(|payload| {
+                        format!("evolve panicked: {}", panic_message(payload.as_ref()))
+                    })?
+                    .map_err(|violation| {
+                        format!("replay broke invariant `{}`", violation.invariant)
+                    })?;
+                serde_json::to_value(state).map_err(|err| format!("state: {err}"))
+            }),
+        }
     }
 
     fn run_scenarios(&self, runner: &str) -> Vec<ScenarioResult> {
@@ -378,6 +430,14 @@ impl App {
         self.aggregates
             .iter()
             .filter_map(|a| a.declaration().map(|d| (a.name(), d)))
+            .collect()
+    }
+
+    /// Each registered aggregate's name and its type-erased [`StateFold`].
+    pub fn state_folds(&self) -> Vec<(&'static str, StateFold)> {
+        self.aggregates
+            .iter()
+            .map(|a| (a.name(), a.fold()))
             .collect()
     }
 

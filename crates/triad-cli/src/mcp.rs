@@ -145,6 +145,18 @@ fn tools() -> Value {
             }
         },
         {
+            "name": "ui_for",
+            "description": "The web UI slice of one command: the views that render its form, their page, POST and live routes, and the live queries its events reach (from the web crate's triad.ui.json).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "target": { "type": "string", "description": "Aggregate.Command, e.g. Account.Deposit (case-sensitive)." }
+                },
+                "required": ["target"],
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "openapi",
             "description": "OpenAPI 3.1 document of the HTTP routes triad-http serves for this model.",
             "inputSchema": no_args
@@ -201,6 +213,10 @@ fn call_tool(app: &App, params: &Value) -> Result<Value, (i64, String)> {
             let target =
                 text_arg("target").ok_or((-32602, "scenarios_for needs `target`".to_owned()))?;
             vec!["query".to_owned(), "scenarios_for".to_owned(), target]
+        }
+        "ui_for" => {
+            let target = text_arg("target").ok_or((-32602, "ui_for needs `target`".to_owned()))?;
+            vec!["query".to_owned(), "ui_for".to_owned(), target]
         }
         "openapi" => vec!["describe".to_owned(), "--openapi".to_owned()],
         "mermaid" => vec!["describe".to_owned(), "--mermaid".to_owned()],

@@ -22,6 +22,10 @@ pub const INSTANCE_FIELD: &str = "_triad_form";
 /// The hidden field holding a fresh idempotency key, so a double-submitted form runs once.
 pub const IDEMPOTENCY_FIELD: &str = "_triad_key";
 
+/// The hidden field holding the aggregate version the form was rendered at. See
+/// [`CommandForm::expect_version`].
+pub const VERSION_FIELD: &str = "_triad_version";
+
 /// A form that sends one command of aggregate `A` with Datastar's form mode.
 ///
 /// ```
@@ -45,6 +49,7 @@ pub struct CommandForm {
     variant: String,
     view: Option<&'static str>,
     instance: Option<String>,
+    version: Option<u64>,
 }
 
 impl CommandForm {
@@ -59,6 +64,7 @@ impl CommandForm {
             variant: variant.to_owned(),
             view: None,
             instance: None,
+            version: None,
         }
     }
 
@@ -84,6 +90,18 @@ impl CommandForm {
     #[must_use]
     pub fn instance(mut self, name: &str) -> Self {
         self.instance = Some(name.to_owned());
+        self
+    }
+
+    /// Runs the command only if the aggregate is still at `version` (pass
+    /// [`View::version`](crate::View)). Without it a form retries a race and always lands on
+    /// the latest state. With it, a change saved since the page was rendered (another admin's
+    /// edit) is a conflict: the command is not run, the view is rendered again from the saved
+    /// state, and the form says why. Use it for edits that overwrite a value; leave it off for
+    /// changes that add up, such as a stock movement.
+    #[must_use]
+    pub fn expect_version(mut self, version: u64) -> Self {
+        self.version = Some(version);
         self
     }
 
@@ -133,6 +151,7 @@ impl CommandForm {
                 (key_input(&self.dom_id()))
                 @if let Some(view) = self.view { input type="hidden" name=(VIEW_FIELD) value=(view); }
                 @if let Some(instance) = &self.instance { input type="hidden" name=(INSTANCE_FIELD) value=(instance); }
+                @if let Some(version) = self.version { input type="hidden" name=(VERSION_FIELD) value=(version); }
                 (fields)
                 (error_slot(&self.error_id(), ""))
             }
@@ -683,14 +702,14 @@ pub fn check_forms(catalog: &Catalog, source: &str, html: &str) -> Vec<FormProbl
     problems
 }
 
-struct ScannedForm {
-    command: String,
+pub(crate) struct ScannedForm {
+    pub(crate) command: String,
     inputs: Vec<String>,
 }
 
 /// Finds `<form ... data-triad-command="...">` elements and the `name` of the inputs, selects,
 /// textareas and buttons inside them. Good enough for the HTML Maud produces.
-fn scan_forms(html: &str) -> Vec<ScannedForm> {
+pub(crate) fn scan_forms(html: &str) -> Vec<ScannedForm> {
     let mut forms = Vec::new();
     let mut rest = html;
     while let Some(start) = rest.find("<form") {

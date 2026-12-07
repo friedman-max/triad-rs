@@ -59,7 +59,8 @@ Discovery chooses the model. Patterns is how you implement the pieces after that
 | [ledger](../examples/ledger) | State-stored aggregate, the derives | `cargo test` |
 | [dunning](../examples/dunning) | Projection, policy and a timer | `cargo test` |
 | [tasks](../examples/tasks) + [tasks-server](../examples/tasks-server) | The tutorial's result | `cargo test`, a manual HTTP run, Postgres 17 |
-| [bank-web](../examples/bank-web/README.md) | Live account page | tests, plus a Chromium smoke test run by hand |
+| [bank-web](../examples/bank-web/README.md) | The web adapter (`triad-rs-web`): a live account page whose forms are commands, and a live query | tests, plus a Playwright suite in headless Chromium (CI job `bank-web-e2e`) |
+| [Pawtrace](../demo/pawtrace/README.md) | A pet shop and back office built with `triad-rs-web` and gallery components | tests, plus a Playwright and axe suite run by hand |
 | [bank-server](../examples/bank-server/README.md) | Postgres, SQS relay, S3 export, health checks | tests, Ministack smoke, Postgres 17 |
 | [local-ministack](../examples/local-ministack/README.md) | S3 and SQS on localhost | smoke test, run by hand |
 | [docker](../examples/docker/README.md) | Image and Compose | config and hadolint only. Never started |
@@ -76,5 +77,6 @@ Architecture decision records in [adr/](adr/):
 - [0003](adr/0003-the-read-side.md) records declared projections, the runner and declared queries. Those are in this repository and unreleased (0.2.0). `Lifecycle::Inline` is refused. Live queries are built (`QueryDecl::live`). See [patterns.md](patterns.md).
 - [0004](adr/0004-migrations.md) sets who migrates what: triad-rs's tables, your tables, projection tables, and why stored events are never rewritten.
 - [0005](adr/0005-self-contained-ddd-blocks.md) is accepted and built: self-contained blocks for aggregates, commands, events, projections, queries and processes. The long samples are in [design/adr-0005-blocks.md](../design/adr-0005-blocks.md). Ledger, tasks and dunning stay on the legacy trait through 0.3.
+- [0006](adr/0006-one-dev-explorer.md) is **proposed**: keep one dev explorer (`/_triad` or `/_triad/x`) or both. The options are written down; the owner decides.
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) is how to work on triad-rs itself. [AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md) are the short files agents read.

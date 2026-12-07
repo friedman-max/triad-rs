@@ -82,7 +82,9 @@ pub fn auth_layout_with(props: &AuthLayoutProps, extra: Markup) -> Markup {
         a.skip-link href="#main" { "Skip to the form" }
         main.auth-page id="main" tabindex="-1" {
             div.auth-card {
-                a.logo href=(home) aria-label=(if props.admin { "Pawtrace admin" } else { "Pawtrace home" }) {
+                // The admin logo's visible text ("Pawtrace Admin") is its name; axe rejects a label that
+                // differs from what is shown (label-content-name-mismatch).
+                a.logo href=(home) aria-label=[(!props.admin).then_some("Pawtrace home")] {
                     span.logo-mark { (svg(Icon::Paw, 20)) }
                     span.logo-text { "Pawtrace" }
                     @if props.admin { span.logo-tag { "Admin" } }

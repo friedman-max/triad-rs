@@ -4,9 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { BASE, browser, open } = require('./lib');
+const { ARTIFACTS, BASE, browser, open } = require('./lib');
 
-const VIDEOS = '/opt/cursor/artifacts';
+const VIDEOS = ARTIFACTS;
 
 async function withVideo(name, body) {
   fs.mkdirSync(VIDEOS, { recursive: true });

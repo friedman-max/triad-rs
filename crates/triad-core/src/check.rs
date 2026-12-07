@@ -706,6 +706,20 @@ fn check_queries(catalog: &Catalog, violations: &mut Vec<Violation>) {
                 );
             }
         }
+        for param in &query.params {
+            let Some(aggregate) = &param.id_of else {
+                continue;
+            };
+            if catalog.aggregate(aggregate).is_none() {
+                violations.push(Violation::error(
+                    ViolationKind::DanglingReference,
+                    format!(
+                        "query `{}` parameter `{}` takes ids of `{aggregate}`, which is not a registered aggregate",
+                        query.name, param.name
+                    ),
+                ));
+            }
+        }
         for placeholder in crate::query::path_params(&query.route) {
             if !query.params.iter().any(|param| param.name == placeholder) {
                 violations.push(Violation::error(

@@ -4,6 +4,7 @@
 //! the fold load when they scroll into view; the parts that change on their own are live.
 
 pub mod auth;
+pub(crate) mod catalog_validation;
 pub mod erp;
 pub mod forms;
 pub mod overview;
@@ -48,7 +49,12 @@ fn routes<S: Store + 'static>(runtime: Shared<S>) -> Router {
         .route("/admin/customers", get(sales::customers::<S>))
         .route("/admin/customers/{id}", get(sales::customer::<S>))
         .route("/admin/inventory", get(erp::inventory::<S>))
+        .route("/admin/inventory/new", get(erp::new_product::<S>))
         .route("/admin/inventory/{sku}", get(erp::product::<S>))
+        .route(
+            "/admin/inventory/{sku}/events",
+            get(erp::product_events::<S>),
+        )
         .route("/admin/purchase-orders", get(erp::purchase_orders::<S>))
         .route("/admin/purchase-orders/{id}", get(erp::purchase_order::<S>))
         .route("/admin/suppliers", get(erp::suppliers::<S>))

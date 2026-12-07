@@ -1,6 +1,7 @@
 //! `cargo triad add aggregate <Name>`: write a new aggregate module that passes the gate, and
 //! register it in the project's `App`. `cargo triad add component <name>`: write a gallery
 //! component with examples and a snapshot test, and list it in `components::gallery()`.
+//! `add command` and `add event` live in [`crate::member`].
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,8 @@ cargo triad add: generate model code in the current project
 
 USAGE
   cargo triad add aggregate <Name> [--state-stored]
+  cargo triad add command <Aggregate> <Command> --emits <Event>
+  cargo triad add event <Aggregate> <Event>
   cargo triad [-p PKG] add component <name>
 
 Writes src/<name>.rs: an aggregate with one command, one event, two errors and a scenario for
@@ -30,6 +33,13 @@ triad-rs-web; pick one with -p): a props struct, a variant enum, the render func
 `component()` gallery entry with two examples, and an insta snapshot test. Then it adds
 `pub mod <name>;` and `.component(<name>::component())` to src/components/mod.rs, creating that
 file with a `gallery()` function when it is missing. NAME is snake_case (`stock_card`).
+
+`add command` edits the aggregate's file (src/<aggregate>.rs, else src/lib.rs): a unit variant
+in <Aggregate>Command, a `decide` arm that emits <Event>, the `.command(..)` declaration and a
+scenario named `TODO <Command>: ...`, which the gate reports until you rename it. <Event> is
+added (a unit variant and an `evolve` arm) when the aggregate lacks it. `add event` adds only
+the event. Both expect the layout `add aggregate` writes; in any other layout nothing is
+changed and the snippets are printed instead.
 ";
 
 const TEMPLATE: &str = include_str!("../templates/add/aggregate.rs.tmpl");
@@ -54,10 +64,13 @@ pub fn run(
     if kind == "component" {
         return run_component(rest, package, manifest_path);
     }
+    if kind == "command" || kind == "event" {
+        return crate::member::run(kind, rest, package, manifest_path);
+    }
     if kind != "aggregate" {
         return Err(format!(
-            "`cargo triad add {kind}` is not supported; try `cargo triad add aggregate <Name>` \
-             or `cargo triad add component <name>`"
+            "`cargo triad add {kind}` is not supported; try `cargo triad add aggregate <Name>`, \
+             `add command`, `add event` or `add component <name>`"
         ));
     }
     for arg in rest {

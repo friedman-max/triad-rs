@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+//!
 //! `triad-store-postgres`: the [`Store`] port on PostgreSQL (sqlx, rustls).
 //!
 //! Tables (see `migrations/`): `triad_events` (event-sourced streams), `triad_states`

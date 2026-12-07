@@ -37,6 +37,9 @@ impl std::fmt::Display for QueryError {
 
 /// One parameter of a query. A `{name}` placeholder in the route is taken from the path;
 /// every other parameter is a query-string field.
+///
+/// The value always reaches the select function as a JSON string, whatever its type. The type
+/// is for the catalog, OpenAPI and the dev dashboard's input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryParam {
     /// Name, also the placeholder and the query-string key.
@@ -45,6 +48,22 @@ pub struct QueryParam {
     pub doc: &'static str,
     /// The HTTP route rejects a call that omits this parameter.
     pub required: bool,
+    /// JSON Schema of the value, from [`QueryDecl::param_type`]. `Null` means untyped text.
+    pub schema: Value,
+    /// The aggregate whose stream ids this parameter takes, from [`QueryDecl::param_id_of`].
+    pub id_of: Option<&'static str>,
+}
+
+impl QueryParam {
+    fn new(name: &'static str, required: bool) -> Self {
+        Self {
+            name,
+            doc: "",
+            required,
+            schema: Value::Null,
+            id_of: None,
+        }
+    }
 }
 
 type FoldFn =
@@ -258,11 +277,7 @@ impl QueryDecl {
     /// Adds a required parameter.
     #[must_use]
     pub fn param(mut self, name: &'static str) -> Self {
-        self.params.push(QueryParam {
-            name,
-            doc: "",
-            required: true,
-        });
+        self.params.push(QueryParam::new(name, true));
         self
     }
 
@@ -270,11 +285,49 @@ impl QueryDecl {
     /// The select function sees it only when it was sent.
     #[must_use]
     pub fn optional_param(mut self, name: &'static str) -> Self {
-        self.params.push(QueryParam {
-            name,
-            doc: "",
-            required: false,
-        });
+        self.params.push(QueryParam::new(name, false));
+        self
+    }
+
+    /// The parameter called `name`, added as required when it was not declared yet.
+    fn param_mut(&mut self, name: &'static str) -> &mut QueryParam {
+        let index = match self.params.iter().position(|param| param.name == name) {
+            Some(index) => index,
+            None => {
+                self.params.push(QueryParam::new(name, true));
+                self.params.len() - 1
+            }
+        };
+        &mut self.params[index]
+    }
+
+    /// Explains a parameter in the catalog, OpenAPI and the dev dashboard.
+    #[must_use]
+    pub fn param_doc(mut self, name: &'static str, doc: &'static str) -> Self {
+        self.param_mut(name).doc = doc;
+        self
+    }
+
+    /// Gives a parameter a type: its JSON Schema goes into the catalog and OpenAPI, and the
+    /// dev dashboard shows a matching input (a number box, a choice of enum values). The value
+    /// still reaches the select function as a string.
+    ///
+    /// ```
+    /// use triad_core::QueryDecl;
+    /// let query = QueryDecl::new("Search").optional_param("page").param_type::<u32>("page");
+    /// assert_eq!(query.params()[0].schema["type"], "integer");
+    /// ```
+    #[must_use]
+    pub fn param_type<T: JsonSchema>(mut self, name: &'static str) -> Self {
+        self.param_mut(name).schema = schema_for::<T>();
+        self
+    }
+
+    /// Says a parameter takes a stream id of `aggregate`, so the dev dashboard offers a picker
+    /// of that aggregate's streams. `check` refuses an aggregate the app does not register.
+    #[must_use]
+    pub fn param_id_of(mut self, name: &'static str, aggregate: &'static str) -> Self {
+        self.param_mut(name).id_of = Some(aggregate);
         self
     }
 
@@ -439,6 +492,8 @@ impl QueryDecl {
                     name: param.name.to_owned(),
                     doc: param.doc.to_owned(),
                     required: param.required,
+                    schema: param.schema.clone(),
+                    id_of: param.id_of.map(str::to_owned),
                 })
                 .collect(),
             result_schema: self.result_schema.clone(),
@@ -506,6 +561,12 @@ pub struct QueryParamModel {
     pub doc: String,
     /// Required.
     pub required: bool,
+    /// JSON Schema of the value. Absent (null) means untyped text.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub schema: Value,
+    /// The aggregate whose stream ids this parameter takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id_of: Option<String>,
 }
 
 /// A query scenario as data.
@@ -901,5 +962,36 @@ mod tests {
             .map(|param| (param.name, param.required))
             .collect();
         assert_eq!(required, [("q", true), ("page", false)]);
+    }
+
+    #[test]
+    fn a_typed_parameter_carries_its_schema_and_aggregate_into_the_catalog() {
+        let query = QueryDecl::new("Orders")
+            .param("customer")
+            .optional_param("page")
+            .param_type::<u32>("page")
+            .param_doc("page", "1-based page number")
+            .param_id_of("customer", "Customer");
+        let model = query.model();
+        assert_eq!(model.params[1].schema["type"], "integer");
+        assert_eq!(model.params[1].doc, "1-based page number");
+        assert!(!model.params[1].required);
+        assert_eq!(model.params[0].id_of.as_deref(), Some("Customer"));
+        assert!(model.params[0].schema.is_null());
+        let json = serde_json::to_value(&model.params[0]).unwrap();
+        assert!(
+            json.get("schema").is_none(),
+            "an untyped parameter keeps the old shape"
+        );
+        let old: QueryParamModel =
+            serde_json::from_value(json!({"name": "q", "doc": "", "required": true})).unwrap();
+        assert!(old.schema.is_null() && old.id_of.is_none());
+    }
+
+    #[test]
+    fn typing_an_undeclared_parameter_adds_it_as_required() {
+        let query = QueryDecl::new("One").param_type::<u64>("n");
+        assert_eq!(query.params().len(), 1);
+        assert!(query.params()[0].required);
     }
 }

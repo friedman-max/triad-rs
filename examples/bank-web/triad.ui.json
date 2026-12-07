@@ -1,0 +1,27 @@
+{
+  "app": "bank",
+  "features": [
+    {
+      "aggregate": "Account",
+      "page": "/accounts/{id}",
+      "commands": "/accounts/{id}/commands/{variant}",
+      "views": [
+        {
+          "name": "",
+          "live": "/accounts/{id}/live",
+          "forms": [
+            "Account.Deposit",
+            "Account.Open",
+            "Account.Withdraw"
+          ]
+        }
+      ]
+    }
+  ],
+  "live_queries": [
+    {
+      "query": "Balance",
+      "live": "/accounts/{id}/balance/live"
+    }
+  ]
+}

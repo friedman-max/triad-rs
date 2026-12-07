@@ -224,8 +224,8 @@ notes = "Starting exemption for a crate that was already in Cargo.lock when carg
 
 [[exemptions.block-buffer]]
 version = "0.12.1"
-criteria = "safe-to-run"
-notes = "Starting exemption for a crate that was already in Cargo.lock when cargo vet was added. Imported audits cover what they cover. Review this when the crate is upgraded."
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run to safe-to-deploy when cargo-triad took sha2 0.11 as a normal dependency (doctor checks the vendored Datastar sha256, #77). No imported audit covers the RustCrypto 0.11 line yet. Same review rule as the starting exemptions: review this when the crate is upgraded or an import covers it."
 
 [[exemptions.byteorder]]
 version = "1.5.1"
@@ -274,8 +274,8 @@ notes = "Starting exemption for a crate that was already in Cargo.lock when carg
 
 [[exemptions.const-oid]]
 version = "0.10.3"
-criteria = "safe-to-run"
-notes = "Starting exemption for a crate that was already in Cargo.lock when cargo vet was added. Imported audits cover what they cover. Review this when the crate is upgraded."
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run to safe-to-deploy when cargo-triad took sha2 0.11 as a normal dependency (doctor checks the vendored Datastar sha256, #77). No imported audit covers the RustCrypto 0.11 line yet. Same review rule as the starting exemptions: review this when the crate is upgraded or an import covers it."
 
 [[exemptions.core-foundation]]
 version = "0.10.1"
@@ -334,8 +334,8 @@ notes = "Starting exemption for a crate that was already in Cargo.lock when carg
 
 [[exemptions.crypto-common]]
 version = "0.2.2"
-criteria = "safe-to-run"
-notes = "Starting exemption for a crate that was already in Cargo.lock when cargo vet was added. Imported audits cover what they cover. Review this when the crate is upgraded."
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run to safe-to-deploy when cargo-triad took sha2 0.11 as a normal dependency (doctor checks the vendored Datastar sha256, #77). No imported audit covers the RustCrypto 0.11 line yet. Same review rule as the starting exemptions: review this when the crate is upgraded or an import covers it."
 
 [[exemptions.der]]
 version = "0.6.1"
@@ -354,8 +354,8 @@ notes = "Starting exemption for a crate that was already in Cargo.lock when carg
 
 [[exemptions.digest]]
 version = "0.11.3"
-criteria = "safe-to-run"
-notes = "Starting exemption for a crate that was already in Cargo.lock when cargo vet was added. Imported audits cover what they cover. Review this when the crate is upgraded."
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run to safe-to-deploy when cargo-triad took sha2 0.11 as a normal dependency (doctor checks the vendored Datastar sha256, #77). No imported audit covers the RustCrypto 0.11 line yet. Same review rule as the starting exemptions: review this when the crate is upgraded or an import covers it."
 
 [[exemptions.displaydoc]]
 version = "0.2.7"
@@ -539,8 +539,8 @@ notes = "Starting exemption for a crate that was already in Cargo.lock when carg
 
 [[exemptions.hybrid-array]]
 version = "0.4.15"
-criteria = "safe-to-run"
-notes = "Starting exemption for a crate that was already in Cargo.lock when cargo vet was added. Imported audits cover what they cover. Review this when the crate is upgraded."
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run to safe-to-deploy when cargo-triad took sha2 0.11 as a normal dependency (doctor checks the vendored Datastar sha256, #77). No imported audit covers the RustCrypto 0.11 line yet. Same review rule as the starting exemptions: review this when the crate is upgraded or an import covers it."
 
 [[exemptions.hyper]]
 version = "0.14.32"
@@ -1019,8 +1019,8 @@ notes = "Starting exemption for a crate that was already in Cargo.lock when carg
 
 [[exemptions.sha2]]
 version = "0.11.0"
-criteria = "safe-to-run"
-notes = "Starting exemption for a crate that was already in Cargo.lock when cargo vet was added. Imported audits cover what they cover. Review this when the crate is upgraded."
+criteria = "safe-to-deploy"
+notes = "Raised from safe-to-run to safe-to-deploy when cargo-triad took sha2 0.11 as a normal dependency (doctor checks the vendored Datastar sha256, #77). No imported audit covers the RustCrypto 0.11 line yet. Same review rule as the starting exemptions: review this when the crate is upgraded or an import covers it."
 
 [[exemptions.signal-hook-registry]]
 version = "1.4.8"

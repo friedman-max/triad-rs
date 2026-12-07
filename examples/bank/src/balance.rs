@@ -84,6 +84,8 @@ pub fn balance() -> Query<AccountBalance> {
         .get("/accounts/{id}/balance")
         .summary("The projected balance of one account.")
         .by_key("id")
+        .param_id_of("id", "Account")
+        .param_doc("id", "The account id.")
         .live()
         .behaviors(|scenario| {
             vec![

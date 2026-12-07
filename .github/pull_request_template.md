@@ -77,8 +77,8 @@ Refs #
 
 <!--
 Optional. Delete this whole section when there is no UI change.
-The bank-web browser smoke is run by hand and does not record: `node examples/bank-web/e2e/smoke.mjs http://127.0.0.1:3000` (server from `cargo run -p bank-web`). `e2e/live-balance.mjs` is the same idea.
-To attach a recording, drag the .webm or .mp4 into this description so GitHub uploads it, or paste a link to a workflow artifact if one was uploaded.
+The bank-web browser suite records a video and a Playwright trace per window: `examples/bank-web/e2e/run.sh` locally (files in <tmp>/bank-web-artifacts), and the check workflow's bank-web-e2e job uploads them as the `bank-web-e2e` artifact.
+To attach a recording, drag the .webm or .mp4 into this description so GitHub uploads it, or paste a link to that workflow artifact.
 The CI smoke job runs examples/local-ministack/smoke.sh. It does not upload a Playwright video.
 -->
 

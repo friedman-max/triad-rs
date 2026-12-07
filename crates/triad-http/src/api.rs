@@ -576,6 +576,10 @@ fn dashboard_routes<S: Store + 'static>(
         .merge(crate::explore::routes::<S>(explore_mounted, queries))
         .route("/_triad/streams", get(streams::<S>))
         .route("/_triad/streams/{aggregate}/{id}", get(stream::<S>))
+        .route(
+            "/_triad/streams/{aggregate}/{id}/at/{version}",
+            get(state_at::<S>),
+        )
         .route("/_triad/log", get(log::<S>))
         .route("/_triad/projections", get(projections::<S>))
         .route("/_triad/projections/{name}/rows", get(projection_rows::<S>))
@@ -753,22 +757,37 @@ async fn source<S: Store + 'static>(
     })))
 }
 
-/// The most events a trace returns.
-const TRACE_MAX: usize = 200;
+/// The most events one trace page returns. `?from=` asks for the next page.
+const TRACE_PAGE: usize = 200;
+
+#[derive(Deserialize, Default)]
+pub(crate) struct TraceQuery {
+    /// Index into the walk (depth first, oldest child first) where this page starts.
+    #[serde(default)]
+    pub(crate) from: usize,
+}
 
 /// One event's chain: walk `causation_id` up to the event a person or the seed caused, then
 /// down to everything that followed from it. Each event says which commands may have emitted
 /// it, which process sent it, and which projections and queries read it.
 ///
 /// The walk is a lookup by event id and causation id, not a window of positions.
+///
+/// A trace longer than one page is paged: the body's `next` is the `?from=` of the next page,
+/// and `null` on the last one.
 async fn trace<S: Store + 'static>(
     State(rt): State<Shared<S>>,
     Path(position): Path<u64>,
+    Query(query): Query<TraceQuery>,
 ) -> Result<Json<Value>, Problem> {
-    Ok(Json(trace_value(&rt, position).await?))
+    Ok(Json(trace_value(&rt, position, query.from).await?))
 }
 
-pub(crate) async fn trace_value<S: Store>(rt: &Shared<S>, position: u64) -> Result<Value, Problem> {
+pub(crate) async fn trace_value<S: Store>(
+    rt: &Shared<S>,
+    position: u64,
+    from: usize,
+) -> Result<Value, Problem> {
     let unavailable = |e: triad_runtime::StoreError| {
         problem(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -803,18 +822,26 @@ pub(crate) async fn trace_value<S: Store>(rt: &Shared<S>, position: u64) -> Resu
     ancestors.reverse();
     let root = ancestors[0].clone();
     let focus_id = focus.event_id.clone();
+    // Depth first, oldest child first. A page is a slice of that walk, so the walk up to
+    // `from` is repeated for a later page: fine for a dev tool, and no hard cap.
     let mut ordered: Vec<(LogRecord, usize)> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut stack = vec![(root.clone(), 0_usize)];
+    let mut walked = 0_usize;
+    let mut more = false;
     while let Some((record, depth)) = stack.pop() {
         if !seen.insert(record.event_id.clone()) {
             continue;
         }
-        if ordered.len() >= TRACE_MAX {
+        if ordered.len() >= TRACE_PAGE {
+            more = true;
             break;
         }
+        walked += 1;
         let id = record.event_id.clone();
-        ordered.push((record, depth));
+        if walked > from {
+            ordered.push((record, depth));
+        }
         let mut children = log_caused_by(rt.store(), &id).await.map_err(unavailable)?;
         children.sort_by_key(|child| child.position);
         stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
@@ -828,7 +855,9 @@ pub(crate) async fn trace_value<S: Store>(rt: &Shared<S>, position: u64) -> Resu
         "position": position,
         "root": root.position,
         "complete": root.meta.causation_id.is_none(),
-        "truncated": ordered.len() >= TRACE_MAX,
+        "from": from,
+        "next": more.then_some(from + ordered.len()),
+        "truncated": more,
         "events": events,
     }))
 }
@@ -865,17 +894,29 @@ pub(crate) async fn log_by_event<S: Store>(
     Ok(rows.into_iter().next())
 }
 
+/// Every event caused by `event_id`, oldest first, read in pages (no cap).
 pub(crate) async fn log_caused_by<S: Store>(
     store: &S,
     event_id: &str,
 ) -> Result<Vec<LogRecord>, triad_runtime::StoreError> {
-    store
-        .read_filtered(&triad_runtime::LogFilter {
-            causation_id: Some(event_id.to_owned()),
-            limit: 200,
-            ..triad_runtime::LogFilter::default()
-        })
-        .await
+    let mut filter = triad_runtime::LogFilter {
+        causation_id: Some(event_id.to_owned()),
+        limit: triad_runtime::PAGE_CAP,
+        ..triad_runtime::LogFilter::default()
+    };
+    let mut out = Vec::new();
+    loop {
+        let page = store.read_filtered(&filter).await?;
+        let full = page.len() == filter.limit as usize;
+        let Some(last) = page.last().map(|record| record.position) else {
+            return Ok(out);
+        };
+        out.extend(page);
+        if !full {
+            return Ok(out);
+        }
+        filter.after_position = last;
+    }
 }
 
 fn annotate(catalog: &Catalog, record: &LogRecord, depth: usize, focus: bool) -> Value {
@@ -1060,6 +1101,55 @@ async fn stream<S: Store + 'static>(
         }
     };
     Ok(Json(body))
+}
+
+/// Time travel: the state of one stream after its first `version` events, from a replay.
+async fn state_at<S: Store + 'static>(
+    State(rt): State<Shared<S>>,
+    Path((aggregate, id, version)): Path<(String, String, u64)>,
+) -> Result<Json<Value>, Problem> {
+    Ok(Json(state_at_value(&rt, &aggregate, &id, version).await?))
+}
+
+pub(crate) async fn state_at_value<S: Store>(
+    rt: &Shared<S>,
+    aggregate: &str,
+    id: &str,
+    version: u64,
+) -> Result<Value, Problem> {
+    let at = rt
+        .state_at(aggregate, id, version)
+        .await
+        .map_err(|error| match error {
+            triad_runtime::StateAtError::Unregistered(_) => {
+                problem(StatusCode::NOT_FOUND, "triad.not_found", error.to_string())
+            }
+            triad_runtime::StateAtError::Store(_) => problem(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "triad.store_unavailable",
+                error.to_string(),
+            ),
+            _ => problem(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "triad.corrupt",
+                error.to_string(),
+            ),
+        })?;
+    Ok(json!({
+        "aggregate": aggregate,
+        "id": id,
+        "version": at.version,
+        "head": at.head,
+        "state": at.state,
+        "event": at.event.map(|event| json!({
+            "version": event.version,
+            "event_id": event.event_id,
+            "event_type": event.event_type,
+            "schema_version": event.schema_version,
+            "payload": event.payload,
+            "meta": meta(&event.meta),
+        })),
+    }))
 }
 
 /// The most streams of one aggregate the dashboard lists. A dev database is small; past this
@@ -1266,6 +1356,10 @@ struct RowsQuery {
 struct LogQuery {
     after: Option<u64>,
     limit: Option<u32>,
+    /// Only events stored with this correlation id, looked up in the store, not the page.
+    correlation: Option<String>,
+    /// Only events caused by this event id.
+    causation: Option<String>,
 }
 
 async fn log<S: Store + 'static>(
@@ -1274,7 +1368,22 @@ async fn log<S: Store + 'static>(
 ) -> impl IntoResponse {
     let limit = query.limit.unwrap_or(50).clamp(1, 500);
     let after = query.after.unwrap_or(0);
-    match rt.store().read_all(after, limit).await {
+    let correlation = query.correlation.filter(|id| !id.is_empty());
+    let causation = query.causation.filter(|id| !id.is_empty());
+    let read = if correlation.is_some() || causation.is_some() {
+        rt.store()
+            .read_filtered(&triad_runtime::LogFilter {
+                after_position: after,
+                limit,
+                correlation_id: correlation,
+                causation_id: causation,
+                ..triad_runtime::LogFilter::default()
+            })
+            .await
+    } else {
+        rt.store().read_all(after, limit).await
+    };
+    match read {
         Ok(records) => {
             let position = records
                 .last()
@@ -1306,6 +1415,8 @@ async fn log<S: Store + 'static>(
                 "head": head,
                 "position": position,
                 "lag": head.saturating_sub(position),
+                // A full page may have more after it: ask again with `after=next`.
+                "next": (records.len() == limit as usize).then_some(position),
                 "waiting_at": waiting_at,
                 "waiting_ms": waiting_ms,
             })))

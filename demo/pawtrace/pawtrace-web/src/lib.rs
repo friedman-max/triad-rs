@@ -73,12 +73,26 @@ pub const FAVICON_ICO: &[u8] = include_bytes!("../assets/favicon.ico");
 pub fn web<S: Store + 'static>(runtime: Shared<S>) -> WebApp<S> {
     let mut web = WebApp::new(runtime.clone())
         .stylesheet(STYLESHEET)
+        .asset(
+            "/assets/products/paw-v1.svg",
+            include_bytes!("../assets/products/paw-v1.svg"),
+            "image/svg+xml",
+        )
         .favicon(FAVICON_SVG, FAVICON_ICO)
         .gallery(components::gallery())
         .feature(shop::cart::feature());
     for (path, bytes) in FONTS {
         web = web.asset(path, bytes, "font/woff2");
     }
+    let web = web.merge(Router::new().route(
+        "/assets/products/{*path}",
+        axum::routing::get(|| async {
+            (
+                [(axum::http::header::CONTENT_TYPE, "image/svg+xml")],
+                include_bytes!("../assets/products/paw-v1.svg").as_slice(),
+            )
+        }),
+    ));
     let web = shop::account::mount(web);
     let web = shop::pages::live(web, &runtime);
     let web = web.merge(shop::pages::routes(runtime.clone()));
@@ -113,11 +127,16 @@ pub fn app<S: Store + 'static>(runtime: Shared<S>) -> WebApp<S> {
 }
 
 /// Builds the app and installs the session middleware.
-pub fn finish<S: Store + 'static>(web: WebApp<S>) -> Router {
-    web.build().layer(middleware::from_fn(identity::identify))
+pub fn finish<S: Store + 'static>(web: WebApp<S>, runtime: Shared<S>) -> Router {
+    web.build()
+        .layer(middleware::from_fn_with_state(
+            runtime,
+            admin::catalog_validation::validate::<S>,
+        ))
+        .layer(middleware::from_fn(identity::identify))
 }
 
 /// Everything the server serves, for tests. Identity headers come only from the session cookie.
 pub fn router<S: Store + 'static>(runtime: Shared<S>) -> Router {
-    finish(app(runtime))
+    finish(app(runtime.clone()), runtime)
 }

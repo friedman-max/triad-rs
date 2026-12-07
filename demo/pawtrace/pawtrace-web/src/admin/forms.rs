@@ -38,6 +38,8 @@ use crate::format::{iso_day, money, plural};
 pub const ORDERS: &str = "/admin/forms/orders";
 /// Product price.
 pub const PRODUCTS: &str = "/admin/forms/products";
+/// Stock commands for admin and ops.
+pub const STOCK: &str = "/admin/forms/stock";
 /// Customer notes.
 pub const CUSTOMERS: &str = "/admin/forms/customers";
 /// Follow-ups.
@@ -54,6 +56,7 @@ pub const CARRIERS: [&str; 3] = ["Canada Post", "Purolator", "UPS"];
 pub fn features<S: Store + 'static>(web: WebApp<S>) -> WebApp<S> {
     web.feature(order_feature())
         .feature(product_feature())
+        .feature(stock_feature())
         .feature(customer_feature())
         .feature(follow_up_feature())
         .feature(purchase_order_feature())
@@ -160,19 +163,32 @@ fn product_feature<S: Store + 'static>() -> Feature<Product, S> {
         .at(PRODUCTS)
         .authorize(crate::identity::staff_authorize(&["admin"]))
         .view("price", price_view)
-        .example("listed", listed)
+        .view("listing", listing_view)
+        .view("created", product_created)
+        .map_id(|_, raw| {
+            if pawtrace::product::valid_sku(raw) {
+                Ok(raw.to_owned())
+            } else {
+                Err(triad_web::Denied::forbidden(
+                    "Use a SKU of 3–32 capital letters, digits or dashes.",
+                ))
+            }
+        })
+        .example("SKU-TEST", listed)
+        .example("SKU-NEW", Product::default())
 }
 
 /// The price, and a form to change it. The shopper types dollars; the form sends cents.
 #[must_use]
 pub fn price_view(view: View<'_, Product>) -> Markup {
     let product = view.state;
-    if !product.listed {
+    if !product.listed || product.archived {
         return html! { p.muted { "Not listed." } };
     }
     let form = CommandForm::new::<Product>(view.id, "ChangePrice")
         .at(PRODUCTS)
-        .view("price");
+        .view("price")
+        .expect_version(view.version);
     // Dollars on the form, cents in `decide`. The conversion is `cents_from_dollars`, not arithmetic here.
     let dollars = pawtrace::shared::dollar_input(product.price_cents);
     let id = format!("price-{}", view.id);
@@ -189,6 +205,136 @@ pub fn price_view(view: View<'_, Product>) -> Markup {
                 (submit("Change price", &form, ButtonVariant::Secondary))
             }
         }))
+    }
+}
+
+/// Listing fields shared by the create and edit forms. The page supplies the supplier picker.
+fn listing_fields(product: &Product) -> Markup {
+    html! {
+        (form_field(&FormFieldProps::new("Name", "name").value(&product.name).required()))
+        (form_field(&FormFieldProps::new("Description", "description").value(&product.description).kind(InputKind::Multiline)))
+        (select(&SelectProps {
+            name: "category".into(), label: "Category".into(),
+            choices: pawtrace::Category::ALL.iter().map(|c| Choice::new(format!("{c:?}"), c.label())).collect(),
+            selected: Some(format!("{:?}", product.category)), ..SelectProps::default()
+        }))
+        label.field { span.field-label { "Usual supplier" }
+            input.input name="supplier_id" list="product-suppliers" value=(product.supplier_id) required;
+        }
+        (form_field(&FormFieldProps::new("Static image paths", "images").value(product.images.join("\n")).kind(InputKind::Multiline)
+            .hint("Up to six paths under /assets/products/, one per line. No uploads.")))
+    }
+}
+
+/// Create a product at the SKU chosen on the preceding GET form.
+#[must_use]
+pub fn create_product_form(sku: &str) -> Markup {
+    let form = CommandForm::new::<Product>(&sku.to_owned(), "List")
+        .at(PRODUCTS)
+        .view("created");
+    form.render(html! {
+        (listing_fields(&Product::default()))
+        (form_field(&FormFieldProps::new("Price ($)", "price").required()))
+        (form_field(&FormFieldProps::new("Reorder point", "reorder_point").kind(InputKind::Number).value("5").required()))
+        (form_field(&FormFieldProps::new("Variant of SKU (optional)", "variant_of")))
+        (submit("Create product", &form, ButtonVariant::Primary))
+    })
+}
+
+/// Success after listing a SKU.
+#[must_use]
+pub fn product_created(view: View<'_, Product>) -> Markup {
+    if !view.state.listed {
+        return html! {};
+    }
+    let form = CommandForm::new::<Product>(view.id, "List")
+        .at(PRODUCTS)
+        .view("created");
+    created(
+        &form,
+        "Product created",
+        Some(("Manage product", &format!("/admin/inventory/{}", view.id))),
+    )
+}
+
+/// Edit and archive at the version the admin saw. These forms deliberately do not live-patch.
+#[must_use]
+pub fn listing_view(view: View<'_, Product>) -> Markup {
+    if !view.state.listed {
+        return create_product_form(view.id);
+    }
+    if view.state.archived {
+        return html! { p { "Archived. History and existing reservations are kept." } };
+    }
+    let edit = CommandForm::new::<Product>(view.id, "EditListing")
+        .at(PRODUCTS)
+        .view("listing")
+        .expect_version(view.version);
+    let archive = CommandForm::new::<Product>(view.id, "Archive")
+        .at(PRODUCTS)
+        .view("listing")
+        .expect_version(view.version);
+    html! {
+        (edit.render(html! { (listing_fields(view.state)) (submit("Save listing", &edit, ButtonVariant::Primary)) }))
+        (archive.render(html! {
+            (form_field(&FormFieldProps::new("Archive reason", "reason")))
+            (submit("Archive product", &archive, ButtonVariant::Danger))
+        }))
+    }
+}
+
+fn stock_feature<S: Store + 'static>() -> Feature<Product, S> {
+    Feature::new(stock_view)
+        .at(STOCK)
+        .authorize(crate::identity::staff_authorize(&["admin", "ops"]))
+        .view("stock", stock_view)
+        .example(
+            "SKU-TEST",
+            Product {
+                listed: true,
+                ..Product::default()
+            },
+        )
+}
+
+/// Receive, adjust and set the threshold, with explicit optimistic concurrency.
+#[must_use]
+pub fn stock_view(view: View<'_, Product>) -> Markup {
+    if !view.state.listed {
+        return html! {};
+    }
+    let form = |cmd| {
+        CommandForm::new::<Product>(view.id, cmd)
+            .at(STOCK)
+            .view("stock")
+            .expect_version(view.version)
+    };
+    let receive = form("Restock");
+    let adjust = form("AdjustStock");
+    let reorder = form("SetReorderPoint");
+    html! {
+        h3 { "Receive stock" }
+        (receive.render(html! {
+            (form_field(&FormFieldProps::new("Units received", "qty").kind(InputKind::Number).required()))
+            (form_field(&FormFieldProps::new("Delivery reference", "reference").required()))
+            (submit("Receive stock", &receive, ButtonVariant::Primary))
+        }))
+        h3 { "Adjust stock" }
+        (adjust.render(html! {
+            (select(&SelectProps { name: "reason".into(), label: "Reason".into(),
+                choices: pawtrace::product::AdjustReason::ALL.iter().map(|r| Choice::new(r.as_str(), r.label())).collect(),
+                ..SelectProps::default() }))
+            (form_field(&FormFieldProps::new("Units added or removed (signed)", "change").kind(InputKind::Number).required()))
+            (form_field(&FormFieldProps::new("Reference or note", "note")))
+            (submit("Adjust stock", &adjust, ButtonVariant::Secondary))
+        }))
+        @if !view.state.archived {
+            h3 { "Reorder point" }
+            (reorder.render(html! {
+                (form_field(&FormFieldProps::new("Reorder at", "reorder_point").kind(InputKind::Number).value(view.state.reorder_point.to_string()).required()))
+                (submit("Set reorder point", &reorder, ButtonVariant::Secondary))
+            }))
+        }
     }
 }
 

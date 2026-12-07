@@ -57,8 +57,8 @@ fn crumbs(section: (&str, &str), here: &str) -> Option<BreadcrumbProps> {
     })
 }
 
-/// Whether a view keeps a stream open for changes made elsewhere ([`live_view`]) or changes
-/// only when its own forms answer ([`view_frame`]).
+/// Whether a view changes when someone else changes the aggregate ([`live_view`], carried by
+/// the page's one live stream) or only when its own forms answer ([`view_frame`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Keep {
     Live,

@@ -17,13 +17,15 @@ use crate::access;
 use crate::customer::{CustomerEvent, NoteAdded, PurchaseRecorded};
 use crate::follow_up::{Completed, FollowUpEvent, Scheduled};
 use crate::order::{OrderEvent, OrderStatus, placed_from, sample_place};
-use crate::product::{Committed, Listed, ProductEvent, Restocked};
+use crate::product::{
+    Archived, Committed, Listed, PriceChanged, ProductEvent, ReorderPointChanged, Restocked,
+};
 use crate::purchase_order::{Drafted, PoStatus, PurchaseOrderEvent, Submitted};
 use crate::shared::{Category, DAY_MS, day_of};
 use crate::supplier::{Registered, SupplierEvent};
 use crate::views::{
-    CatalogRow, CustomerRow, FollowUpRow, FunnelRow, OrderRow, PurchaseOrderRow, SupplierRow,
-    order_row_placed,
+    CatalogRow, CustomerRow, FollowUpRow, FunnelRow, OrderRow, PriceEntry, ProductHistory,
+    PurchaseOrderRow, StockEntry, SupplierRow, order_row_placed,
 };
 
 /// Rows per page in the back office tables.
@@ -126,6 +128,7 @@ fn listed(name: &str, category: Category, price_cents: u64) -> ProductEvent {
         description: String::new(),
         reorder_point: 5,
         supplier_id: "sup-northwood".into(),
+        ..Listed::default()
     }
     .into()
 }
@@ -134,6 +137,7 @@ fn restocked(qty: u32) -> ProductEvent {
     Restocked {
         reference: "opening stock".into(),
         qty,
+        ..Restocked::default()
     }
     .into()
 }
@@ -144,6 +148,7 @@ fn sold(qty: u32, unit_cents: u64) -> ProductEvent {
         order_id: "ord_1".into(),
         qty,
         unit_cents,
+        ..Committed::default()
     }
     .into()
 }
@@ -265,6 +270,135 @@ pub fn product_movements() -> QueryDecl {
             ]
         })
         .into()
+}
+
+fn sees_stock(headers: &HeaderView) -> Result<(), Problem> {
+    access::require_role(headers, &[access::Role::Admin, access::Role::Ops]).map(|_| ())
+}
+
+/// One product's full stock and price history, for its back-office page. Admin and ops only.
+pub fn product_history() -> QueryDecl {
+    let declaration: QueryDecl = query::<ProductHistory>("ProductHistory")
+        .get("/q/products/{sku}/history")
+        .summary("One product's every on-hand change and every price, with who and when.")
+        .by_key("sku")
+        .live()
+        .authorize(sees_stock)
+        .behaviors(|scenario| {
+            vec![
+                scenario("a priced and restocked product")
+                    .given::<crate::product::Product>(
+                        "DOG-1",
+                        ProductEvent::from(Listed {
+                            name: "Salmon Kibble".into(),
+                            price_cents: 6_499,
+                            by: "Sam Rivera".into(),
+                            ..Listed::default()
+                        }),
+                    )
+                    .given::<crate::product::Product>(
+                        "DOG-1",
+                        ProductEvent::from(PriceChanged {
+                            price_cents: 5_999,
+                            previous_cents: 6_499,
+                            by: "Sam Rivera".into(),
+                            at_ms: 7,
+                        }),
+                    )
+                    .given::<crate::product::Product>("DOG-1", restocked(4))
+                    .header(access::HDR_ROLE, "ops")
+                    .header(access::HDR_STAFF, "staff_riley")
+                    .param("sku", "DOG-1")
+                    .then_row(
+                        ProductHistory {
+                            on_hand: 4,
+                            stock: vec![StockEntry {
+                                kind: "Received".into(),
+                                change: 4,
+                                on_hand_after: 4,
+                                reference: "opening stock".into(),
+                                ..StockEntry::default()
+                            }],
+                            prices: vec![
+                                PriceEntry {
+                                    price_cents: 6_499,
+                                    previous_cents: None,
+                                    by: "Sam Rivera".into(),
+                                    at_ms: 0,
+                                },
+                                PriceEntry {
+                                    price_cents: 5_999,
+                                    previous_cents: Some(6_499),
+                                    by: "Sam Rivera".into(),
+                                    at_ms: 7,
+                                },
+                            ],
+                        },
+                        "response status is 200",
+                    ),
+                scenario("an unknown product")
+                    .header(access::HDR_ROLE, "ops")
+                    .header(access::HDR_STAFF, "staff_riley")
+                    .param("sku", "NOPE")
+                    .then("response status is 404"),
+                scenario("a shopper is refused")
+                    .header(access::HDR_CUSTOMER, "cus_maya")
+                    .param("sku", "DOG-1")
+                    .then("response status is 401"),
+            ]
+        })
+        .into();
+    declaration.optional_param("page")
+}
+
+/// The variants of a product on sale: every SKU grouped under the same parent, the parent
+/// included, cheapest first. The shop's product page links them as "Other sizes".
+pub fn variants() -> QueryDecl {
+    QueryDecl::new("Variants")
+        .route("/q/variants")
+        .doc("Products on sale in the same group as `sku` (its parent and the parent's variants), cheapest first.")
+        .param("sku")
+        .select(|rows: &BTreeMap<String, CatalogRow>, params| {
+            let sku = text(params, "sku").unwrap_or_default();
+            let Some(this) = rows.get(&sku) else {
+                return Ok(Vec::new());
+            };
+            let group = this.group(&sku).to_owned();
+            let mut out: Vec<_> = rows
+                .iter()
+                .filter(|(id, r)| r.on_sale() && r.group(id) == group)
+                .map(|(id, r)| Keyed::new(id.clone(), r.clone()))
+                .collect();
+            out.sort_by(|a, b| a.row.price_cents.cmp(&b.row.price_cents).then(a.id.cmp(&b.id)));
+            Ok(out)
+        })
+        .scenario(
+            three_products(QueryScenario::new("a 6 kg bag next to the 12 kg"))
+                .given(
+                    "Product",
+                    "DOG-1-6KG",
+                    ProductEvent::from(Listed {
+                        name: "Salmon Kibble 6 kg".into(),
+                        price_cents: 3_699,
+                        reorder_point: 5,
+                        supplier_id: "sup-northwood".into(),
+                        variant_of: Some("DOG-1".into()),
+                        ..Listed::default()
+                    }),
+                )
+                .given("Product", "DOG-1-6KG", restocked(8))
+                .params(json!({"sku": "DOG-1"}))
+                .expect(vec![
+                    Keyed::new(
+                        "DOG-1-6KG",
+                        CatalogRow {
+                            variant_of: Some("DOG-1".into()),
+                            ..row("Salmon Kibble 6 kg", Category::Dog, 3_699, 8)
+                        },
+                    ),
+                    Keyed::new("DOG-1", row("Salmon Kibble", Category::Dog, 6_499, 20)),
+                ]),
+        )
 }
 
 fn sees_shoppers(headers: &HeaderView) -> bool {
@@ -443,7 +577,7 @@ fn sort_catalog(rows: &mut [Keyed<CatalogRow>], sort: Option<&str>) {
 
 /// The shop's product grid: optional category slug, search text and sort.
 pub fn catalog() -> QueryDecl {
-    QueryDecl::new("Catalog")
+    QueryDecl::new("Catalog").live()
         .route("/q/catalog")
         .doc("Listed products, filtered by category slug and search text, sorted by featured, price or name.")
         .optional_param("category")
@@ -454,7 +588,7 @@ pub fn catalog() -> QueryDecl {
             let q = text(params, "q");
             let mut out: Vec<_> = rows
                 .iter()
-                .filter(|(_, r)| !r.name.is_empty())
+                .filter(|(_, r)| r.on_sale())
                 .filter(|(_, r)| category.is_none_or(|c| r.category == c))
                 .filter(|(sku, r)| q.as_deref().is_none_or(|q| matches(&[&r.name, sku, &r.description], q)))
                 .map(|(sku, r)| Keyed::new(sku.clone(), r.clone()))
@@ -475,6 +609,19 @@ pub fn catalog() -> QueryDecl {
                 .params(json!({"q": "feather"}))
                 .expect(vec![Keyed::new("CAT-1", row("Feather Wand", Category::Cat, 1_299, 3))]),
         )
+        .scenario(
+            three_products(QueryScenario::new("an archived product leaves the shop"))
+                .given("Product", "DOG-2", ProductEvent::from(Archived::default()))
+                .params(json!({"category": "dog"}))
+                .expect(vec![Keyed::new("DOG-1", row("Salmon Kibble", Category::Dog, 6_499, 20))]),
+        )
+        .scenario(
+            three_products(QueryScenario::new("a newly listed product is in the shop"))
+                .given("Product", "FISH-9", listed("Reef Flakes", Category::Fish, 799))
+                .given("Product", "FISH-9", restocked(6))
+                .params(json!({"category": "fish"}))
+                .expect(vec![Keyed::new("FISH-9", row("Reef Flakes", Category::Fish, 799, 6))]),
+        )
 }
 
 /// The best sellers for the home page: most units sold, `limit` of them (4 by default).
@@ -489,7 +636,7 @@ pub fn best_sellers() -> QueryDecl {
                 .unwrap_or(4);
             let mut out: Vec<_> = rows
                 .iter()
-                .filter(|(_, r)| !r.name.is_empty())
+                .filter(|(_, r)| r.on_sale())
                 .map(|(sku, r)| Keyed::new(sku.clone(), r.clone()))
                 .collect();
             out.sort_by(|a, b| {
@@ -694,20 +841,27 @@ pub fn inventory() -> QueryDecl {
     QueryDecl::new("Inventory")
         .authorize(Arc::new(require_office))
         .route("/q/inventory")
-        .doc("Every product with stock figures: search by SKU or name, `low=true` for at or below the reorder point, sort by `sku`, `name`, `available` or `sold`; pages of 10.")
+        .doc("Every product with stock figures: search by SKU or name, `status` = `listed`, `low` (at or below the reorder point) or `archived` (`low=true` still works), sort by `sku`, `name`, `available` or `sold`; pages of 10.")
         .optional_param("q")
         .optional_param("low")
+        .optional_param("status")
         .optional_param("sort")
         .optional_param("dir")
         .optional_param("page")
         .live()
         .select(|rows: &BTreeMap<String, CatalogRow>, params| {
             let q = text(params, "q");
-            let low = text(params, "low").as_deref() == Some("true");
+            let status = text(params, "status")
+                .or_else(|| (text(params, "low").as_deref() == Some("true")).then(|| "low".into()));
             let mut out: Vec<_> = rows
                 .iter()
                 .filter(|(_, r)| !r.name.is_empty())
-                .filter(|(_, r)| !low || r.low())
+                .filter(|(_, r)| match status.as_deref() {
+                    Some("low") => r.low(),
+                    Some("listed") => !r.archived,
+                    Some("archived") => r.archived,
+                    _ => true,
+                })
                 .filter(|(sku, r)| q.as_deref().is_none_or(|q| matches(&[sku, &r.name], q)))
                 .map(|(sku, r)| Keyed::new(sku.clone(), r.clone()))
                 .collect();
@@ -739,6 +893,38 @@ pub fn inventory() -> QueryDecl {
                     page: 1,
                     pages: 1,
                     total: 3,
+                }),
+        )
+        .scenario(
+            three_products(office("archived products only"))
+                .given("Product", "DOG-2", ProductEvent::from(Archived::default()))
+                .params(json!({"status": "archived"}))
+                .expect(Page {
+                    items: vec![Keyed::new(
+                        "DOG-2",
+                        CatalogRow { archived: true, ..row("Rope Toy", Category::Dog, 899, 12) },
+                    )],
+                    page: 1,
+                    pages: 1,
+                    total: 1,
+                }),
+        )
+        .scenario(
+            three_products(office("a raised reorder point makes a product low"))
+                .given(
+                    "Product",
+                    "DOG-2",
+                    ProductEvent::from(ReorderPointChanged { reorder_point: 12, previous: 5, ..ReorderPointChanged::default() }),
+                )
+                .params(json!({"status": "low"}))
+                .expect(Page {
+                    items: vec![
+                        Keyed::new("CAT-1", row("Feather Wand", Category::Cat, 1_299, 3)),
+                        Keyed::new("DOG-2", CatalogRow { reorder_point: 12, ..row("Rope Toy", Category::Dog, 899, 12) }),
+                    ],
+                    page: 1,
+                    pages: 1,
+                    total: 2,
                 }),
         )
         .scenario(refused("a stranger cannot list inventory"))
@@ -793,6 +979,28 @@ pub fn reorder_queue() -> QueryDecl {
                     available: 3,
                     reorder_point: 5,
                     suggested: 12,
+                    supplier_id: "sup-northwood".into(),
+                }]),
+        )
+        .scenario(
+            three_products(office("a changed reorder point is used at once"))
+                .given(
+                    "Product",
+                    "DOG-2",
+                    ProductEvent::from(ReorderPointChanged {
+                        reorder_point: 15,
+                        previous: 5,
+                        ..ReorderPointChanged::default()
+                    }),
+                )
+                .given("Product", "CAT-1", ProductEvent::from(Archived::default()))
+                .params(json!({}))
+                .expect(vec![Reorder {
+                    sku: "DOG-2".into(),
+                    name: "Rope Toy".into(),
+                    available: 12,
+                    reorder_point: 15,
+                    suggested: 33,
                     supplier_id: "sup-northwood".into(),
                 }]),
         )
@@ -1516,6 +1724,8 @@ pub fn all() -> Vec<QueryDecl> {
     vec![
         product_detail(),
         product_movements(),
+        product_history(),
+        variants(),
         order_detail(),
         customer_detail(),
         purchase_order_detail(),

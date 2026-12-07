@@ -89,7 +89,12 @@ async fn the_page_renders_the_view_inside_a_live_region() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(
-        html.contains(r#"data-init="@get('/accounts/a1/live')""#),
+        html.contains(r#"data-triad-live="/accounts/a1/live""#),
+        "{html}"
+    );
+    assert_eq!(html.matches("@get(").count(), 1, "{html}");
+    assert!(
+        html.contains("@get('/_triad/web/live?s=%2Faccounts%2Fa1%2Flive'"),
         "{html}"
     );
     assert!(
@@ -162,6 +167,10 @@ async fn a_rejected_command_shows_its_message_in_the_form() {
         "debug builds show the code: {sse}"
     );
     assert!(
+        sse.contains("rule in `bank::account::Account`, registered at examples/bank/src/lib.rs:"),
+        "debug builds name the file to fix: {sse}"
+    );
+    assert!(
         sse.contains(r#"id="account-a1-deposit-key""#),
         "a fresh key is sent: {sse}"
     );
@@ -174,6 +183,10 @@ async fn a_bad_field_is_explained_in_debug_builds() {
     assert_eq!(status, StatusCode::OK);
     assert!(sse.contains("This form could not be sent."), "{sse}");
     assert!(sse.contains("did you mean `amount_cents`?"), "{sse}");
+    assert!(
+        sse.contains("must match `bank::commands::AccountCommand::Deposit`"),
+        "{sse}"
+    );
 }
 
 #[tokio::test]
@@ -589,6 +602,90 @@ async fn a_conflict_keeps_the_message_when_the_form_is_gone() {
         !sse.contains("id=\"account-a1-open-error\""),
         "the open form is gone, so its error slot is not the target: {sse}"
     );
+}
+
+fn deposit_card(view: View<'_, Account>) -> Markup {
+    html! {
+        p.balance { "Balance: " (view.state.balance_cents) }
+        (CommandForm::new::<Account>(view.id, "Deposit")
+            .view("card")
+            .expect_version(view.version)
+            .render(html! { input name="amount_cents" type="number"; button { "Deposit" } }))
+    }
+}
+
+#[tokio::test]
+async fn a_form_at_a_stale_version_is_a_conflict_and_shows_the_saved_state() {
+    let runtime = Arc::new(Runtime::new(&bank::app(), MemoryStore::new()));
+    runtime
+        .execute::<Account>(
+            &"a1".to_owned(),
+            &AccountCommand::Open {
+                owner: "ada".into(),
+                overdraft_limit_cents: 0,
+            },
+            &Ctx::new(0),
+        )
+        .await
+        .unwrap();
+    let app = WebApp::new(Arc::clone(&runtime))
+        .feature(Feature::new(account).view("card", deposit_card))
+        .build();
+    let html = deposit_card(View {
+        id: &"a1".to_owned(),
+        state: &Account::default(),
+        version: 1,
+    })
+    .into_string();
+    assert!(
+        html.contains(r#"name="_triad_version" value="1""#),
+        "{html}"
+    );
+    // The first admin's deposit lands at version 1.
+    let (_, first) = send(
+        &app,
+        form(
+            "/accounts/a1/commands/Deposit",
+            "amount_cents=5&_triad_view=card&_triad_version=1&_triad_key=k1",
+        ),
+    )
+    .await;
+    assert!(first.contains("Balance: 5"), "{first}");
+    // The second, rendered at the same version, is refused and sees the saved balance.
+    let (_, second) = send(
+        &app,
+        form(
+            "/accounts/a1/commands/Deposit",
+            "amount_cents=7&_triad_view=card&_triad_version=1&_triad_key=k2",
+        ),
+    )
+    .await;
+    assert!(second.contains("Someone changed this"), "{second}");
+    assert!(
+        second.contains(r#"id="account-a1--card""#) && second.contains("Balance: 5"),
+        "the named view is rendered again from the saved state: {second}"
+    );
+    assert!(
+        second.contains(r#"value="2""#),
+        "with the new version: {second}"
+    );
+    let balance = runtime
+        .load::<Account>(&"a1".to_owned())
+        .await
+        .unwrap()
+        .state
+        .balance_cents;
+    assert_eq!(balance, 5, "the second deposit did not run");
+    // A version that is not a number is refused before anything runs.
+    let (_, bad) = send(
+        &app,
+        form(
+            "/accounts/a1/commands/Deposit",
+            "amount_cents=7&_triad_view=card&_triad_version=soon&_triad_key=k3",
+        ),
+    )
+    .await;
+    assert!(bad.contains("could not be sent"), "{bad}");
 }
 
 struct Capture(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
@@ -1196,4 +1293,236 @@ async fn debug_builds_list_the_mounted_features_for_the_dashboard() {
             "commands": "/accounts/{id}/commands/{variant}",
         }])
     );
+}
+
+// One SSE connection per page (#43): the page names its live regions, and one stream at
+// /_triad/web/live carries them all.
+
+/// A store and a web app over it with a main view, a `badge` view and the `Balance` live query.
+fn page_app() -> (
+    WebApp<Arc<MemoryStore>>,
+    Arc<MemoryStore>,
+    ProjectionRunner<Arc<MemoryStore>>,
+) {
+    let store = Arc::new(MemoryStore::new());
+    let runtime = Arc::new(Runtime::new(&bank::app(), Arc::clone(&store)));
+    let web = WebApp::new(runtime)
+        .feature(
+            Feature::new(account)
+                .view("badge", |view: View<'_, Account>| {
+                    html! { span.badge { (view.state.balance_cents) } }
+                })
+                .page(|view: View<'_, Account>, live: Markup| {
+                    let params = [("id", view.id.as_str())];
+                    html! {
+                        (triad_web::query_host(
+                            &triad_web::live_query_path("/accounts/{id}/balance", &params),
+                            &triad_web::query_element_id("Balance", &params),
+                        ))
+                        (live)
+                        (triad_web::live_view::<Account>("/accounts", view.id, "badge", view.version, html! {
+                            span.badge { (view.state.balance_cents) }
+                        }))
+                    }
+                }),
+        )
+        .live_query(QueryRoute::new("Balance"));
+    let runner = ProjectionRunner::new(&bank::app(), Arc::clone(&store));
+    (web, store, runner)
+}
+
+/// Reads the stream until every needle has appeared in what arrived since the call.
+async fn read_until(body: &mut Body, needles: &[&str]) -> String {
+    let mut seen = String::new();
+    while !needles.iter().all(|needle| seen.contains(needle)) {
+        seen.push_str(&next_text(body).await);
+    }
+    seen
+}
+
+#[tokio::test]
+async fn a_page_with_three_live_regions_opens_one_stream() {
+    let (web, _store, _runner) = page_app();
+    let app = web.build();
+    let (status, html) = send(
+        &app,
+        Request::get("/accounts/a1").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(html.matches("data-triad-live=").count(), 3, "{html}");
+    assert_eq!(
+        html.matches("@get(").count(),
+        1,
+        "one stream for the whole page: {html}"
+    );
+    assert!(
+        html.contains(
+            "@get('/_triad/web/live?s=%2Faccounts%2Fa1%2Fbalance%2Flive\
+             &amp;s=%2Faccounts%2Fa1%2Flive&amp;s=%2Faccounts%2Fa1%2Flive%3Fview%3Dbadge'"
+        ),
+        "{html}"
+    );
+    assert!(!html.contains("/_triad/web/reload\""), "{html}");
+}
+
+#[tokio::test]
+async fn the_page_stream_updates_every_view_it_carries() {
+    let (web, store, runner) = page_app();
+    let app = web.build();
+    let mut body = sse(
+        &app,
+        "/_triad/web/live?s=%2Faccounts%2Fa1%2Flive&s=%2Faccounts%2Fa1%2Flive%3Fview%3Dbadge\
+         &s=%2Faccounts%2Fa1%2Fbalance%2Flive&datastar=%7B%7D",
+    )
+    .await;
+    let opening = read_until(
+        &mut body,
+        &[
+            "id=\"account-a1\"",
+            "id=\"account-a1--badge\"",
+            "id=\"query-balance-id-a1\"",
+        ],
+    )
+    .await;
+    assert!(opening.contains("data-version=\"0\""), "{opening}");
+
+    deposit(&store, 500).await;
+    runner.catch_up().await.unwrap();
+    let update = read_until(
+        &mut body,
+        &[
+            "id=\"account-a1\" class=\"triad-view\" data-version=\"2\"",
+            "id=\"account-a1--badge\" class=\"triad-view\" data-version=\"2\"",
+            "balance_cents&quot;:500",
+        ],
+    )
+    .await;
+    assert!(
+        update.contains("<span class=\"badge\">500</span>"),
+        "{update}"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_region_leaves_the_rest_of_the_page_live() {
+    let (web, store, _runner) = page_app();
+    let app = web.build();
+    let mut body = sse(
+        &app,
+        "/_triad/web/live?s=%2Faccounts%2Fa1%2Flive%3Fview%3Dnope&s=%2Faccounts%2Fa1%2Flive\
+         &s=%2Faccounts%2Fa1&s=%2F%2Fevil.example%2Flive",
+    )
+    .await;
+    read_until(&mut body, &["id=\"account-a1\""]).await;
+    deposit(&store, 5).await;
+    let update = read_until(&mut body, &["data-version=\"2\""]).await;
+    assert!(!update.contains("nope"), "{update}");
+}
+
+#[tokio::test]
+async fn the_page_stream_is_gzipped_once_and_each_event_decodes_on_arrival() {
+    use std::io::Read as _;
+    let (web, _store, _runner) = page_app();
+    // Keep the router: dropping it drops the shutdown signal, which ends every stream.
+    let app = web.build();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/_triad/web/live?s=%2Faccounts%2Fa1%2Flive")
+                .header(header::ACCEPT_ENCODING, "gzip")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.headers()[header::CONTENT_ENCODING], "gzip");
+    assert_eq!(response.headers()["x-accel-buffering"], "no");
+    let mut body = response.into_body();
+    let mut compressed = Vec::new();
+    let mut text = String::new();
+    while !text.contains("id=\"account-a1\"") {
+        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
+            .await
+            .expect("an event within 5s")
+            .unwrap()
+            .unwrap();
+        compressed.extend_from_slice(&frame.into_data().unwrap());
+        // The stream is not finished, so read what each sync flush made available.
+        text.clear();
+        let _ = flate2::read::GzDecoder::new(&compressed[..]).read_to_string(&mut text);
+    }
+    assert!(
+        text.starts_with("event: datastar-patch-elements\n"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn shutdown_ends_the_page_stream() {
+    let (web, _store, _runner) = page_app();
+    let shutdown = web.shutdown_handle();
+    let app = web.build();
+    let mut body = sse(&app, "/_triad/web/live?s=%2Faccounts%2Fa1%2Flive").await;
+    read_until(&mut body, &["id=\"account-a1\""]).await;
+    shutdown.trigger();
+    let end = tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some(frame) = body.frame().await {
+            frame.expect("no body error");
+        }
+    })
+    .await;
+    assert!(end.is_ok(), "the page stream ended when shutdown fired");
+}
+
+#[tokio::test]
+async fn in_debug_builds_the_page_stream_carries_the_reload_marker() {
+    let (web, _store, _runner) = page_app();
+    let app = web.build();
+    let page = triad_web::page("Empty", html! { p { "nothing live" } }).into_string();
+    let mut body = sse(&app, "/_triad/web/live").await;
+    let first = read_until(&mut body, &["id=\"triad-build\""]).await;
+    if cfg!(debug_assertions) {
+        // A page with no live region still opens the stream in debug builds: it is the
+        // auto-reload channel. The id it was rendered with matches the one the stream sends.
+        assert_eq!(page.matches("@get(").count(), 1, "{page}");
+        let marker = |text: &str| {
+            let start = text.find("id=\"triad-build\"").unwrap();
+            let rest = &text[start..];
+            rest[rest.find('>').unwrap() + 1..rest.find("</i>").unwrap()].to_owned()
+        };
+        assert_eq!(marker(&page), marker(&first));
+        assert!(!page.contains("/_triad/web/reload\""), "{page}");
+    }
+}
+
+/// The next frame, waiting up to a minute (of a paused clock, in the keep-alive test).
+async fn quiet(body: &mut Body) -> String {
+    let frame = tokio::time::timeout(Duration::from_secs(60), body.frame())
+        .await
+        .expect("a frame within a minute")
+        .expect("the stream is open")
+        .expect("no body error");
+    String::from_utf8_lossy(frame.data_ref().expect("a data frame")).into_owned()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quiet_stream_sends_a_keep_alive_every_15_seconds() {
+    // Given a view's own stream and a page stream that have sent their current views
+    let (web, _store, _runner) = page_app();
+    let app = web.build();
+    let mut view = sse(&app, "/accounts/a1/live").await;
+    let mut page = sse(&app, "/_triad/web/live?s=%2Faccounts%2Fa1%2Flive").await;
+    read_until(&mut view, &["id=\"account-a1\""]).await;
+    read_until(&mut page, &["id=\"account-a1\""]).await;
+
+    // When nothing changes for 15 seconds (the paused clock jumps ahead while both wait)
+    let started = tokio::time::Instant::now();
+    let quiet_view = quiet(&mut view).await;
+    let quiet_page = quiet(&mut page).await;
+
+    // Then each sends one comment, which keeps a load balancer from closing it
+    assert_eq!(quiet_view, ": keep-alive\n\n");
+    assert_eq!(quiet_page, ": keep-alive\n\n", "one, not one per region");
+    assert!(started.elapsed() >= Duration::from_secs(15));
 }

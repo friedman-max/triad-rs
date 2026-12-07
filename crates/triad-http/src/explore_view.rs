@@ -337,6 +337,48 @@ pub struct StreamDetail<'a> {
     pub more_href: Option<&'a str>,
     /// Open log hole: position, and how long it has been noticed, in milliseconds.
     pub waiting: Option<(u64, u64)>,
+    /// `?at=N` was asked for: the replayed state at that version.
+    pub travel: Option<Travel<'a>>,
+}
+
+/// Time travel on a stream page: the state after the first `at` events.
+pub struct Travel<'a> {
+    pub at: u64,
+    /// The replayed state, or why there is none.
+    pub state: Result<&'a Value, &'a str>,
+    /// The event type that moved the stream to `at`.
+    pub event_type: Option<&'a str>,
+}
+
+fn travel_section(base: &str, version: u64, travel: Option<&Travel<'_>>) -> Markup {
+    let Some(travel) = travel else {
+        return html! {
+            p {
+                a href=(format!("{base}?at={version}")) { "Time travel" }
+                span class="doc" { " — replay the state at any version (evolve is pure)." }
+            }
+        };
+    };
+    let at = travel.at;
+    html! {
+        h3 id="travel" { "State at version " (at) " of " (version) }
+        form class="row" method="get" action=(base) data-on:change="el.requestSubmit()" {
+            input type="range" name="at" min="0" max=(version) value=(at) aria-label="Version";
+            button { "Replay" }
+            @if at > 0 { a href=(format!("{base}?at={}", at - 1)) { "◀ version " (at - 1) } }
+            @if at < version { " " a href=(format!("{base}?at={}", at + 1)) { "version " (at + 1) " ▶" } }
+        }
+        p class="doc" {
+            @match travel.event_type {
+                Some(kind) => { "After event " (at) ": " code { (kind) } }
+                None => { "Before the first event: the initial state." }
+            }
+        }
+        @match travel.state {
+            Ok(state) => { pre class="travel-state" { (serde_json::to_string_pretty(state).unwrap_or_default()) } }
+            Err(reason) => { p class="doc" { "No state: " (reason) } }
+        }
+    }
 }
 
 pub fn stream_detail(detail: &StreamDetail<'_>) -> Markup {
@@ -387,6 +429,7 @@ pub fn stream_detail(detail: &StreamDetail<'_>) -> Markup {
                 h3 { "State" }
                 (json_details("state row", state))
             }
+            (travel_section(&base, version, detail.travel.as_ref()))
             h3 { "Events" }
             @if events.is_empty() {
                 p class="doc" { "No events match." }
@@ -417,6 +460,9 @@ pub fn queries_home(catalog: &Catalog) -> Markup {
                             a href=(format!("/_triad/x/queries/{}", enc(&query.name))) { (query.name) }
                             " "
                             code { (query.route) }
+                            @for param in &query.params {
+                                " " span class="doc" { (param.name) @if !param.required { "?" } ": " code { (param_label(param)) } }
+                            }
                             @if !query.doc.is_empty() { span class="doc" { " — " (query.doc) } }
                         }
                     }
@@ -432,6 +478,116 @@ pub struct ParamField {
     pub required: bool,
     pub value: String,
     pub options: Vec<String>,
+    /// The input a typed parameter gets when it has no id picker.
+    pub kind: ParamKind,
+    /// The type as the catalog says it, for example `integer` or `id of Account`.
+    pub label: String,
+}
+
+/// The input for a query parameter, from its JSON Schema.
+#[derive(Debug, PartialEq)]
+pub enum ParamKind {
+    Text,
+    Integer,
+    Number,
+    Boolean,
+    /// A unit enum: the wire names.
+    Choice(Vec<String>),
+}
+
+impl ParamKind {
+    pub fn of(schema: &Value) -> Self {
+        let choices: Vec<String> = match (schema.get("enum"), schema.get("oneOf")) {
+            (Some(Value::Array(values)), _) => values
+                .iter()
+                .filter_map(|value| value.as_str().map(str::to_owned))
+                .collect(),
+            (_, Some(Value::Array(variants))) => variants
+                .iter()
+                .filter_map(|variant| variant.get("const").and_then(Value::as_str))
+                .map(str::to_owned)
+                .collect(),
+            _ => Vec::new(),
+        };
+        if !choices.is_empty() {
+            return Self::Choice(choices);
+        }
+        let kind = match schema.get("type") {
+            Some(Value::String(kind)) => kind.as_str(),
+            // `Option<u32>` is `["integer", "null"]`.
+            Some(Value::Array(kinds)) => kinds
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|kind| *kind != "null")
+                .unwrap_or(""),
+            _ => "",
+        };
+        match kind {
+            "integer" => Self::Integer,
+            "number" => Self::Number,
+            "boolean" => Self::Boolean,
+            _ => Self::Text,
+        }
+    }
+}
+
+/// How a parameter's type reads in the explorer: `id of Account`, `integer (uint32)`,
+/// `one of open, closed`, or `text` when it is untyped.
+pub fn param_label(param: &triad_core::query::QueryParamModel) -> String {
+    if let Some(aggregate) = &param.id_of {
+        return format!("id of {aggregate}");
+    }
+    match ParamKind::of(&param.schema) {
+        ParamKind::Choice(choices) => format!("one of {}", choices.join(", ")),
+        ParamKind::Text if param.schema.is_null() => "text".to_owned(),
+        _ => {
+            let kind = match param.schema.get("type") {
+                Some(Value::String(kind)) => kind.clone(),
+                Some(Value::Array(kinds)) => kinds
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|kind| *kind != "null")
+                    .collect::<Vec<_>>()
+                    .join(" or "),
+                _ => "value".to_owned(),
+            };
+            match param.schema.get("format").and_then(Value::as_str) {
+                Some(format) => format!("{kind} ({format})"),
+                None => kind,
+            }
+        }
+    }
+}
+
+fn param_input(field: &ParamField) -> Markup {
+    let name = field.name.as_str();
+    let value = field.value.as_str();
+    let required = field.required;
+    match &field.kind {
+        ParamKind::Integer => {
+            html! { input type="number" step="1" name=(name) value=(value) required[required]; }
+        }
+        ParamKind::Number => {
+            html! { input type="number" step="any" name=(name) value=(value) required[required]; }
+        }
+        ParamKind::Boolean => html! {
+            select name=(name) required[required] aria-label=(name) {
+                option value="" { "—" }
+                @for choice in ["true", "false"] {
+                    option value=(choice) selected[choice == value] { (choice) }
+                }
+            }
+        },
+        ParamKind::Choice(choices) => html! {
+            select name=(name) required[required] aria-label=(name) {
+                option value="" { "pick " (name) }
+                @for choice in choices {
+                    option value=(choice) selected[*choice == value] { (choice) }
+                }
+            }
+        },
+        ParamKind::Text => html! { input name=(name) value=(value) required[required]; },
+    }
 }
 
 pub fn query_page(
@@ -468,7 +624,7 @@ pub fn query_page(
                             @if field.required { " *" }
                             " "
                             @if field.options.is_empty() {
-                                input name=(field.name) value=(field.value) required[field.required];
+                                (param_input(field))
                             } @else {
                                 select name=(field.name) required[field.required] aria-label=(field.name) {
                                     option value="" { "pick " (field.name) }
@@ -478,7 +634,8 @@ pub fn query_page(
                                 }
                             }
                         }
-                        @if !field.doc.is_empty() { span class="doc" { (field.doc) } }
+                        span class="doc" { " " code { (field.label) } }
+                        @if !field.doc.is_empty() { span class="doc" { " — " (field.doc) } }
                     }
                 }
                 button { "Run" }
@@ -765,8 +922,8 @@ pub fn trace_page(body: &Value) -> Markup {
                 @if body.get("complete").and_then(Value::as_bool) == Some(false) {
                     " (its cause is not in the store)"
                 }
-                @if body.get("truncated").and_then(Value::as_bool) == Some(true) {
-                    " · the list is cut short"
+                @if let Some(from) = body.get("from").and_then(Value::as_u64).filter(|from| *from > 0) {
+                    " · from event " (from + 1) " of the walk"
                 }
             }
             ol class="tree" {
@@ -776,6 +933,9 @@ pub fn trace_page(body: &Value) -> Markup {
                         (trace_event(event))
                     }
                 }
+            }
+            @if let Some(next) = body.get("next").and_then(Value::as_u64) {
+                p { a href=(format!("/_triad/x/trace/{position}?from={next}")) { "Next events of this trace" } }
             }
         },
     )
@@ -794,15 +954,18 @@ pub fn trace_home(records: &[LogRecord]) -> Markup {
     )
 }
 
-pub fn correlation_page(id: &str, records: &[LogRecord]) -> Markup {
+pub fn correlation_page(id: &str, records: &[LogRecord], next: Option<&str>) -> Markup {
     page(
         "Correlation",
         "events",
         &[("Correlation", None), (id, None)],
         html! {
             h2 { "Correlation " (id) }
-            p class="doc" { "Every event stored with this correlation id." }
+            p class="doc" { "Every event stored with this correlation id, looked up in the store." }
             (event_table(records))
+            @if let Some(next) = next {
+                p { a href=(next) { "Next page" } }
+            }
         },
     )
 }
@@ -1289,8 +1452,85 @@ mod tests {
             to: "",
             more_href: None,
             waiting: Some((12, 2_500)),
+            travel: None,
         })
         .into_string();
         assert!(html.contains("waiting at position 12 for 2s"), "{html}");
+        assert!(html.contains("?at=2"), "a link into time travel: {html}");
+    }
+
+    #[test]
+    fn a_typed_parameter_gets_a_matching_input_and_label() {
+        use serde_json::json;
+        assert_eq!(
+            ParamKind::of(&json!({"type": "integer"})),
+            ParamKind::Integer
+        );
+        assert_eq!(
+            ParamKind::of(&json!({"type": ["number", "null"]})),
+            ParamKind::Number
+        );
+        assert_eq!(
+            ParamKind::of(&json!({"type": "boolean"})),
+            ParamKind::Boolean
+        );
+        assert_eq!(
+            ParamKind::of(&json!({"oneOf": [{"const": "open"}, {"const": "closed"}]})),
+            ParamKind::Choice(vec!["open".into(), "closed".into()])
+        );
+        assert_eq!(ParamKind::of(&Value::Null), ParamKind::Text);
+        let param = |schema: Value| triad_core::query::QueryParamModel {
+            name: "page".into(),
+            doc: String::new(),
+            required: false,
+            schema,
+            id_of: None,
+        };
+        assert_eq!(
+            param_label(&param(json!({"type": "integer", "format": "uint32"}))),
+            "integer (uint32)"
+        );
+        assert_eq!(param_label(&param(Value::Null)), "text");
+        let field = ParamField {
+            name: "page".into(),
+            doc: String::new(),
+            required: false,
+            value: "2".into(),
+            options: Vec::new(),
+            kind: ParamKind::Integer,
+            label: "integer".into(),
+        };
+        let html = param_input(&field).into_string();
+        assert!(html.contains("type=\"number\""), "{html}");
+        assert!(html.contains("value=\"2\""), "{html}");
+    }
+
+    #[test]
+    fn a_stream_page_at_a_version_shows_that_state_and_steps() {
+        let state = serde_json::json!({ "balance": 10 });
+        let html = stream_detail(&StreamDetail {
+            aggregate: "Account",
+            id: "a1",
+            persistence: "event sourced",
+            state: None,
+            version: 3,
+            events: &[],
+            event_types: &[],
+            selected_type: "",
+            from: "",
+            to: "",
+            more_href: None,
+            waiting: None,
+            travel: Some(Travel {
+                at: 2,
+                state: Ok(&state),
+                event_type: Some("Deposited"),
+            }),
+        })
+        .into_string();
+        assert!(html.contains("State at version 2 of 3"), "{html}");
+        assert!(html.contains("&quot;balance&quot;: 10"), "{html}");
+        assert!(html.contains("?at=1") && html.contains("?at=3"), "{html}");
+        assert!(html.contains("Deposited"), "{html}");
     }
 }

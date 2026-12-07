@@ -25,7 +25,7 @@ The skills describe **only commands that work today**. Each one lists what is pl
 | `/triad-rs:new` | `cargo triad new`, then add the first aggregate and scenarios and run the gate |
 | `/triad-rs:discover` | Interview the user and write the glossary, events and aggregates under `docs/domain/`; then scaffold and stub scenarios |
 | `/triad-rs:migrate` | Inventory an existing service, propose bounded contexts and generate characterization scenarios |
-| `/triad-rs:aggregate` | Add an aggregate to an app, or a command to an aggregate |
+| `/triad-rs:aggregate` | Add an aggregate to an app, or a command to an aggregate (and, in a project with a web UI, its form and view; `query ui_for` shows where it appears) |
 | `/triad-rs:scenario` | Add scenarios for a command until `check --strict` passes |
 | `/triad-rs:check` | Run the gate and `scripts/check.sh`, and fix the failures by kind |
 | `/triad-rs:deploy` | Walk through local, Ministack, Docker or AWS. It never applies to AWS without explicit approval |

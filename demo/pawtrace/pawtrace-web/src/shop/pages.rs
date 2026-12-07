@@ -51,6 +51,9 @@ pub fn live<S: Store + 'static>(web: WebApp<S>, runtime: &Shared<S>) -> WebApp<S
     web.live_query_rendered(QueryRoute::new("ProductDetail"), |id, _params, value| {
         html! { div id=(id) class="triad-query" { (stock_panel(parse(value).as_ref())) } }
     })
+    .live_query_rendered(QueryRoute::new("Catalog"), |id, _params, value| {
+        html! { div id=(id) class="triad-query" { (grid(&parse::<Vec<Keyed<CatalogRow>>>(value).unwrap_or_default())) } }
+    })
     .live_query_rendered(crate::identity::guarded_query(runtime, "OrderDetail"), |id, params, value| {
         let order_id = params
             .get("order_id")
@@ -118,6 +121,14 @@ fn grid(rows: &[Keyed<CatalogRow>]) -> Markup {
     html! { div.product-grid { @for row in rows { (product_card(&card_props(row))) } } }
 }
 
+fn live_catalog(params: &[(&str, &str)], rows: &[Keyed<CatalogRow>]) -> Markup {
+    live_query(
+        &live_query_path("/q/catalog", params),
+        &query_element_id("Catalog", params),
+        grid(rows),
+    )
+}
+
 async fn home<S: Store + 'static>(
     State(runtime): State<Shared<S>>,
     headers: HeaderMap,
@@ -148,7 +159,7 @@ async fn home<S: Store + 'static>(
         }
         section.section aria-labelledby="all-title" {
             h2.section-title id="all-title" { "All products" }
-            (grid(&all))
+            (live_catalog(&[], &all))
         }
     };
     let cart = cart_badge(&runtime, &session).await;
@@ -219,7 +230,7 @@ async fn catalog<S: Store + 'static>(
             title: "Products".into(),
             ..PageHeaderProps::default()
         }, Some(sort_form("/products", &sort, None))))
-        (grid(&rows))
+        (live_catalog(&[("sort", sort.as_str())], &rows))
     };
     let cart = cart_badge(&runtime, &session).await;
     respond(
@@ -285,7 +296,7 @@ async fn category<S: Store + 'static>(
             crumbs: Some(BreadcrumbProps { crumbs: vec![Crumb { label: "Products".into(), href: Some("/products".into()) }, Crumb { label: category.label().into(), href: None }] }),
             ..PageHeaderProps::default()
         }, Some(sort_form(&format!("/products/{slug}"), &sort, None))))
-        (grid(&rows))
+        (live_catalog(&[("sort", sort.as_str()), ("category", slug.as_str())], &rows))
     };
     let nav = ShopNav {
         category: Some(slug.clone()),
@@ -328,7 +339,8 @@ async fn search<S: Store + 'static>(
                 body: "Try a shorter word, or browse by pet.".into(),
                 action: Some(("Browse all products".into(), "/products".into())),
             }))
-        } @else { (grid(&rows)) }
+        }
+        (live_catalog(&[("sort", sort.as_str()), ("q", q.as_str())], &rows))
     };
     let cart = cart_badge(&runtime, &session).await;
     let nav = ShopNav {
@@ -347,11 +359,14 @@ async fn search<S: Store + 'static>(
 #[must_use]
 pub fn stock_panel(row: Option<&CatalogRow>) -> Markup {
     match row {
-        Some(r) => stock_card(&StockCardProps {
-            on_hand: r.on_hand,
-            reserved: r.reserved,
-            reorder_point: r.reorder_point,
-        }),
+        Some(r) => html! {
+            h1.product-title { (r.name) }
+            p.product-price-lg { (money(r.price_cents)) }
+            p.product-description { (r.description) }
+            @for path in &r.images { img src=(path) alt=(&r.name) width="160" height="160" loading="lazy"; }
+            @if r.archived { p role="status" { "Archived — no longer for sale." } }
+            (stock_card(&StockCardProps { on_hand: r.on_hand, reserved: r.reserved, reorder_point: r.reorder_point }))
+        },
         None => html! { p.muted { "Stock unknown." } },
     }
 }
@@ -363,10 +378,15 @@ async fn product<S: Store + 'static>(
 ) -> Response {
     let session = Session::from_headers(&headers);
     let cart = cart_badge(&runtime, &session).await;
-    let Some(row) = query::<CatalogRow, S>(&runtime, "ProductDetail", json!({"sku": sku})).await
+    let Some(row) = query::<CatalogRow, S>(&runtime, "ProductDetail", json!({"sku": sku}))
+        .await
+        .filter(CatalogRow::on_sale)
     else {
         return not_found(&session, cart, "Product");
     };
+    let variants: Vec<Keyed<CatalogRow>> = query(&runtime, "Variants", json!({"sku": sku}))
+        .await
+        .unwrap_or_default();
     let cart_id = session.cart_id();
     // region: tour-add-form
     let add = CommandForm::new::<Cart>(&cart_id, "AddItem")
@@ -387,9 +407,9 @@ async fn product<S: Store + 'static>(
             div.product-hero aria-hidden="true" { (svg(icon_for(row.category), 160)) }
             div.product-info {
                 p.eyebrow { (row.category.label()) " · " (sku) }
-                h1.product-title { (row.name) }
-                p.product-price-lg { (money(row.price_cents)) }
-                p.product-description { (row.description) }
+                @if variants.len() > 1 { nav aria-label="Other sizes" {
+                    @for variant in &variants { a.link href=(format!("/products/{}", variant.id)) { (variant.row.name) " " } }
+                } }
                 (live_query(&live_url, &element, stock_panel(Some(&row))))
                 (add.render(html! {
                     input type="hidden" name="sku" value=(sku);

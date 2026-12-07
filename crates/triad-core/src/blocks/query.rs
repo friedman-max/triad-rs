@@ -89,6 +89,28 @@ impl<R: Projection> Query<R> {
         self
     }
 
+    /// Explains a parameter. See [`QueryDecl::param_doc`].
+    #[must_use]
+    pub fn param_doc(mut self, name: &'static str, doc: &'static str) -> Self {
+        self.decl = self.decl.param_doc(name, doc);
+        self
+    }
+
+    /// Gives a parameter a type for the catalog, OpenAPI and the dev dashboard. See
+    /// [`QueryDecl::param_type`].
+    #[must_use]
+    pub fn param_type<T: schemars::JsonSchema>(mut self, name: &'static str) -> Self {
+        self.decl = self.decl.param_type::<T>(name);
+        self
+    }
+
+    /// Says a parameter takes a stream id of `aggregate`. See [`QueryDecl::param_id_of`].
+    #[must_use]
+    pub fn param_id_of(mut self, name: &'static str, aggregate: &'static str) -> Self {
+        self.decl = self.decl.param_id_of(name, aggregate);
+        self
+    }
+
     /// Hides a by-key row when `allow` is false. Call it after [`by_key`](Self::by_key).
     #[must_use]
     pub fn keep_row<F>(mut self, allow: F) -> Self

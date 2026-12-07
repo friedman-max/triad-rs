@@ -30,6 +30,26 @@ fn form(uri: &str, body: &str) -> Request<Body> {
 
 /// The form contract: every form in every example state matches the catalog. Rename a command
 /// field in `bank` and this fails, naming the form and suggesting the new name.
+/// `triad.ui.json`: which views render which command's form, and the live routes.
+/// `cargo triad -p bank-triad query ui_for Account.Deposit` reads it. Regenerate with
+/// `TRIAD_UPDATE=1 cargo test -p bank-web --test web`.
+#[test]
+fn the_ui_manifest_is_current() {
+    let manifest = bank_web::web(runtime()).ui_manifest();
+    let deposit = manifest.features[0]
+        .views
+        .iter()
+        .any(|view| view.forms.iter().any(|form| form == "Account.Deposit"));
+    assert!(
+        deposit,
+        "the account page renders the Deposit form: {manifest:?}"
+    );
+    triad_web::assert_ui_snapshot(
+        &manifest,
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("triad.ui.json"),
+    );
+}
+
 #[test]
 fn every_form_matches_the_catalog() {
     bank_web::web(runtime()).assert_forms();
@@ -48,8 +68,21 @@ async fn open_deposit_and_withdraw_from_the_page() {
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("Open account"), "{html}");
     assert!(
-        html.contains("/accounts/a1/balance/live"),
+        html.contains(r#"data-triad-live="/accounts/a1/balance/live""#),
         "the page subscribes to the live balance query: {html}"
+    );
+    assert!(
+        html.contains(r#"data-triad-live="/accounts/a1/live""#),
+        "and to the account view: {html}"
+    );
+    assert_eq!(
+        html.matches("@get(").count(),
+        1,
+        "both regions share one stream: {html}"
+    );
+    assert!(
+        html.contains("@get('/_triad/web/live?s=%2Faccounts%2Fa1%2Fbalance%2Flive&amp;s=%2Faccounts%2Fa1%2Flive'"),
+        "{html}"
     );
 
     let (_, sse) = send(

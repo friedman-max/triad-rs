@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+//!
 //! Derive macros for triad-rs. Use them through `triad-rs-core` (`triad_core::prelude::*`).
 //!
 //! * `#[derive(DomainError)]`: stable error codes, HTTP statuses and hints in one place.

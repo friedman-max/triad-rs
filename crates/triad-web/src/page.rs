@@ -11,6 +11,8 @@ use crate::assets::{
 /// [`WebApp::stylesheet`](crate::WebApp::stylesheet)), your icon (see
 /// [`WebApp::favicon`](crate::WebApp::favicon)) and, in debug builds, auto-reload.
 ///
+/// Every live region in `body` shares one SSE connection ([`live_stream`](crate::live_stream)).
+///
 /// ```
 /// use triad_web::maud::html;
 ///
@@ -43,7 +45,10 @@ pub fn page(title: &str, body: Markup) -> Markup {
                     script type="module" src=(RELOAD_SCRIPT_PATH) {}
                 }
             }
-            body { (body) }
+            body {
+                (body)
+                (crate::live_stream(&body))
+            }
         }
     }
 }

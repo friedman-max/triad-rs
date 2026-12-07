@@ -181,6 +181,7 @@ The full table is [status.md](docs/status.md). Coming from another framework: [c
 | Guides | [discovery](docs/discovery.md) · [migration](docs/migration.md) · [patterns](docs/patterns.md) · [testing](docs/testing.md) · [web](docs/web.md) |
 | Reference | [CLI](docs/cli.md) · [FAQ](docs/faq.md) · [status](docs/status.md) · [upgrading](docs/upgrading.md) |
 | Operations | [infrastructure](docs/infra.md) |
+| Examples | [bank](examples/bank) · [bank-server](examples/bank-server/README.md) (HTTP, Postgres, SQS, S3) · [bank-web](examples/bank-web/README.md) (the web adapter `triad-rs-web`: forms as commands, a live balance) · [tasks](examples/tasks) (the tutorial) · [Pawtrace](demo/pawtrace/README.md) (a shop and back office in Maud and Datastar) · [all examples](docs/README.md#examples) |
 
 ## Performance
 

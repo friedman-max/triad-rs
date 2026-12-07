@@ -4,19 +4,19 @@ use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use pawtrace::product::Product;
 use pawtrace::purchase_order::{PoStatus, PurchaseOrder};
 use pawtrace::queries::{Keyed, Page, Reorder};
 use pawtrace::supplier::Supplier;
-use pawtrace::views::{CatalogRow, PurchaseOrderRow, SupplierRow};
+use pawtrace::views::{CatalogRow, ProductHistory, PurchaseOrderRow, SupplierRow};
 use serde_json::json;
 use triad_http::Shared;
 use triad_runtime::Store;
 use triad_web::maud::{Markup, html};
 use triad_web::{WebApp, live_query_path, query_element_id};
 
-use super::forms::{self, PRODUCTS, PURCHASE_ORDERS, SUPPLIERS};
+use super::forms::{self, PRODUCTS, PURCHASE_ORDERS, STOCK, SUPPLIERS};
 use super::sales::{Keep, view_of};
 use super::{TableParams, page_or_table, respond};
 use crate::components::Tone;
@@ -27,7 +27,7 @@ use crate::components::link::{BreadcrumbProps, Crumb};
 use crate::components::page_header::{PageHeaderProps, page_header, page_header_with};
 use crate::components::product_card::stock_badge;
 use crate::components::tabs::{Tab, TabsProps, tabs};
-use crate::format::{date, money, plural};
+use crate::format::{date, date_time, money, plural};
 use crate::read::{parse, query, query_fresh};
 use crate::shell::live_query;
 use crate::shop::pages::stock_panel;
@@ -44,6 +44,11 @@ pub fn live<S: Store + 'static>(web: WebApp<S>, runtime: &Shared<S>) -> WebApp<S
         html! { div id=(id) class="triad-query" { @if let Some(row) = row { (movements(&row)) } } }
     })
     // endregion
+    .live_query_rendered(crate::identity::guarded_query(runtime, "ProductHistory"), |id, params, value| {
+        let sku = params.get("sku").and_then(serde_json::Value::as_str).unwrap_or_default();
+        let page = params.get("page").and_then(serde_json::Value::as_str).and_then(|s| s.parse().ok()).unwrap_or(1);
+        html! { div id=(id) class="triad-query" { (history(sku, &parse::<ProductHistory>(value).unwrap_or_default(), page)) } }
+    })
 }
 
 fn crumbs(section: (&str, &str), here: &str) -> Option<BreadcrumbProps> {
@@ -74,11 +79,18 @@ pub async fn inventory<S: Store + 'static>(
     Query(params): Query<TableParams>,
     headers: HeaderMap,
 ) -> Response {
-    let low = params.low.as_deref() == Some("true");
+    let status = params
+        .status
+        .as_deref()
+        .unwrap_or(if params.low.as_deref() == Some("true") {
+            "low"
+        } else {
+            "all"
+        });
     let page: Page<Keyed<CatalogRow>> = query(
         &runtime,
         "Inventory",
-        params.json(&[("low", low.then_some("true"))]),
+        params.json(&[("status", Some(status))]),
     )
     .await
     .unwrap_or(Page {
@@ -103,11 +115,7 @@ pub async fn inventory<S: Store + 'static>(
             Column::num("sold", "Sold"),
             Column::text("stock", "Stock").fixed(),
         ],
-        href: if low {
-            "/admin/inventory?low=true".into()
-        } else {
-            "/admin/inventory".into()
-        },
+        href: format!("/admin/inventory?status={status}"),
         sort: params.sort(),
         filter: Some(params.q()),
         page: u32::try_from(page.page).unwrap_or(1),
@@ -127,7 +135,7 @@ pub async fn inventory<S: Store + 'static>(
                 html! { (p.row.available()) },
                 html! { (p.row.reserved) },
                 html! { (p.row.sold) },
-                html! { (badge(&stock_badge(p.row.available(), p.row.low()))) },
+                html! { @if p.row.archived { "Archived" } @else { (badge(&stock_badge(p.row.available(), p.row.low()))) } },
             ]
         })
         .collect();
@@ -136,6 +144,18 @@ pub async fn inventory<S: Store + 'static>(
         label: "Stock".into(),
         id: "stock-filter".into(),
         tabs: vec![
+            Tab {
+                key: "listed".into(),
+                label: "Listed".into(),
+                href: Some("/admin/inventory?status=listed".into()),
+                body: String::new(),
+            },
+            Tab {
+                key: "archived".into(),
+                label: "Archived".into(),
+                href: Some("/admin/inventory?status=archived".into()),
+                body: String::new(),
+            },
             Tab {
                 key: "all".into(),
                 label: "All products".into(),
@@ -149,7 +169,7 @@ pub async fn inventory<S: Store + 'static>(
                 body: String::new(),
             },
         ],
-        selected: if low { "low".into() } else { "all".into() },
+        selected: status.into(),
         ..TabsProps::default()
     };
     page_or_table(&headers, "Inventory", "/admin/inventory", table, |table| {
@@ -159,6 +179,9 @@ pub async fn inventory<S: Store + 'static>(
                 description: Some("Stock on the shelf, held in carts, and sold. Available is on hand minus what carts hold.".into()),
                 ..PageHeaderProps::default()
             }))
+            @if crate::identity::staff_authorize(&["admin"])(&headers).is_ok() {
+                a.link href="/admin/inventory/new" { "Add product" }
+            }
             (tabs(&filter))
             (card_with(&CardProps::default().flush(), None, table))
         }
@@ -169,11 +192,17 @@ pub async fn inventory<S: Store + 'static>(
 pub async fn product<S: Store + 'static>(
     State(runtime): State<Shared<S>>,
     Path(sku): Path<String>,
+    Query(table_params): Query<TableParams>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(row) = query::<CatalogRow, S>(&runtime, "ProductDetail", json!({"sku": sku}))
+    let written = runtime
+        .load::<Product>(&sku)
         .await
-        .filter(|r| !r.name.is_empty())
+        .is_ok_and(|l| l.version > 0);
+    let Some(row) =
+        query_fresh::<CatalogRow, S>(&runtime, "ProductDetail", json!({"sku": sku}), written)
+            .await
+            .filter(|r| !r.name.is_empty())
     else {
         return super::not_found(&headers, "Product", ("Inventory", "/admin/inventory"));
     };
@@ -185,6 +214,33 @@ pub async fn product<S: Store + 'static>(
         forms::price_view,
     )
     .await;
+    let listing = view_of::<Product, S>(
+        &runtime,
+        (PRODUCTS, Keep::Static),
+        &sku,
+        "listing",
+        forms::listing_view,
+    )
+    .await;
+    let stock = view_of::<Product, S>(
+        &runtime,
+        (STOCK, Keep::Static),
+        &sku,
+        "stock",
+        forms::stock_view,
+    )
+    .await;
+    let suppliers = supplier_picker(&runtime).await;
+    let audit: ProductHistory = query(&runtime, "ProductHistory", json!({"sku": sku}))
+        .await
+        .unwrap_or_default();
+    let page = table_params
+        .page
+        .as_deref()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1);
+    let page_text = page.to_string();
+    let history_params = [("sku", sku.as_str()), ("page", page_text.as_str())];
     let params = [("sku", sku.as_str())];
     let body = html! {
         (page_header_with(&PageHeaderProps {
@@ -193,16 +249,28 @@ pub async fn product<S: Store + 'static>(
             crumbs: crumbs(("Inventory", "/admin/inventory"), &sku),
             ..PageHeaderProps::default()
         }, Some(badge(&stock_badge(row.available(), row.low())))))
+        a.link href=(format!("/admin/inventory/{sku}/events")) { "Full event history (including cart holds)" }
         div.detail-grid {
             div.detail-main {
                 (card_with(&CardProps::titled("Stock", "p-stock").aside("Live"), None,
                     live_query(&live_query_path("/q/products/{sku}", &params), &query_element_id("ProductDetail", &params), stock_panel(Some(&row)))))
                 (card_with(&CardProps::titled("Recent movements", "p-moves").flush().aside("Live"), None,
                     live_query(&live_query_path("/q/products/{sku}/movements", &params), &query_element_id("ProductMovements", &params), movements(&row))))
-                (card_with(&CardProps::titled("Audit", "p-audit"), None, super::audit(&runtime, &[("Product", sku.as_str())]).await))
+                (card_with(&CardProps::titled("Stock and price history", "p-history"), None,
+                    live_query(&live_query_path("/q/products/{sku}/history", &history_params), &query_element_id("ProductHistory", &history_params), history(&sku, &audit, page))))
+                // Every staff member can read stock; only admin and ops may change it.
+                @if crate::identity::staff_authorize(&["admin", "ops"])(&headers).is_ok() {
+                    (card_with(&CardProps::titled("Stock commands", "p-stock-commands"), None, stock))
+                }
+                @if crate::identity::staff_authorize(&["admin"])(&headers).is_ok() {
+                    (suppliers)
+                    (card_with(&CardProps::titled("Listing", "p-listing"), None, listing))
+                }
             }
             div.detail-side {
-                (card_with(&CardProps::titled("Price", "p-price"), None, price))
+                @if crate::identity::staff_authorize(&["admin"])(&headers).is_ok() {
+                    (card_with(&CardProps::titled("Price", "p-price"), None, price))
+                }
                 (card_with(&CardProps::titled("Supply", "p-supply"), None, html! {
                     dl.facts {
                         dt { "Supplier" } dd { a.link href="/admin/suppliers" { (row.supplier_id) } }
@@ -221,6 +289,92 @@ pub async fn product<S: Store + 'static>(
         "/admin/inventory",
         body,
     )
+}
+
+/// SKU selected for the create-product form.
+#[derive(serde::Deserialize, Default)]
+pub struct CreateParams {
+    sku: Option<String>,
+}
+
+/// Choose an immutable SKU, then render its typed List form.
+pub async fn new_product<S: Store + 'static>(
+    State(runtime): State<Shared<S>>,
+    Query(params): Query<CreateParams>,
+    headers: HeaderMap,
+) -> Response {
+    if crate::identity::staff_authorize(&["admin"])(&headers).is_err() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let sku = params.sku.as_deref().unwrap_or_default();
+    let body = if pawtrace::product::valid_sku(sku) {
+        let created = view_of::<Product, S>(
+            &runtime,
+            (PRODUCTS, Keep::Static),
+            sku,
+            "created",
+            forms::product_created,
+        )
+        .await;
+        html! {
+            h1 { "Add product: " (sku) }
+            (supplier_picker(&runtime).await)
+            (created)
+            (forms::create_product_form(sku))
+        }
+    } else {
+        html! {
+            h1 { "Add product" }
+            p { "Choose the permanent SKU: 3–32 capital letters, digits or dashes, starting with a letter." }
+            @if !sku.is_empty() { p role="alert" { "Invalid SKU." } }
+            form action="/admin/inventory/new" method="get" {
+                label { "SKU" input.input name="sku" value=(sku) required pattern=(r"[A-Z][A-Z0-9\-]{2,31}"); }
+                button.btn type="submit" { "Continue" }
+            }
+        }
+    };
+    respond(
+        &headers,
+        StatusCode::OK,
+        "Add product",
+        "/admin/inventory",
+        body,
+    )
+}
+
+async fn supplier_picker<S: Store + 'static>(runtime: &Shared<S>) -> Markup {
+    let suppliers: Vec<Keyed<SupplierRow>> = query(runtime, "Suppliers", json!({}))
+        .await
+        .unwrap_or_default();
+    html! { datalist id="product-suppliers" { @for supplier in suppliers { option value=(supplier.id) { (supplier.row.name) } } } }
+}
+
+fn history(sku: &str, row: &ProductHistory, page: usize) -> Markup {
+    let pages = row.stock.len().max(row.prices.len()).div_ceil(10).max(1);
+    let page = page.clamp(1, pages);
+    let skip = (page - 1).saturating_mul(10);
+    html! {
+        h3 { "Stock history" }
+        table.table { thead { tr { th { "Movement" } th { "Units" } th { "On hand" } th { "Reference" } th { "Actor" } th { "Time" } } }
+            tbody { @for entry in row.stock.iter().rev().skip(skip).take(10) { tr {
+                td { (entry.kind) } td { (entry.change) } td { (entry.on_hand_after) } td { (entry.reference) }
+                td { (entry.by) } td { @if entry.at_ms == 0 { "Unknown (legacy event)" } @else { (date_time(entry.at_ms)) } }
+            } } }
+        }
+        h3 { "Price history" }
+        table.table { thead { tr { th { "Previous" } th { "Price" } th { "Actor" } th { "Time" } } }
+            tbody { @for entry in row.prices.iter().rev().skip(skip).take(10) { tr {
+                td { @if let Some(previous) = entry.previous_cents { (money(previous)) } @else { "Listed" } }
+                td { (money(entry.price_cents)) } td { (entry.by) }
+                td { @if entry.at_ms == 0 { "Unknown (legacy event)" } @else { (date_time(entry.at_ms)) } }
+            } } }
+        }
+        nav aria-label="History pages" {
+            @if page > 1 { a.link href=(format!("/admin/inventory/{sku}?page={}", page - 1)) { "Newer" } }
+            " Page " (page) " of " (pages) " "
+            @if page < pages { a.link href=(format!("/admin/inventory/{sku}?page={}", page + 1)) { "Older" } }
+        }
+    }
 }
 
 fn movements(row: &CatalogRow) -> Markup {
@@ -539,6 +693,71 @@ pub async fn suppliers<S: Store + 'static>(
         StatusCode::OK,
         "Suppliers",
         "/admin/suppliers",
+        body,
+    )
+}
+
+/// Keyset cursor and search for the full product event history.
+#[derive(serde::Deserialize, Default)]
+pub struct EventParams {
+    #[serde(default)]
+    after: u64,
+    #[serde(default)]
+    q: String,
+}
+
+/// Every product event, including holds, releases and edits; ten records per page.
+/// This reads the event log's metadata, so legacy events retain their recorded actor/time.
+pub async fn product_events<S: Store + 'static>(
+    State(runtime): State<Shared<S>>,
+    Path(sku): Path<String>,
+    Query(params): Query<EventParams>,
+    headers: HeaderMap,
+) -> Response {
+    let filter = triad_runtime::LogFilter {
+        aggregate: Some("Product".into()),
+        stream_id: Some(sku.clone()),
+        after_position: params.after,
+        search: Some(params.q.clone()),
+        limit: 11,
+        ..Default::default()
+    };
+    let Ok(events) = runtime.store().read_filtered(&filter).await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let more = events.len() > 10;
+    let body = html! {
+        h1 { "Event history: " (sku) }
+        a.link href=(format!("/admin/inventory/{sku}")) { "Manage product" }
+        form method="get" {
+            label { "Search history" input.input name="q" value=(params.q); }
+            button.btn type="submit" { "Search" }
+        }
+        table.table {
+            thead { tr { th { "Version" } th { "Event" } th { "Units" } th { "Reason / reference" } th { "Actor" } th { "Recorded at" } } }
+            tbody { @for event in events.iter().take(10) {
+                @let payload = &event.payload[&event.event_type];
+                @let qty = payload.get("change").or_else(|| payload.get("qty"));
+                @let reference = ["reason", "note", "reference", "cart_id", "order_id"].iter()
+                    .filter_map(|key| payload.get(*key).and_then(serde_json::Value::as_str)).collect::<Vec<_>>().join(" · ");
+                tr {
+                    td { (event.stream_version) } td { (event.event_type) }
+                    td { @if let Some(qty) = qty { (qty) } }
+                    td { (reference) } td { (event.meta.actor.as_deref().unwrap_or("Unknown")) }
+                    td { (date_time(event.recorded_at_ms)) }
+                }
+            } }
+        }
+        nav aria-label="Event history pages" {
+            a.link href=(format!("/admin/inventory/{sku}/events")) { "First page" }
+            @if more { a.link href=(format!("/admin/inventory/{sku}/events?after={}&q={}", events[9].position, crate::components::data_table::encode(&params.q))) { "Next events" } }
+        }
+    };
+    respond(
+        &headers,
+        StatusCode::OK,
+        "Product event history",
+        "/admin/inventory",
         body,
     )
 }

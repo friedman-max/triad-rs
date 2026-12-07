@@ -124,6 +124,25 @@ from the next release:
 7. Enable the `publish` job in `.github/workflows/release.yml` (a separate PR). From then on a
    `v*` tag publishes after the `release` environment's reviewer approves.
 
+## Owner decision checklist for 0.2.0 (#5)
+
+The earlier release approval does not approve merging this branch or uploading
+its new changes. Justin decides:
+
+- [ ] Review the round-2 developer evaluation (`REPORT.md`, section I, in the eval
+  workspace) and the branch's Postgres, projections/processes, idempotency/timers,
+  migration compatibility and breaking-change evidence.
+- [ ] Approve the exact PR/release commit and merge separately; confirm 0.2.0,
+  release notes and migration guide, then authorize tags and manual uploads.
+- [ ] Recheck ownership of all eight crate names and the dry run on that commit;
+  publish the two new crates as part of the documented dependency order.
+- [ ] Configure all eight Trusted Publishers and the protected `release`
+  environment, verify the replacement publishing path, and revoke the API token.
+  Enabling automation requires a separate reviewed PR: the commented publish job
+  and its `if: false` stay disabled meanwhile.
+- [ ] Decide whether to retain the round-1 billing app as a permanent repository,
+  with a name and visibility (optional; not a release blocker).
+
 ## After the 0.1.0 release
 
 The **source on this branch** defaults `cargo triad new` to a pinned crates.io version, and

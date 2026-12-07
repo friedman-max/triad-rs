@@ -4,7 +4,10 @@
 mod support;
 
 use axum::http::StatusCode;
-use support::{VISITOR, assert_light, get, get_themed, post, router, seeded, settle};
+use support::{
+    VISITOR, assert_light, get, get_themed, live_streams, open_live, post, read_until, router,
+    seeded, settle,
+};
 use tower::ServiceExt as _;
 
 #[tokio::test]
@@ -444,4 +447,42 @@ async fn the_storefront_back_office_and_explorer_link_to_each_other() {
     );
     assert!(streams.contains(">Storefront<"));
     assert!(streams.contains(">Back office<"));
+}
+
+#[tokio::test]
+async fn a_product_page_holds_one_live_stream_and_the_badge_updates_on_it() {
+    let runtime = seeded().await;
+    let app = router(&runtime);
+    let (_, html) = get(&app, "/products/SKU-1042").await;
+    let regions = html.matches("data-triad-live=").count();
+    assert!(
+        regions >= 2,
+        "the cart badge and the stock are live: {regions}"
+    );
+    let streams = live_streams(&html);
+    assert_eq!(
+        streams.len(),
+        1,
+        "one connection for {regions} live regions: {streams:?}"
+    );
+
+    let cart = format!("cart_{VISITOR}");
+    let badge = triad_web::named_view_id::<pawtrace::cart::Cart>(&cart, "badge");
+    let stock = triad_web::query_element_id("ProductDetail", &[("sku", "SKU-1042")]);
+    let mut body = open_live(&app, "/products/SKU-1042", &streams[0]).await;
+    read_until(
+        &mut body,
+        &[&format!("id=\"{badge}\""), &format!("id=\"{stock}\"")],
+    )
+    .await;
+
+    let (status, sse) = post(
+        &app,
+        &format!("/cart/{cart}/commands/AddItem"),
+        "sku=SKU-1042&qty=2&_triad_key=k1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sse}");
+    let update = read_until(&mut body, &[&format!("id=\"{badge}\"")]).await;
+    assert!(update.contains("data-version=\"1\""), "{update}");
 }

@@ -33,7 +33,13 @@ fn compressible(content_type: &str) -> bool {
 /// URL of the dev auto-reload script (served in debug builds only).
 pub const RELOAD_SCRIPT_PATH: &str = "/_triad/web/reload.js";
 
-/// URL of the dev auto-reload event stream (served in debug builds only).
+/// URL of the page's one live stream: every live view and live query on a page, multiplexed.
+/// [`page`](crate::page) opens it; see [`live_stream`](crate::live_stream).
+pub const LIVE_STREAM_PATH: &str = "/_triad/web/live";
+
+/// URL of the old dev auto-reload event stream (debug builds only). Pages no longer open it:
+/// the page's live stream ([`LIVE_STREAM_PATH`]) carries the build id instead. Kept so a
+/// script that still opens it keeps working.
 pub const RELOAD_STREAM_PATH: &str = "/_triad/web/reload";
 
 pub(crate) static DATASTAR_JS: &[u8] = include_bytes!("../assets/datastar-1.0.4.js");
@@ -234,8 +240,7 @@ pub(crate) fn routes(shutdown: watch::Receiver<bool>) -> Router {
 /// Sends this process's build id, then keeps the connection open until `shutdown`. After a
 /// restart the browser reconnects, sees a new id and reloads (see `assets/reload.js`).
 async fn reload_stream(shutdown: watch::Receiver<bool>) -> Response {
-    static BUILD: OnceLock<String> = OnceLock::new();
-    let build = BUILD.get_or_init(|| uuid::Uuid::now_v7().to_string());
+    let build = build_id();
     let first = format!("retry: 500\ndata: {build}\n\n");
     let body =
         futures_util::stream::unfold((Some(first), shutdown), |(next, mut shutdown)| async move {
@@ -273,6 +278,12 @@ async fn reload_stream(shutdown: watch::Receiver<bool>) -> Response {
         axum::body::Body::from_stream(body),
     )
         .into_response()
+}
+
+/// This process's id, new on every start. Debug pages reload when it changes.
+pub(crate) fn build_id() -> &'static str {
+    static BUILD: OnceLock<String> = OnceLock::new();
+    BUILD.get_or_init(|| uuid::Uuid::now_v7().to_string())
 }
 
 pub(crate) fn accepts_gzip(headers: &HeaderMap) -> bool {

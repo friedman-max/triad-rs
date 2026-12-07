@@ -519,3 +519,28 @@ fn gate_flags_a_projection_and_a_query_without_scenarios() {
             .any(|violation| violation.kind == ViolationKind::QueryWithoutScenario)
     );
 }
+
+#[test]
+fn gate_refuses_a_query_parameter_that_names_an_unknown_aggregate() {
+    let query = QueryDecl::new("Nope")
+        .reads::<NoScenario>()
+        .param("id")
+        .param_id_of("id", "Ghost")
+        .route("/nope/{id}")
+        .select(
+            |rows: &std::collections::BTreeMap<String, NoScenario>,
+             _params: &serde_json::Map<String, serde_json::Value>| {
+                rows.values().next().cloned().ok_or(QueryError::NotFound)
+            },
+        );
+    let app = App::new("gate")
+        .projection::<NoScenario>(Lifecycle::Background)
+        .query(query);
+    let report = check(&app, CheckOptions::lenient());
+    let dangling = report
+        .violations
+        .iter()
+        .find(|violation| violation.kind == ViolationKind::DanglingReference)
+        .expect("an unknown aggregate is a dangling reference");
+    assert!(dangling.message.contains("`Ghost`"), "{}", dangling.message);
+}

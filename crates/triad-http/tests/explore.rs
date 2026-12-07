@@ -110,6 +110,19 @@ async fn a_visitor_reaches_a_stream_and_a_query_without_typing_an_id() {
     let (status, form) = text(&app, "GET", "/_triad/x/queries/Balance", None).await;
     assert_eq!(status, StatusCode::OK, "{form}");
     assert!(form.contains("<select"), "the id is a picker: {form}");
+    assert!(
+        form.contains("id of Account"),
+        "the declared type shows: {form}"
+    );
+    assert!(
+        form.contains("The account id."),
+        "the parameter doc shows: {form}"
+    );
+    let (_, home) = text(&app, "GET", "/_triad/x/queries", None).await;
+    assert!(
+        home.contains("id of Account"),
+        "the catalog lists typed parameters: {home}"
+    );
     assert!(form.contains(">a1</option>"), "{form}");
 
     let (status, denied) = text(&app, "GET", "/_triad/x/queries/Balance?id=a1", None).await;
@@ -170,6 +183,133 @@ async fn a_long_stream_pages_and_keeps_its_real_version() {
     assert_eq!(status, StatusCode::OK, "{next}");
     assert!(next.contains("version 52"), "{next}");
     assert!(next.contains("<td>52</td>"), "{next}");
+}
+
+/// Time travel: the state of a stream after its first N events is a replay, in JSON and on the
+/// server-rendered stream page.
+#[tokio::test]
+async fn a_stream_can_be_replayed_to_any_version() {
+    let (app, _) = router(true);
+    command(
+        &app,
+        "a1",
+        json!({"Open": {"owner": "ada", "overdraft_limit_cents": 0}}),
+    )
+    .await;
+    command(&app, "a1", json!({"Deposit": {"amount_cents": 500}})).await;
+    command(&app, "a1", json!({"Deposit": {"amount_cents": 250}})).await;
+
+    let (status, body) = text(&app, "GET", "/_triad/streams/Account/a1/at/2", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["version"], 2);
+    assert_eq!(body["head"], 3);
+    assert_eq!(body["state"]["balance_cents"], 500);
+    assert_eq!(body["event"]["event_type"], "Deposited");
+
+    let (_, initial) = text(&app, "GET", "/_triad/streams/Account/a1/at/0", None).await;
+    let initial: serde_json::Value = serde_json::from_str(&initial).unwrap();
+    assert_eq!(initial["state"]["balance_cents"], 0);
+    assert!(initial["event"].is_null(), "{initial}");
+
+    let (_, past_end) = text(&app, "GET", "/_triad/streams/Account/a1/at/99", None).await;
+    let past_end: serde_json::Value = serde_json::from_str(&past_end).unwrap();
+    assert_eq!(
+        past_end["version"], 3,
+        "a version past the end is the current state"
+    );
+    assert_eq!(past_end["state"]["balance_cents"], 750);
+
+    let (status, _) = text(&app, "GET", "/_triad/streams/Nope/a1/at/1", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, page) = text(&app, "GET", "/_triad/x/streams/Account/a1", None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(page.contains("?at=3"), "a link into time travel: {page}");
+    let (status, page) = text(&app, "GET", "/_triad/x/streams/Account/a1?at=1", None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(page.contains("State at version 1 of 3"), "{page}");
+    assert!(page.contains("&quot;balance_cents&quot;: 0"), "{page}");
+    assert!(page.contains("?at=2"), "a step forward: {page}");
+}
+
+/// A trace past one page (200 events) is paged, not cut short, and a correlation id is looked
+/// up in the store with pages.
+#[tokio::test]
+async fn a_trace_longer_than_a_page_is_paged_and_a_correlation_is_looked_up() {
+    use triad_runtime::{EventMeta, EventWrite, Store};
+    let (app, store) = router(true);
+    let write = |causation: Option<String>| EventWrite {
+        event_type: "Deposited".to_owned(),
+        payload: json!({"Deposited": {"amount_cents": 1}}),
+        schema_version: 1,
+        meta: EventMeta {
+            correlation_id: Some("req-1".to_owned()),
+            causation_id: causation,
+            ..EventMeta::default()
+        },
+    };
+    store
+        .append_writes("Account", "root", 0, &[write(None)])
+        .await
+        .unwrap();
+    let root_id = store.read_all(0, 1).await.unwrap()[0].event_id.clone();
+    let children: Vec<_> = (0..250).map(|_| write(Some(root_id.clone()))).collect();
+    store
+        .append_writes("Account", "kids", 0, &children)
+        .await
+        .unwrap();
+
+    let (status, first) = text(&app, "GET", "/_triad/trace/1", None).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let first: serde_json::Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(first["events"].as_array().unwrap().len(), 200);
+    assert_eq!(first["next"], 200);
+    let (_, second) = text(&app, "GET", "/_triad/trace/1?from=200", None).await;
+    let second: serde_json::Value = serde_json::from_str(&second).unwrap();
+    assert_eq!(
+        second["events"].as_array().unwrap().len(),
+        51,
+        "the rest of 251"
+    );
+    assert!(second["next"].is_null(), "{second}");
+    assert_eq!(second["events"][50]["position"], 251);
+
+    let (_, html) = text(&app, "GET", "/_triad/x/trace/1", None).await;
+    let next = href_of(&html, "Next events of this trace");
+    assert_eq!(next, "/_triad/x/trace/1?from=200");
+    let (status, html) = text(&app, "GET", &next, None).await;
+    assert_eq!(status, StatusCode::OK, "{html}");
+    assert!(html.contains("/_triad/x/streams/Account/kids"), "{html}");
+
+    let (_, log) = text(&app, "GET", "/_triad/log?correlation=req-1&limit=500", None).await;
+    let log: serde_json::Value = serde_json::from_str(&log).unwrap();
+    assert_eq!(log["records"].as_array().unwrap().len(), 251);
+    assert!(log["next"].is_null());
+    let (_, log) = text(&app, "GET", "/_triad/log?correlation=req-1&limit=100", None).await;
+    let log: serde_json::Value = serde_json::from_str(&log).unwrap();
+    assert_eq!(log["next"], 100, "a full page names where the next starts");
+    let (_, none) = text(&app, "GET", "/_triad/log?correlation=other", None).await;
+    let none: serde_json::Value = serde_json::from_str(&none).unwrap();
+    assert!(none["records"].as_array().unwrap().is_empty());
+    let (_, caused) = text(
+        &app,
+        "GET",
+        &format!("/_triad/log?causation={root_id}&limit=500"),
+        None,
+    )
+    .await;
+    let caused: serde_json::Value = serde_json::from_str(&caused).unwrap();
+    assert_eq!(caused["records"].as_array().unwrap().len(), 250);
+
+    let (_, page) = text(&app, "GET", "/_triad/x/correlation/req-1", None).await;
+    let next = href_of(&page, "Next page");
+    assert!(
+        next.starts_with("/_triad/x/correlation/req-1?after="),
+        "{next}"
+    );
+    let (status, _) = text(&app, "GET", &next, None).await;
+    assert_eq!(status, StatusCode::OK);
 }
 
 /// Loads `dashboard.js` and opens `#event/N`. The old page crashed because `findIndex` was

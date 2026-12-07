@@ -1,5 +1,6 @@
 //! Live views: one task per app follows the global log and re-renders each changed view once,
-//! however many browsers are watching it. Each browser holds one SSE connection per view.
+//! however many browsers are watching it. A page holds one SSE connection for all of its live
+//! views ([`crate::mux`]); each view also has its own `/live` route.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -273,25 +274,49 @@ pub(crate) fn stream(
     request: &HeaderMap,
     shutdown: watch::Receiver<bool>,
 ) -> Response {
-    let gzip = crate::assets::accepts_gzip(request);
     let mut rx = entry.subscribe();
     rx.mark_changed();
+    // The stream holds `entry`, so the hub keeps rendering this view while it is open.
+    let events = futures_util::stream::unfold((entry, rx), |(entry, mut rx)| async move {
+        loop {
+            rx.changed().await.ok()?;
+            let latest = rx.borrow_and_update().clone();
+            if !latest.is_empty() {
+                return Some((Bytes::from(latest.as_bytes().to_vec()), (entry, rx)));
+            }
+        }
+    });
+    respond(Box::pin(events), request, shutdown)
+}
+
+/// Event text for one SSE response, each item one or more whole events.
+pub(crate) type Events = Pin<Box<dyn futures_util::Stream<Item = Bytes> + Send>>;
+
+/// Sends `events` as `text/event-stream`: a keep-alive comment after [`KEEP_ALIVE_EVERY`] of
+/// quiet, gzip (one compressor for the whole stream, flushed after every event) when the
+/// browser accepts it, and the end of the response when `shutdown` fires or `events` ends.
+pub(crate) fn respond(
+    events: Events,
+    request: &HeaderMap,
+    shutdown: watch::Receiver<bool>,
+) -> Response {
+    let gzip = crate::assets::accepts_gzip(request);
     let state = Conn {
-        entry,
-        rx,
+        events,
         shutdown,
         encoder: gzip
             .then(|| flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast())),
         closed: false,
     };
     let body = futures_util::stream::unfold(state, |mut conn| async move {
+        use futures_util::StreamExt as _;
         if conn.closed {
             return None;
         }
         if *conn.shutdown.borrow() {
             return conn.end();
         }
-        let text: Arc<str> = loop {
+        let text: Bytes = loop {
             tokio::select! {
                 biased;
                 changed = conn.shutdown.changed() => {
@@ -299,19 +324,16 @@ pub(crate) fn stream(
                         return conn.end();
                     }
                 }
-                changed = conn.rx.changed() => {
-                    if changed.is_err() {
-                        return None;
-                    }
-                    let latest = conn.rx.borrow_and_update().clone();
-                    if !latest.is_empty() {
-                        break latest;
-                    }
+                next = conn.events.next() => match next {
+                    Some(text) => break text,
+                    None => return conn.end(),
+                },
+                () = tokio::time::sleep(KEEP_ALIVE_EVERY) => {
+                    break Bytes::from_static(KEEP_ALIVE.as_bytes());
                 }
-                () = tokio::time::sleep(KEEP_ALIVE_EVERY) => break Arc::from(KEEP_ALIVE),
             }
         };
-        let bytes = conn.encode(text.as_bytes());
+        let bytes = conn.encode(&text);
         Some((Ok::<_, Infallible>(bytes), conn))
     });
     let mut headers = HeaderMap::new();
@@ -329,13 +351,10 @@ pub(crate) fn stream(
 }
 
 struct Conn {
-    /// Held so the hub keeps rendering this view while the connection is open.
-    #[allow(dead_code)]
-    entry: Arc<Watched>,
-    rx: watch::Receiver<Arc<str>>,
+    events: Events,
     shutdown: watch::Receiver<bool>,
     encoder: Option<flate2::write::GzEncoder<Vec<u8>>>,
-    /// Set once shutdown has produced its last frame (the gzip trailer, if any).
+    /// Set once the stream has produced its last frame (the gzip trailer, if any).
     closed: bool,
 }
 
@@ -354,7 +373,7 @@ impl Conn {
 
     /// One last frame, then the stream ends. Gzip connections get the trailer `finish` writes;
     /// dropping the encoder without it leaves the browser with a truncated stream.
-    fn end(&mut self) -> Option<(Result<Bytes, Infallible>, Conn)> {
+    fn end(mut self) -> Option<(Result<Bytes, Infallible>, Conn)> {
         if self.closed {
             return None;
         }
@@ -364,14 +383,7 @@ impl Conn {
         if bytes.is_empty() {
             return None;
         }
-        let conn = Conn {
-            entry: Arc::clone(&self.entry),
-            rx: self.rx.clone(),
-            shutdown: self.shutdown.clone(),
-            encoder: None,
-            closed: true,
-        };
-        Some((Ok(Bytes::from(bytes)), conn))
+        Some((Ok(Bytes::from(bytes)), self))
     }
 }
 

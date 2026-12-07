@@ -137,7 +137,8 @@ The cost estimate, the teardown order and the accepted scanner findings are in [
 - **Content security policy.** Scripts come from this origin, and `'unsafe-eval'` stays, because Datastar evaluates `data-*` expressions. Dropping either one blocks the page. The value is `triad_web::CONTENT_SECURITY_POLICY`.
 - **Cross-site requests.** A command POST must send `Datastar-Request: true`. When `Origin` is present it must match `Host`. Anything else is 403. A cross-site form cannot set that header.
 - **HTTP/2.** The web crate enables axum's `http2` feature, so a direct TLS connection can multiplex the page and a live stream. Browsers do not speak cleartext HTTP/2 to the app. This stack's target group is `protocol = "HTTP"` with no `protocol_version`, so the hop from the load balancer to the task is HTTP/1.1. Multiplexing in front of that load balancer is its HTTPS listener, not the crate feature.
-- **Connections per task.** One browser tab holds one server-sent-events connection per live view and one per live query. The process follows the log once and fans the rendered fragment out. Size the task for open tabs, not for one database poll per tab.
+- **Connections per task.** One browser tab holds one server-sent-events connection, `GET /_triad/web/live`, for every live view and live query on its page (at most 32 regions per stream). A hidden tab closes it until the tab is shown again. The process follows the log once and fans the rendered fragment out. Size the task for open tabs, not for one database poll per tab.
+- **Browsers and HTTP/1.1.** A browser opens at most six HTTP/1.1 connections per site, shared by every tab. Each open tab holds one, so the seventh tab's page load waits. Serve browsers HTTP/2 to lift that: the ALB's HTTPS listener negotiates it (above), as does any TLS proxy in front of the app. Behind such a proxy the hop to the task can stay HTTP/1.1; it is not limited per site. Locally, `demo/pawtrace`'s Compose stack is plain HTTP/1.1, so keep to a few tabs or close the ones you are not using.
 - **Idle timeout.** Live connections send a comment every 15 seconds and set `x-accel-buffering: no`. The ALB idle timeout is 60 seconds when the stack does not set one, which is above that keep-alive. If you lower it, keep it above 15 seconds or the stream drops and the browser reconnects.
 
 ## Security checklist before exposing anything
@@ -147,3 +148,28 @@ The cost estimate, the teardown order and the accepted scanner findings are in [
 3. Never put real secrets in `.env` files or in Compose. `.env` is git-ignored, and `.env.example` holds local-only values.
 4. Restart tasks after an RDS password rotation (`aws ecs update-service --force-new-deployment`). Rotation-aware connection handling is **planned**.
 5. Review the plan of the first `terraform apply`. The stack has never been applied.
+
+## First AWS deployment: Justin's decisions (#45)
+
+The reference architecture remains ECS Fargate + ALB. Lambda and App Runner are
+outside this first deployment. The Terraform is written, statically validated,
+and **never applied to AWS**. Justin must supply or approve:
+
+- **Account:** the dedicated dev account, region, allowed operators, ingress CIDRs,
+  and domain/ACM certificate (if using HTTPS); choose the image and test budget.
+- **State bucket:** a globally unique bucket name and approval to create the
+  private, encrypted, versioned bootstrap bucket with locking. Keep dev and prod
+  on separate keys; put real backend settings and account values outside git.
+- **OIDC role:** approve the GitHub trust subject and least-privilege plan role,
+  create/configure it, then set `AWS_PLAN_ROLE_ARN`, `AWS_REGION`, `TF_STATE_BUCKET`,
+  `IMAGE_TAG` and `ALB_INGRESS_CIDR` in the matching GitHub environment. The workflow
+  is plan-only; an actual role assumption has not been verified.
+- **Apply yes:** review the concrete bootstrap and environment plans and explicitly
+  authorize each real apply and image push. Agree on teardown or retention before
+  spending money. No existing docs approval authorizes an AWS operation.
+
+After approval, the owner records health, command → SQS and export → S3 smoke
+results, HTTPS/SSE behavior across a deployment, and teardown or retention in the
+[AWS runbook](../examples/aws-deploy/README.md). Keep this status unchanged until
+that evidence exists. The app DB role split, password rotation/restart behavior
+and migrate-on-boot limitations in that runbook still need review before production.

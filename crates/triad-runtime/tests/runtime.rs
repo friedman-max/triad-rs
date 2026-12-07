@@ -107,3 +107,56 @@ async fn state_stored_commands_save_the_row() {
     assert_eq!(loaded.state.total_cents, 14);
     assert_eq!(rt.store().pending_outbox(10).await.unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn an_event_sourced_stream_replays_to_any_version() {
+    let rt = Runtime::new(&bank::app(), MemoryStore::new());
+    let id = "acc-t".to_owned();
+    let ctx = Ctx::default();
+    rt.execute::<Account>(&id, &open(), &ctx).await.unwrap();
+    for cents in [500, 250] {
+        let deposit = AccountCommand::Deposit {
+            amount_cents: nz(cents),
+        };
+        rt.execute::<Account>(&id, &deposit, &ctx).await.unwrap();
+    }
+
+    let at = rt.load_at::<Account>(&id, 2).await.unwrap();
+    assert_eq!((at.version, at.state.balance_cents), (2, 500));
+    let start = rt.load_at::<Account>(&id, 0).await.unwrap();
+    assert_eq!((start.version, start.state), (0, Account::default()));
+    let past = rt.load_at::<Account>(&id, 9).await.unwrap();
+    assert_eq!((past.version, past.state.balance_cents), (3, 750));
+
+    let json = rt.state_at("Account", &id, 2).await.unwrap();
+    assert_eq!((json.version, json.head), (2, 3));
+    assert_eq!(json.state["balance_cents"], 500);
+    assert_eq!(
+        json.event.map(|event| event.event_type),
+        Some("Deposited".to_owned())
+    );
+    assert!(matches!(
+        rt.state_at("Nope", &id, 1).await,
+        Err(triad_runtime::StateAtError::Unregistered(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_state_stored_stream_replays_from_the_log() {
+    let rt = Runtime::new(&ledger::app(), MemoryStore::new());
+    let id = "l-t".to_owned();
+    for cents in [7, 5] {
+        let record = LedgerCommand::Record {
+            memo: "coffee".into(),
+            amount_cents: cents,
+        };
+        rt.execute::<Ledger>(&id, &record, &Ctx::default())
+            .await
+            .unwrap();
+    }
+    let at = rt.load_at::<Ledger>(&id, 1).await.unwrap();
+    assert_eq!((at.version, at.state.total_cents), (1, 7));
+    let json = rt.state_at("Ledger", &id, 1).await.unwrap();
+    assert_eq!((json.version, json.head), (1, 2));
+    assert_eq!(json.state["total_cents"], 7);
+}

@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+//!
 //! `cargo triad`: the Cargo external subcommand for triad-rs projects.
 //!
 //! Cargo turns `cargo triad <args>` into `cargo-triad triad <args>` (documented in the Cargo
@@ -6,6 +8,7 @@
 //! - `new <name>`: scaffold a standalone project ([`scaffold`]);
 //! - `add aggregate <Name>`: generate an aggregate module and register it ([`add`]);
 //! - `add component <name>`: generate a gallery component in the web app ([`add`]);
+//! - `add command|event`: add a command or an event to an aggregate ([`member`]);
 //! - `dev`: rerun the gate on every change and keep the server running ([`dev`]);
 //! - `doctor`: check the toolchain and the project wiring ([`project::doctor`]);
 //! - anything else (`describe`, `check`, `query`, ...): find the project's model binary,
@@ -15,6 +18,7 @@
 
 pub mod add;
 pub mod dev;
+pub mod member;
 pub mod project;
 pub mod scaffold;
 
@@ -34,6 +38,10 @@ USAGE
                                          create ./<name> (a standalone project)
   cargo triad add aggregate <Name> [--state-stored]
                                          write src/<name>.rs and register it in src/lib.rs
+  cargo triad add command <Aggregate> <Command> --emits <Event>
+                                         add a command, its decide arm, declaration and a TODO scenario
+  cargo triad add event <Aggregate> <Event>
+                                         add an event and its evolve arm
   cargo triad add component <name>       write src/components/<name>.rs in the web app and list it in gallery()
   cargo triad doctor [--build]              check the toolchain and the project wiring
   cargo triad dev [--no-server] [--strict]  rerun the gate on every change; restart the web app or server
@@ -42,7 +50,7 @@ USAGE
       cargo triad describe [--json] [--aggregate NAME] [--no-schemas]
       cargo triad check [--json] [--strict] [--against FILE]
       cargo triad describe --openapi | --mermaid
-      cargo triad query uncovered_commands | scenarios_for AGG.COMMAND | list_aggregates
+      cargo triad query uncovered_commands | scenarios_for AGG.COMMAND | ui_for AGG.COMMAND | list_aggregates
       cargo triad mcp                     an MCP server on stdio (describe, check, query as tools)
   cargo triad --version
 

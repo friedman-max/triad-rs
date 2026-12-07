@@ -30,13 +30,14 @@ schemars.workspace = true
 tokio = { version = "1", features = ["macros", "net", "rt", "signal", "sync", "time"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 bytes = "1"
+tower-service = "0.3"
 flate2 = "1"
 uuid = { version = "1", features = ["v7"] }
 tracing = "0.1"
 
 [dev-dependencies]
 bank = { path = "../../examples/bank" }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "io-util"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "io-util", "test-util"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 sha2 = "0.11"

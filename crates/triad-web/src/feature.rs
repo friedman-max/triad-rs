@@ -189,7 +189,7 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
         }
     }
 
-    fn mount(self, hub: Arc<Hub<S>>, shutdown: Shutdown) -> (Router<Shared<S>>, Check) {
+    fn mount(self, hub: Arc<Hub<S>>, shutdown: Shutdown) -> (Router<Shared<S>>, Check, UiFn) {
         let shared = Arc::new(Mounted {
             base: self.base.clone(),
             view: self.view,
@@ -230,6 +230,52 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
                 .map(|(name, view)| (*name, Arc::clone(view))),
         );
         let examples = self.examples;
+        let ui = {
+            let every = every.clone();
+            let examples = examples.clone();
+            let base = self.base.clone();
+            Box::new(move || {
+                let mut states: Vec<(A::Id, A, u64)> = examples
+                    .iter()
+                    .filter_map(|(raw, state)| raw.parse().ok().map(|id| (id, state.clone(), 1)))
+                    .collect();
+                if states.is_empty() {
+                    states.extend(example_id::<A>().map(|id| (id, A::initial(), 0)));
+                }
+                let views = every
+                    .iter()
+                    .map(|(name, view)| {
+                        let mut forms: Vec<String> = states
+                            .iter()
+                            .flat_map(|(id, state, version)| {
+                                let html =
+                                    Self::render_as(view, name, id, state, *version).into_string();
+                                crate::forms::scan_forms(&html)
+                                    .into_iter()
+                                    .map(|form| form.command)
+                            })
+                            .collect();
+                        forms.sort();
+                        forms.dedup();
+                        crate::ui::UiView {
+                            name: (*name).to_owned(),
+                            live: if name.is_empty() {
+                                format!("{base}/{{id}}/live")
+                            } else {
+                                format!("{base}/{{id}}/live?view={name}")
+                            },
+                            forms,
+                        }
+                    })
+                    .collect();
+                crate::ui::UiFeature {
+                    aggregate: A::NAME.to_owned(),
+                    page: format!("{base}/{{id}}"),
+                    commands: format!("{base}/{{id}}/commands/{{variant}}"),
+                    views,
+                }
+            }) as UiFn
+        };
         let check: Check = Box::new(move |catalog: &Catalog| {
             let mut problems = Vec::new();
             let render_all = |id: &A::Id, state: &A, version: u64| {
@@ -270,7 +316,7 @@ impl<A: Aggregate, S: Store + 'static> Feature<A, S> {
             }
             problems
         });
-        (router, check)
+        (router, check, ui)
     }
 }
 
@@ -281,6 +327,7 @@ fn example_id<A: Aggregate>() -> Option<A::Id> {
 }
 
 type Check = Box<dyn Fn(&Catalog) -> Vec<FormProblem> + Send + Sync>;
+type UiFn = Box<dyn Fn() -> crate::ui::UiFeature + Send + Sync>;
 
 struct Mounted<A: Aggregate, S> {
     base: String,
@@ -350,7 +397,7 @@ async fn page_route<A: Aggregate, S: Store + 'static>(
         }
     };
     let view = Feature::<A, S>::render(&m.view, &id, &loaded.state, loaded.version);
-    let live = html! { div class="triad-live" data-init=(format!("@get('{}')", m.live_url(&id))) { (view) } };
+    let live = crate::mux::region(&m.live_url(&id), view);
     let body = match &m.page {
         Some(page) => page(
             View {
@@ -495,12 +542,38 @@ async fn command_route<A: Aggregate, S: Store + 'static>(
         Ok(command) => command,
         Err(error) => {
             tracing::warn!(aggregate = A::NAME, %id, variant, detail = %error, "form did not decode");
-            return sse(&[form_error(&form_id, GENERIC_FORM_ERROR, &error.detail)]);
+            let dev = format!(
+                "{} · the form's fields must match `{}::{variant}`; {}",
+                error.detail,
+                model.rust_types.command,
+                where_to_fix(model)
+            );
+            return sse(&[form_error(&form_id, GENERIC_FORM_ERROR, &dev)]);
         }
     };
+    let expected_version = match pairs
+        .iter()
+        .find(|(name, _)| name == crate::forms::VERSION_FIELD)
+        .map(|(_, value)| value.trim().parse::<u64>())
+    {
+        None => None,
+        Some(Ok(version)) => Some(version),
+        Some(Err(error)) => {
+            return sse(&[form_error(
+                &form_id,
+                GENERIC_FORM_ERROR,
+                &format!(
+                    "`{}` is not a version: {error}",
+                    crate::forms::VERSION_FIELD
+                ),
+            )]);
+        }
+    };
+    // A form that names the version it was rendered at must not be retried onto a newer one:
+    // that is the overwrite the version is there to stop.
     let options = ExecuteOptions {
-        expected_version: None,
-        retry: Some(RetryPolicy::default()),
+        expected_version,
+        retry: expected_version.is_none().then(RetryPolicy::default),
         idempotency_key: key.map(|k| format!("web:{}:{id}:{k}", A::NAME)),
     };
     match runtime
@@ -528,38 +601,42 @@ async fn command_route<A: Aggregate, S: Store + 'static>(
                 .unwrap_or_default();
             let code = triad_core::DomainError::code(&error);
             let dev = if hint.is_empty() {
-                code.to_owned()
+                format!("{code} · {}", where_to_fix(model))
             } else {
-                format!("{code}: {hint}")
+                format!("{code}: {hint} · {}", where_to_fix(model))
             };
             sse(&[form_error(&form_id, &error.to_string(), &dev)])
         }
         Err(ExecError::Conflict) => {
-            // The retries lost. Show the state that was saved. That discards what the user
-            // just typed. If this command's form is no longer on that screen, the message
-            // goes on the view; a patch aimed at the old form would have nowhere to land.
+            // The retries lost, or the form's version was gone. Show the state that was saved,
+            // in the view the form asked for. That discards what the user just typed. If this
+            // command's form is no longer on that screen, the message goes on the view; a
+            // patch aimed at the old form would have nowhere to land.
             let mut events = Vec::new();
+            let dev = if expected_version.is_some() {
+                "triad.conflict: the aggregate changed since the form was rendered"
+            } else {
+                "triad.conflict after retries"
+            };
             if let Ok(loaded) = runtime.load::<A>(&id).await {
-                let mut view = Feature::<A, S>::render(&m.view, &id, &loaded.state, loaded.version)
-                    .into_string();
+                let mut view = Feature::<A, S>::render_as(
+                    &result_view,
+                    view_name,
+                    &id,
+                    &loaded.state,
+                    loaded.version,
+                )
+                .into_string();
                 let form_here = view.contains(&format!("id=\"{form_id}\""));
                 if !form_here {
                     view = insert_notice(&view, CONFLICT_MESSAGE);
                 }
                 events.push(PatchElements::new(&view).mode(Mode::Replace).to_event());
                 if form_here {
-                    events.push(form_error(
-                        &form_id,
-                        CONFLICT_MESSAGE,
-                        "triad.conflict after retries",
-                    ));
+                    events.push(form_error(&form_id, CONFLICT_MESSAGE, dev));
                 }
             } else {
-                events.push(form_error(
-                    &form_id,
-                    CONFLICT_MESSAGE,
-                    "triad.conflict after retries",
-                ));
+                events.push(form_error(&form_id, CONFLICT_MESSAGE, dev));
             }
             traced(&events, &trace_id)
         }
@@ -639,6 +716,15 @@ fn insert_notice(view: &str, message: &str) -> String {
 
 /// Patches a form's error slot (and gives it a fresh idempotency key, so a corrected form is a
 /// new command). `dev` is shown in debug builds only.
+/// Where a developer looks first, for a debug-build note: the aggregate's type and the line
+/// that registers it (the catalog's `registered_at`).
+fn where_to_fix(model: &triad_core::catalog::AggregateModel) -> String {
+    format!(
+        "rule in `{}`, registered at {}",
+        model.rust_types.state, model.registered_at
+    )
+}
+
 fn form_error(form_id: &str, message: &str, dev: &str) -> String {
     let error_id = format!("{form_id}-error");
     let slot = html! {
@@ -720,6 +806,7 @@ pub struct WebApp<S> {
     router: Router<Shared<S>>,
     extra: Router,
     checks: Vec<Check>,
+    ui: Vec<UiFn>,
     mounted: Vec<(String, String)>,
     shutdown: Shutdown,
     assets: Vec<crate::assets::Asset>,
@@ -750,6 +837,7 @@ impl<S: Store + 'static> WebApp<S> {
             router: Router::new(),
             extra: Router::new(),
             checks: Vec::new(),
+            ui: Vec::new(),
             mounted: Vec::new(),
             shutdown,
             assets: Vec::new(),
@@ -789,10 +877,36 @@ impl<S: Store + 'static> WebApp<S> {
     pub fn feature<A: Aggregate>(mut self, feature: Feature<A, S>) -> Self {
         self.mounted
             .push((A::NAME.to_owned(), feature.base.clone()));
-        let (router, check) = feature.mount(Arc::clone(&self.hub), self.shutdown.clone());
+        let (router, check, ui) = feature.mount(Arc::clone(&self.hub), self.shutdown.clone());
         self.router = self.router.merge(router);
         self.checks.push(check);
+        self.ui.push(ui);
         self
+    }
+
+    /// The forms, views and live routes of every feature, and the live queries, as data. A
+    /// view's forms are the ones it renders in the feature's [`example`](Feature::example)
+    /// states (or its initial state). Keep it in `triad.ui.json` with
+    /// [`assert_ui_snapshot`](crate::assert_ui_snapshot); `cargo triad query ui_for` reads it.
+    #[must_use]
+    pub fn ui_manifest(&self) -> crate::ui::UiManifest {
+        let catalog = self.runtime.catalog();
+        crate::ui::UiManifest {
+            app: catalog.app.clone(),
+            features: self.ui.iter().map(|ui| ui()).collect(),
+            live_queries: self
+                .live
+                .iter()
+                .filter_map(|mounted| {
+                    let name = mounted.route.name();
+                    let query = catalog.queries.iter().find(|query| query.name == name)?;
+                    Some(crate::ui::UiLiveQuery {
+                        query: name.to_owned(),
+                        live: format!("{}/live", query.route.trim_end_matches('/')),
+                    })
+                })
+                .collect(),
+        }
     }
 
     /// The app's stylesheet, served at a content-hashed URL that [`page`](crate::page) links.
@@ -978,10 +1092,13 @@ impl<S: Store + 'static> WebApp<S> {
             );
         }
         let queries = live_query_routes(&self.runtime, &self.query_hub, self.live);
-        self.router
+        let app = self
+            .router
             .merge(queries)
             .with_state(self.runtime)
-            .merge(self.extra)
+            .merge(self.extra);
+        let page_stream = crate::mux::routes(app.clone(), self.shutdown.clone());
+        app.merge(page_stream)
             .merge(assets)
             .layer(axum::middleware::from_fn(crate::compress::layer))
             .layer(axum::middleware::from_fn(crate::security::layer))

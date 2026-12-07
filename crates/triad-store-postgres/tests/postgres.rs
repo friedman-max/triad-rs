@@ -598,7 +598,8 @@ async fn timers_follow_the_caller_clock_and_projections_checkpoint() {
     );
     let tables: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM information_schema.tables \
-         WHERE table_name IN ('triad_checkpoints', 'triad_idempotency', 'triad_timers')",
+         WHERE table_name IN ('triad_checkpoints', 'triad_idempotency', 'triad_timers') \
+         AND table_schema = current_schema()",
     )
     .fetch_one(store.pool())
     .await

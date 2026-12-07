@@ -3,7 +3,7 @@
 Server-rendered UI for triad apps: [Maud](https://maud.lambda.xyz) views, forms that become
 commands, and live updates over server-sent events with [Datastar](https://data-star.dev).
 
-```rust
+```rust,ignore
 fn account(view: View<'_, Account>) -> Markup {
     html! {
         p { "Balance: " (view.state.balance()) }

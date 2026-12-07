@@ -41,9 +41,27 @@ in the shop is still there after `make down` and `make up`.
 | `make reseed` | Deletes the database volume and starts again with a fresh month |
 | `make down` | Stops both services and keeps the database |
 | `make config` | Validates `docker-compose.yml` without a Docker daemon |
+| `make bench` | Times five requests each to `/`, `/admin` and `/_triad` with `curl`, to tell a slow server from a slow browser |
 
 The seeded history counts back from the moment it was written, so after a few weeks the
 dashboard's "last 30 days" thins out. `make reseed` brings it back.
+
+## When it feels slow
+
+Measure the server first: `make bench`, or one request at a time with
+`curl -w '%{time_total}\n' -o /dev/null http://127.0.0.1:3000/`. The pages answer in a few
+milliseconds. If `curl` is fast and the browser is slow, look at the browser's connections.
+
+- **Connections.** The stack serves HTTP/1.1, and a browser opens at most six HTTP/1.1
+  connections per site, shared by every tab. Each Pawtrace tab holds one live stream
+  (`/_triad/web/live`, for every live part of the page), so the seventh tab waits. Close tabs
+  you are not using; a hidden tab gives its stream back until you show it again. In DevTools,
+  Network, a waiting request shows a long "Stalled" or "Queueing" time and a short wait for
+  the server. HTTP/2 lifts the limit; in production a TLS load balancer serves it (see
+  [infra.md](../../../docs/infra.md)).
+- **Podman on macOS.** After the Mac sleeps, the `applehv` VM can lag or its clock can drift,
+  and every request slows down. `podman machine stop && podman machine start` fixes it. Check
+  with the `curl` line above before and after.
 
 ## The image
 

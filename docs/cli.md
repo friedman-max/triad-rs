@@ -24,12 +24,39 @@ cd my-app && cargo triad check
 |---|---|
 | `cargo triad new NAME [--with http[,postgres][,web]] [source options]` | scaffold a standalone project with a sample aggregate, six scenarios, the model binary, `AGENTS.md`, `CLAUDE.md`, the agent skills, and a supply-chain check (`deny.toml`, `SECURITY.md`, Dependabot, GitHub Actions); `--with http` adds an HTTP server, `--with web` a server-rendered UI ([web.md](web.md)) |
 | `cargo triad add aggregate NAME [--state-stored]` | write `src/<name>.rs`, an aggregate that passes the gate, and register it ([below](#cargo-triad-add-aggregate)) |
+| `cargo triad add command AGG NAME --emits EVENT` / `add event AGG NAME` | add a command (variant, `decide` arm, declaration, TODO scenario) or an event (variant, `evolve` arm) to an aggregate ([below](#cargo-triad-add-command-and-add-event)) |
 | `cargo triad [-p PKG] add component NAME` | write `src/components/<name>.rs` in the web app, with gallery examples and a snapshot test ([below](#cargo-triad-add-component)) |
 | `cargo triad dev [--no-server] [--strict]` | rerun the gate on every change and restart the web app or the server ([below](#cargo-triad-dev)) |
 | `cargo triad doctor [--build]` | check the toolchain and the project wiring (exit 1 on a failure) |
 | `cargo triad [-p PKG] describe\|check\|query\|mcp ...` | build and run the project's model binary and pass its exit code through |
 
 When the project depends on `triad-rs-web`, `doctor` also checks that `maud` is a dependency and that a test calls `assert_forms`. A path dependency is checked for axum's `http2` feature and for the vendored Datastar file matching `DATASTAR_SHA256`. A crates.io dependency leaves those two checks to that crate's own tests.
+
+`--with web` adds `src/bin/web/` (one feature folder, the form check and the UI manifest tests):
+
+<!-- check-cwd: @tmp -->
+```console
+$ cargo triad new my-web --with web
+Created `my-web` in ./my-web (27 files; triad-core and triad-cli from crates.io =0.2.0).
+
+Next:
+  cd my-web
+  cargo triad check
+  cargo triad describe
+  cargo run --bin web      # then open http://127.0.0.1:3000/tasks/new
+  cargo test               # includes the form check
+```
+
+In that project (here with a path dependency on this checkout), `doctor` adds the web lines:
+
+<!-- check-cwd: @my-web -->
+```console
+$ cargo triad doctor | grep 'web:'
+ok    web: depends on triad-rs-web and maud
+ok    web: a test calls assert_forms
+ok    web: HTTP/2 is enabled on triad-rs-web
+ok    web: Datastar bundle matches DATASTAR_SHA256
+```
 
 The model binary is the app's own tiny `triad` binary. It is the thing that knows your model, and it is two lines of code:
 
@@ -91,6 +118,10 @@ USAGE
                                          create ./<name> (a standalone project)
   cargo triad add aggregate <Name> [--state-stored]
                                          write src/<name>.rs and register it in src/lib.rs
+  cargo triad add command <Aggregate> <Command> --emits <Event>
+                                         add a command, its decide arm, declaration and a TODO scenario
+  cargo triad add event <Aggregate> <Event>
+                                         add an event and its evolve arm
   cargo triad add component <name>       write src/components/<name>.rs in the web app and list it in gallery()
   cargo triad doctor [--build]              check the toolchain and the project wiring
   cargo triad dev [--no-server] [--strict]  rerun the gate on every change; restart the web app or server
@@ -99,7 +130,7 @@ USAGE
       cargo triad describe [--json] [--aggregate NAME] [--no-schemas]
       cargo triad check [--json] [--strict] [--against FILE]
       cargo triad describe --openapi | --mermaid
-      cargo triad query uncovered_commands | scenarios_for AGG.COMMAND | list_aggregates
+      cargo triad query uncovered_commands | scenarios_for AGG.COMMAND | ui_for AGG.COMMAND | list_aggregates
       cargo triad mcp                     an MCP server on stdio (describe, check, query as tools)
   cargo triad --version
 
@@ -127,7 +158,7 @@ The human summary:
 
 ```console
 $ cargo triad -p bank-triad describe
-bank (fnv1a64:9e7638f9f57b577b)
+bank (fnv1a64:fa5b5dfeb81ebd38)
 - Account [event_sourced]: A customer's bank account. The balance may go negative down to the overdraft limit.
     commands: Open, Deposit, Withdraw
     events:   Opened, Deposited, Withdrawn
@@ -151,7 +182,7 @@ $ cargo triad -p bank-triad describe --json --no-schemas --aggregate Account | h
   "generator": "triad-rs 0.2.0",
   "language": "rust",
   "app": "bank",
-  "model_hash": "fnv1a64:9e7638f9f57b577b",
+  "model_hash": "fnv1a64:fa5b5dfeb81ebd38",
   "aggregates": [
     {
       "name": "Account",
@@ -199,9 +230,45 @@ triad <command>
   query list_queries               declared queries (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
   query uncovered_commands         commands with no scenario (JSON)
+  query ui_for AGG.COMMAND [--ui FILE]
+                                   the forms, views and live routes that use a command,
+                                   from the web crate's triad.ui.json (found under the
+                                   current directory, or FILE), plus the live queries
+                                   its events reach (JSON)
   mcp                              serve describe/check/query to an AI agent over MCP (stdio)
 
 exit 2
+```
+
+`ui_for AGG.COMMAND` is the web slice of a command, next to its rule and scenarios: each view that renders the command's form, with the page, the `POST` and the live route, and each live query whose projection reads an event the command may emit. The model binary does not link the web crate, so a test there writes `triad.ui.json` with `triad_web::assert_ui_snapshot(&web.ui_manifest(), path)` (a `cargo triad new --with web` project has that test; `TRIAD_UPDATE=1` regenerates it). `ui_for` reads every `triad.ui.json` under the current directory whose `app` is this app, or the file `--ui` names. Without one, `forms` is empty and `note` says how to add it.
+
+```console
+$ cargo triad -p bank-triad query ui_for Account.Deposit
+{
+  "command": "Account.Deposit",
+  "emits": [
+    "Account.Deposited"
+  ],
+  "forms": [
+    {
+      "aggregate": "Account",
+      "live": "/accounts/{id}/live",
+      "page": "/accounts/{id}",
+      "post": "/accounts/{id}/commands/Deposit",
+      "view": ""
+    }
+  ],
+  "live_queries": [
+    {
+      "live": "/accounts/{id}/balance/live",
+      "projection": "AccountBalance",
+      "query": "Balance"
+    }
+  ],
+  "manifests": [
+    "examples/bank-web/triad.ui.json"
+  ]
+}
 ```
 
 ## `check`: scenarios and the coverage gate
@@ -226,7 +293,7 @@ Modes:
 ```console
 $ cargo triad -p bank-triad check --json | head -12
 {
-  "model_hash": "fnv1a64:9e7638f9f57b577b",
+  "model_hash": "fnv1a64:fa5b5dfeb81ebd38",
   "passed": true,
   "scenarios_run": 16,
   "scenarios_failed": 0,
@@ -380,6 +447,11 @@ triad <command>
   query list_queries               declared queries (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
   query uncovered_commands         commands with no scenario (JSON)
+  query ui_for AGG.COMMAND [--ui FILE]
+                                   the forms, views and live routes that use a command,
+                                   from the web crate's triad.ui.json (found under the
+                                   current directory, or FILE), plus the live queries
+                                   its events reach (JSON)
   mcp                              serve describe/check/query to an AI agent over MCP (stdio)
 
 exit 2
@@ -421,7 +493,7 @@ Unreleased (0.2.0). The 0.1.0 model binary has no `mcp` command.
 |---|---|
 | `describe` (`aggregate`, `schemas`) | `describe --json --no-schemas [--aggregate NAME]` |
 | `check` (`strict`, default true) | `check --json --strict` |
-| `list_aggregates`, `uncovered_commands`, `scenarios_for` (`target`) | `query ...` |
+| `list_aggregates`, `uncovered_commands`, `scenarios_for` (`target`), `ui_for` (`target`) | `query ...` |
 | `openapi`, `mermaid` | `describe --openapi`, `describe --mermaid` |
 
 Register it in a project's `.mcp.json` (Claude Code and other MCP clients read it):
@@ -442,6 +514,21 @@ cargo triad add aggregate Settings --state-stored
 ```
 
 This writes `src/line_item.rs` with a `LineItem` aggregate: a `Create { name }` command, a `Created` event, `line_item.already_exists` (409) and `line_item.invalid_name` (422), and a scenario for each outcome. It uses the `Variants` and `DomainError` derives, so every name and HTTP status is written once. Then it adds `pub mod line_item;` and `.aggregate::<line_item::LineItem>(Persistence::EventSourced)` to `src/lib.rs`. If it cannot tell where those go, it prints them for you to paste. The project passes `cargo triad check --strict` straight away (the end-to-end tests check this). An existing file is never overwritten.
+
+## `cargo triad add command` and `add event`
+
+Unreleased (0.2.0).
+
+```sh
+cargo triad add command LineItem Archive --emits Archived
+cargo triad add event LineItem Discontinued
+```
+
+`add command` edits the aggregate's file (`src/line_item.rs`, else `src/lib.rs`). It adds a unit variant `Archive` to `LineItemCommand`, a `decide` arm that returns `Ok(vec![LineItemEvent::Archived])`, `.command(CommandDecl::new(LineItemCommand::ARCHIVE).emits([LineItemEvent::ARCHIVED]))` before `.command_docs_of`, and a scenario named `TODO Archive: describe the behaviour`. When the aggregate has no `Archived` event, it is added too: a unit variant and an `evolve` arm. An existing event is reused only when it is a unit variant, because the generator cannot fill in fields. `add event` adds only the event and its `evolve` arm.
+
+The project builds straight away, and `cargo triad check` fails on the `TODO` scenario name until you fill in the arm and the scenario and rename it. The gate is the to-do list. A command or event that exists already is refused (exit 2).
+
+Both commands expect the layout `cargo triad add aggregate` writes (the `Variants` derive, `match command {` in `decide`, `match event {` in `evolve`, `.command_docs_of` in `declaration()`, `vec![` in `scenarios()`). In any other layout, such as the `Task` that `cargo triad new` writes, nothing is changed: it prints each snippet and where it goes, and exits 0.
 
 ## `cargo triad add component`
 

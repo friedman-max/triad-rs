@@ -42,7 +42,7 @@ cargo vet check --locked --no-all-features
 
 `--no-all-features` follows `Cargo.lock`. `--all-features` would resolve crates that are not locked. The store is `supply-chain/`. Imports are mozilla, google, bytecode-alliance, isrg and zcash. Everything else starts exempt. A new or upgraded crate without an audit or an exemption fails the job. Do not refresh `imports.lock` in CI (`--locked` refuses that).
 
-`sha2` 0.10 and 0.11 both appear in the lockfile. `triad-rs-web` and `triad-rs-store-postgres` dev-depend on 0.11. Transitive crates (sqlx, the AWS SDK, p256) still need 0.10. `multiple-versions = "warn"` reports it. Do not pin those dev-dependencies back to 0.10. Revisit when those users can take 0.11.
+`sha2` 0.10 and 0.11 both appear in the lockfile. `cargo-triad` depends on 0.11 (`doctor` checks the vendored Datastar sha256), and `triad-rs-web` and `triad-rs-store-postgres` dev-depend on it. Transitive crates (sqlx, the AWS SDK, p256) still need 0.10. `multiple-versions = "warn"` reports it. Do not pin those back to 0.10. Revisit when those users can take 0.11. No imported audit covers the RustCrypto 0.11 crates (`sha2`, `digest`, `block-buffer`, `crypto-common`, `hybrid-array`, `const-oid`) yet, so their `safe-to-deploy` exemptions say so in their notes.
 
 Dependabot opens one grouped cargo pull request and one grouped Actions pull request each week (`.github/dependabot.yml`).
 

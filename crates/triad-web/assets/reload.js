@@ -1,8 +1,9 @@
-// triad-rs-web dev auto-reload (debug builds only). The server sends its build id when the
-// stream opens; after a restart the EventSource reconnects, gets a new id, and the page reloads.
-let seen = null;
-const source = new EventSource("/_triad/web/reload");
-source.addEventListener("message", (event) => {
-  if (seen !== null && seen !== event.data) location.reload();
-  seen = event.data;
-});
+// triad-rs-web dev auto-reload (debug builds only). The page's live stream patches
+// #triad-build with the server's build id each time it connects. After a restart the stream
+// reconnects, the id is new, and the page reloads. No connection of its own.
+const build = () => document.getElementById("triad-build")?.textContent;
+const seen = build();
+new MutationObserver(() => {
+  const now = build();
+  if (seen && now && now !== seen) location.reload();
+}).observe(document.body, { childList: true, characterData: true, subtree: true });

@@ -1,0 +1,11 @@
+{
+  "name": "bank-web-e2e",
+  "private": true,
+  "description": "Browser tests for bank-web under Playwright (headless Chromium). Run ./run.sh.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}

@@ -487,7 +487,9 @@ pub async fn seed<S: Store + 'static>(runtime: &Shared<S>, now: i64) -> Result<(
         let list = ProductCommand::List(List {
             name: product.name.into(),
             category: product.category,
-            price_cents: product.price_cents,
+            price: pawtrace::shared::dollar_input(product.price_cents),
+            images: "/assets/products/paw-v1.svg".into(),
+            variant_of: None,
             description: product.description.into(),
             reorder_point: product.reorder_point,
             supplier_id: product.supplier_id.into(),

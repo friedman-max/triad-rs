@@ -3,7 +3,7 @@ COMPOSE ?= docker compose
 # psql inside the Postgres container, as the demo user, on the demo database.
 PSQL = $(COMPOSE) exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" "$$@"' psql
 
-.PHONY: help env build up down reseed logs ps psql events config lint
+.PHONY: help env build up down reseed logs ps psql events bench config lint
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -37,6 +37,19 @@ psql: ## Open psql on the demo database
 events: ## Count the stored events per aggregate, and show the newest ten
 	$(PSQL) -c "select aggregate, count(*) as events from triad_log group by 1 order by 2 desc"
 	$(PSQL) -c "select position, aggregate, stream_id, event_type, actor from triad_log order by position desc limit 10"
+
+# The app's port on this machine (APP_PORT in .env, else 3000).
+APP_PORT ?= $(shell sed -n 's/^APP_PORT=//p' .env 2>/dev/null | head -n 1)
+BENCH_URL ?= http://127.0.0.1:$(or $(APP_PORT),3000)
+
+bench: ## Time five requests each to /, /admin (a redirect when signed out) and /_triad, in seconds
+	@for path in / /admin /_triad; do \
+		printf '%-14s' "$$path"; \
+		for n in 1 2 3 4 5; do \
+			curl -s -o /dev/null -w ' %{time_total}' "$(BENCH_URL)$$path" || printf ' failed'; \
+		done; \
+		echo; \
+	done
 
 config: env ## Validate docker-compose.yml (no Docker daemon needed)
 	$(COMPOSE) config --quiet && echo "compose config OK"

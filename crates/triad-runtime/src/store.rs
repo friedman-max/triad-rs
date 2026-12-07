@@ -456,7 +456,7 @@ pub trait Store: Send + Sync {
 
     /// Counts of matching log rows by recorded time.
     ///
-    /// `buckets` is a request; the store uses at most [`crate::read::HISTOGRAM_CAP`].
+    /// `buckets` is a request; the store uses at most `HISTOGRAM_CAP`.
     /// The position cursor on `filter` is honoured, so a chart of the whole selection passes
     /// `after_position: 0`. The default fails.
     fn log_histogram(

@@ -507,7 +507,8 @@ function showQuery(box, query) {
       el("span", { class: "q" }, "reads"), link(H.model(query.projection, "projection"), "mono pj lk", query.projection), query.live ? el("span", { class: "live" }, "live") : "",
       el("span", { style: "margin-left:auto" }, link(H.query(query.name), "btn", "Run it"))),
     el("p", { class: "doc" }, query.doc || "", query.live ? " Live: an open page receives the row again over server-sent events whenever it changes." : ""),
-    (query.params || []).length ? el("p", { class: "q2" }, "Parameters: ", query.params.map((p) => el("span", { class: "mono", style: "margin-right:8px" }, p.name))) : "",
+    (query.params || []).length ? el("p", { class: "q2" }, "Parameters: ", query.params.map((p) => el("span", { class: "mono", style: "margin-right:8px", title: p.doc || null },
+      p.name, p.required ? "" : "?", ": ", el("span", { class: "q" }, paramLabel(p))))) : "",
     el("h3", {}, `Scenarios · ${query.scenarios.length}`),
     query.scenarios.map((sc) => scenarioCard(sc.name, sc.source, [
       ["given", sc.given.length ? sc.given.map((g) => el("span", { class: "mono ev", title: pretty(g) }, variant(g))) : el("span", { class: "q" }, "no events")],
@@ -684,7 +685,9 @@ async function streamView(rest, params, live) {
   const records = b.records || [];
   const first = records[0], last = records[records.length - 1];
   const lastTime = last ? timeOf(last) : null;
-  const state = { types: new Set(params.getAll("type")), order: params.get("order") === "old" ? "old" : "new", open: new Set(last ? [last.position] : []), from: null, to: null };
+  const askedAt = params.get("at");
+  const state = { types: new Set(params.getAll("type")), order: params.get("order") === "old" ? "old" : "new", open: new Set(last ? [last.position] : []), from: null, to: null,
+    at: askedAt == null || askedAt === "" ? null : Math.min(Math.max(0, parseInt(askedAt, 10) || 0), b.version) };
   const head = [
     el("div", { class: "mono q", style: "font-size:12px;margin-bottom:2px" }, aggName),
     el("div", { class: "hd", style: "margin-bottom:14px" }, el("h1", { class: "mono", style: "font-size:20px" }, id),
@@ -718,14 +721,37 @@ async function streamView(rest, params, live) {
     let rows = records.filter((r) => (!state.types.size || state.types.has(r.event_type)) && inRange(timeOf(r), state.from, state.to));
     if (state.order === "new") rows = rows.slice().reverse();
     summary.textContent = `${rows.length} of ${plural(records.length, "event")} · ${state.order === "new" ? "newest at the top" : "oldest at the top"}`;
-    const p = new URLSearchParams(); for (const t of state.types) p.append("type", t); if (state.order === "old") p.set("order", "old"); replaceParams(p);
+    const p = new URLSearchParams(); for (const t of state.types) p.append("type", t); if (state.order === "old") p.set("order", "old");
+    if (state.at != null) p.set("at", String(state.at)); replaceParams(p);
     put(list, rows.map((r) => timelineRow(r, state, draw)),
       rows.length ? "" : el("li", { class: "q", style: "padding:12px 8px" }, "No event of this stream matches these filters."));
   };
   const onTime = () => { state.from = parseWhen(from.value); state.to = parseWhen(to.value); draw(); };
   from.addEventListener("change", onTime); to.addEventListener("change", onTime);
+  // Time travel: evolve is pure, so the state at version N is a replay of the first N events.
+  const travelOut = el("div", {});
+  const slider = el("input", { type: "range", id: "travel", min: "0", max: String(b.version), value: String(state.at ?? b.version), "aria-label": "Version", style: "flex:1;min-width:160px" });
+  const travelLabel = el("span", { class: "mono q" });
+  const showAt = async (n) => {
+    state.at = n; slider.value = String(n); travelLabel.textContent = `v${n} of ${b.version}`; draw();
+    const r = await getJson(`${url}/at/${n}`);
+    if (!live() || state.at !== n) return;
+    if (!r.ok) return put(travelOut, problemBox(r));
+    const ev = r.body.event;
+    put(travelOut, el("p", { class: "q" }, ev ? ["After event ", String(r.body.version), " ", el("span", { class: "mono ev" }, ev.event_type)] : "Before the first event: the initial state."), jsonView(r.body.state));
+  };
+  slider.addEventListener("input", () => showAt(parseInt(slider.value, 10) || 0));
+  const travelBox = b.version ? el("div", { class: "box", style: "padding:10px 12px;margin-bottom:10px" },
+    el("div", { style: "display:flex;align-items:center;gap:10px" }, el("label", { class: "lbl", for: "travel", style: "margin:0" }, "State at version"),
+      el("button", { type: "button", class: "btn sm", "aria-label": "Previous version", onclick: () => showAt(Math.max(0, (state.at ?? b.version) - 1)) }, "◀"),
+      slider,
+      el("button", { type: "button", class: "btn sm", "aria-label": "Next version", onclick: () => showAt(Math.min(b.version, (state.at ?? b.version) + 1)) }, "▶"),
+      travelLabel),
+    travelOut) : "";
   draw();
-  put(view(), head, stateBox,
+  if (state.at != null) showAt(state.at);
+  else { travelLabel.textContent = `v${b.version} of ${b.version}`; put(travelOut, el("p", { class: "q" }, "Move the slider to replay the state at any version.")); }
+  put(view(), head, stateBox, travelBox,
     el("div", { class: "box", style: "display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:8px 12px;margin-bottom:10px" },
       el("span", { class: "q", style: "margin-right:2px" }, "Event type"), pills,
       el("span", { style: "margin-left:auto;display:flex;flex-wrap:wrap;gap:6px;align-items:center" },
@@ -876,6 +902,18 @@ async function eventsView(kind, params, live) {
     st.high = st.records.length ? st.records[st.records.length - 1].position : after;
   };
   merge(await load(after, 200) || [], false);
+  // A correlation link names events that may be far older than the loaded page: look them up
+  // in the store, page by page, and merge them in.
+  for (const want of st.filters.filter((x) => x.f === "correlation" && x.v !== "—")) {
+    let from = 0;
+    for (;;) {
+      const page = await getJson(`/_triad/log?correlation=${enc(want.v)}&after=${from}&limit=500`);
+      if (!page.ok) break;
+      merge(page.body.records, false);
+      if (page.body.next == null) break;
+      from = page.body.next;
+    }
+  }
   const projections = await getJson("/_triad/projections");
   st.projections = projections.ok ? projections.body : [];
   if (!live()) return;
@@ -1144,71 +1182,83 @@ async function traceView(rest, params, live) {
   if (!live()) return;
   if (!result.ok) return put(view(), result.status === 503 ? storeDown(result, route) : problemBox(result));
   const t = result.body;
-  const events = t.events;
-  const root = events[0];
-  const times = events.map((e) => timeOf(e));
-  const t0 = times[0];
-  const span = t0 == null ? 0 : Math.max(0, ...times.map((x) => (x == null ? 0 : x - t0)));
-  const streams = new Set(events.map(streamName));
-  const tally = (items) => { const m = new Map(); for (const x of items) m.set(x, (m.get(x) || 0) + 1); return [...m.entries()]; };
-  const focusType = (events.find((e) => e.focus) || {}).event_type;
-  const commands = tally(events.map((e) => e.commands.join(" / ")).filter(Boolean));
-  const types = tally(events.map((e) => e.event_type));
-  const projections = [...new Set(events.flatMap((e) => e.projections.map((p) => p.name)))];
-  const processes = [...new Set(events.map((e) => e.process).filter(Boolean))];
-  const queries = new Map(); for (const e of events) for (const q of e.queries) queries.set(q.name, q);
-  const children = (e) => events.filter((x) => x.meta.causation_id === e.event_id).length;
-  let focus = Number(position);
-  const list = el("div");
-  const draw = () => put(list, events.map((e, i) => {
-    const f = e.position === focus;
-    const ms = times[i] != null && t0 != null ? times[i] - t0 : null;
-    const cause = e.meta.causation_id ? events.find((x) => x.event_id === e.meta.causation_id) : null;
-    return el("div", { class: "tn" + (f ? " f" : "") },
-      el("div", { class: "trl" + (e.depth ? " rail" : ""), style: { paddingLeft: e.depth * 22 + "px", "--gx": (e.depth * 22 - 10) + "px" } },
-        el("div", { class: "trt" },
-          el("button", { type: "button", class: "nb", "aria-pressed": String(f), "aria-label": `Focus #${e.position} ${e.event_type}`, onclick: () => { focus = e.position; draw(); } },
-            el("span", { class: "nd", "aria-hidden": "true" })),
-          link(H.event(e.position), "mono lk q2", "#" + e.position), link(H.event(e.position), "mono ev b", e.event_type),
-          link(H.stream(e.aggregate, e.stream_id), "mono lk", streamName(e)), el("span", { class: "mono q" }, "v" + e.stream_version)),
-        el("div", { class: "trd" },
-          e.commands.length ? el("span", {}, el("span", { class: "q" }, "command "), el("span", { class: "cm mono" }, e.commands.join(" / "))) : "",
-          el("span", {}, el("span", { class: "q" }, "by "), el("span", { class: "mono" }, e.process ? `process ${e.process}` : (e.meta.actor || "an anonymous request"))),
-          e.projections.length ? el("span", {}, el("span", { class: "q" }, "updated "), e.projections.map((p, j) => [j ? ", " : "", link(H.projection(p.name), "pj mono lk", p.name)]))
-            : el("span", { class: "q" }, "no projection reads it"),
-          e.queries.length ? el("span", {}, el("span", { class: "q" }, "read by "), e.queries.map((q, j) => [j ? ", " : "", link(H.query(q.name), "mono lk", q.name), q.live ? [" ", el("span", { class: "live" }, "live")] : ""])) : ""),
-        f ? el("div", { class: "trx open" },
-          link(H.stream(e.aggregate, e.stream_id), "btn sm", "Stream"),
-          e.commands.length ? link(H.model(e.aggregate), "btn sm", "Command") : "",
-          e.projections.length ? link(H.projection(e.projections[0].name), "btn sm", "Projection rows") : "",
-          e.queries.length ? link(H.query(e.queries[0].name), "btn sm", "Query") : "",
-          cause ? link(H.event(cause.position), "btn sm", `Cause #${cause.position}`) : "",
-          link(H.event(e.position), "btn sm", `Effects ${children(e)}`),
-          link(H.event(e.position), "btn sm", "Open event")) : ""),
-      el("div", { class: "tbar" }, el("span", { style: { marginLeft: span && ms != null ? (ms / span) * 240 + "px" : "0", width: "14px" } }),
-        el("span", { class: "mono q" }, ms != null ? `+${ms} ms` : "")));
-  }));
-  draw();
-  const third = (n) => Math.round((span * n) / 4);
-  put(view(),
-    el("div", { class: "hd", style: "margin-bottom:4px" }, el("h1", {}, "Trace"),
-      root.meta.correlation_id ? [el("span", { class: "q" }, "correlation"), link(H.log({ correlation: root.meta.correlation_id }), "mono lk", root.meta.correlation_id)] : "",
-      el("span", { class: "q" }, `· ${plural(events.length, "event")} · ${plural(streams.size, "stream")}${t0 != null ? ` · ${span} ms` : ""} · root`),
-      link(H.event(root.position), "mono lk", `#${root.position} ${root.event_type}`),
-      el("span", { style: "margin-left:auto", class: "q" }, "Opened from ", link(H.event(position), "mono lk fc", "#" + position))),
-    !t.complete || t.truncated ? el("p", { class: "q", style: "margin:4px 0 0" },
-      !t.complete ? "Its first cause is not in this log. " : "", t.truncated ? "The list is cut short at 200 events." : "") : "",
-    el("div", { class: "flow4 box", "aria-label": "Flow summary" },
-      el("div", {}, el("div", { class: "lbl" }, "Commands"), commands.length ? commands.map(([c, n]) => el("span", { class: "cm mono" }, c + (n > 1 ? ` ×${n}` : ""))) : el("span", { class: "q" }, "—")),
-      el("div", {}, el("div", { class: "lbl" }, "Events"), types.map(([c, n]) => el("span", { class: "ev mono" + (c === focusType ? " fcx" : "") }, c + (n > 1 ? ` ×${n}` : "")))),
-      el("div", {}, el("div", { class: "lbl" }, "Projections"), projections.length ? projections.map((p) => link(H.projection(p), "pj mono lk", p)) : el("span", { class: "q" }, "none")),
-      el("div", {}, el("div", { class: "lbl" }, "Processes · queries"), processes.map((p) => link(H.model(p, "process"), "mono lk", p)),
-        [...queries.values()].map((q) => link(H.query(q.name), "mono lk", q.name, q.live ? [" ", el("span", { class: "live" }, "live")] : "")),
-        !processes.length && !queries.size ? el("span", { class: "q" }, "none") : "")),
-    el("div", { class: "box", style: "margin-top:12px" },
-      el("div", { class: "trh" }, el("span", { class: "q" }, "event, by causation"),
-        t0 != null ? el("div", { class: "axis2 mono q" }, el("span", {}, "0 ms"), el("span", {}, third(1)), el("span", {}, third(2)), el("span", {}, third(3)), el("span", {}, `${span} ms`)) : el("span", {})),
-      list));
+  // A long trace comes in pages: `next` is where the following page starts.
+  const more = async () => {
+    const page = await getJson(`/_triad/trace/${enc(position)}?from=${t.next}`);
+    if (!live()) return;
+    if (!page.ok) return put(view(), problemBox(page));
+    t.events = t.events.concat(page.body.events);
+    t.next = page.body.next;
+    paint();
+  };
+  const paint = () => {
+    const events = t.events;
+    const root = events[0];
+    const times = events.map((e) => timeOf(e));
+    const t0 = times[0];
+    const span = t0 == null ? 0 : Math.max(0, ...times.map((x) => (x == null ? 0 : x - t0)));
+    const streams = new Set(events.map(streamName));
+    const tally = (items) => { const m = new Map(); for (const x of items) m.set(x, (m.get(x) || 0) + 1); return [...m.entries()]; };
+    const focusType = (events.find((e) => e.focus) || {}).event_type;
+    const commands = tally(events.map((e) => e.commands.join(" / ")).filter(Boolean));
+    const types = tally(events.map((e) => e.event_type));
+    const projections = [...new Set(events.flatMap((e) => e.projections.map((p) => p.name)))];
+    const processes = [...new Set(events.map((e) => e.process).filter(Boolean))];
+    const queries = new Map(); for (const e of events) for (const q of e.queries) queries.set(q.name, q);
+    const children = (e) => events.filter((x) => x.meta.causation_id === e.event_id).length;
+    let focus = Number(position);
+    const list = el("div");
+    const draw = () => put(list, events.map((e, i) => {
+      const f = e.position === focus;
+      const ms = times[i] != null && t0 != null ? times[i] - t0 : null;
+      const cause = e.meta.causation_id ? events.find((x) => x.event_id === e.meta.causation_id) : null;
+      return el("div", { class: "tn" + (f ? " f" : "") },
+        el("div", { class: "trl" + (e.depth ? " rail" : ""), style: { paddingLeft: e.depth * 22 + "px", "--gx": (e.depth * 22 - 10) + "px" } },
+          el("div", { class: "trt" },
+            el("button", { type: "button", class: "nb", "aria-pressed": String(f), "aria-label": `Focus #${e.position} ${e.event_type}`, onclick: () => { focus = e.position; draw(); } },
+              el("span", { class: "nd", "aria-hidden": "true" })),
+            link(H.event(e.position), "mono lk q2", "#" + e.position), link(H.event(e.position), "mono ev b", e.event_type),
+            link(H.stream(e.aggregate, e.stream_id), "mono lk", streamName(e)), el("span", { class: "mono q" }, "v" + e.stream_version)),
+          el("div", { class: "trd" },
+            e.commands.length ? el("span", {}, el("span", { class: "q" }, "command "), el("span", { class: "cm mono" }, e.commands.join(" / "))) : "",
+            el("span", {}, el("span", { class: "q" }, "by "), el("span", { class: "mono" }, e.process ? `process ${e.process}` : (e.meta.actor || "an anonymous request"))),
+            e.projections.length ? el("span", {}, el("span", { class: "q" }, "updated "), e.projections.map((p, j) => [j ? ", " : "", link(H.projection(p.name), "pj mono lk", p.name)]))
+              : el("span", { class: "q" }, "no projection reads it"),
+            e.queries.length ? el("span", {}, el("span", { class: "q" }, "read by "), e.queries.map((q, j) => [j ? ", " : "", link(H.query(q.name), "mono lk", q.name), q.live ? [" ", el("span", { class: "live" }, "live")] : ""])) : ""),
+          f ? el("div", { class: "trx open" },
+            link(H.stream(e.aggregate, e.stream_id), "btn sm", "Stream"),
+            e.commands.length ? link(H.model(e.aggregate), "btn sm", "Command") : "",
+            e.projections.length ? link(H.projection(e.projections[0].name), "btn sm", "Projection rows") : "",
+            e.queries.length ? link(H.query(e.queries[0].name), "btn sm", "Query") : "",
+            cause ? link(H.event(cause.position), "btn sm", `Cause #${cause.position}`) : "",
+            link(H.event(e.position), "btn sm", `Effects ${children(e)}`),
+            link(H.event(e.position), "btn sm", "Open event")) : ""),
+        el("div", { class: "tbar" }, el("span", { style: { marginLeft: span && ms != null ? (ms / span) * 240 + "px" : "0", width: "14px" } }),
+          el("span", { class: "mono q" }, ms != null ? `+${ms} ms` : "")));
+    }));
+    draw();
+    const third = (n) => Math.round((span * n) / 4);
+    put(view(),
+      el("div", { class: "hd", style: "margin-bottom:4px" }, el("h1", {}, "Trace"),
+        root.meta.correlation_id ? [el("span", { class: "q" }, "correlation"), link(H.log({ correlation: root.meta.correlation_id }), "mono lk", root.meta.correlation_id)] : "",
+        el("span", { class: "q" }, `· ${plural(events.length, "event")} · ${plural(streams.size, "stream")}${t0 != null ? ` · ${span} ms` : ""} · root`),
+        link(H.event(root.position), "mono lk", `#${root.position} ${root.event_type}`),
+        el("span", { style: "margin-left:auto", class: "q" }, "Opened from ", link(H.event(position), "mono lk fc", "#" + position))),
+      !t.complete ? el("p", { class: "q", style: "margin:4px 0 0" }, "Its first cause is not in this log.") : "",
+      el("div", { class: "flow4 box", "aria-label": "Flow summary" },
+        el("div", {}, el("div", { class: "lbl" }, "Commands"), commands.length ? commands.map(([c, n]) => el("span", { class: "cm mono" }, c + (n > 1 ? ` ×${n}` : ""))) : el("span", { class: "q" }, "—")),
+        el("div", {}, el("div", { class: "lbl" }, "Events"), types.map(([c, n]) => el("span", { class: "ev mono" + (c === focusType ? " fcx" : "") }, c + (n > 1 ? ` ×${n}` : "")))),
+        el("div", {}, el("div", { class: "lbl" }, "Projections"), projections.length ? projections.map((p) => link(H.projection(p), "pj mono lk", p)) : el("span", { class: "q" }, "none")),
+        el("div", {}, el("div", { class: "lbl" }, "Processes · queries"), processes.map((p) => link(H.model(p, "process"), "mono lk", p)),
+          [...queries.values()].map((q) => link(H.query(q.name), "mono lk", q.name, q.live ? [" ", el("span", { class: "live" }, "live")] : "")),
+          !processes.length && !queries.size ? el("span", { class: "q" }, "none") : "")),
+      el("div", { class: "box", style: "margin-top:12px" },
+        el("div", { class: "trh" }, el("span", { class: "q" }, "event, by causation"),
+          t0 != null ? el("div", { class: "axis2 mono q" }, el("span", {}, "0 ms"), el("span", {}, third(1)), el("span", {}, third(2)), el("span", {}, third(3)), el("span", {}, `${span} ms`)) : el("span", {})),
+        list),
+      t.next != null ? el("p", {}, el("button", { type: "button", class: "btn", onclick: more }, `Load the events after ${t.events.length}`)) : "");
+  };
+  paint();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1218,6 +1268,7 @@ async function traceView(rest, params, live) {
 // like `order_id` or `order`; else the path segment before it (`/products/{sku}` is Product).
 function paramAggregate(query, param) {
   const aggs = S.model.aggregates.map((a) => a.name);
+  if (param.id_of && aggs.includes(param.id_of)) return param.id_of;
   const snake = (name) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
   const kebabPlural = (name) => { const k = snake(name).replace(/_/g, "-"); return k.endsWith("y") ? k.slice(0, -1) + "ies" : k.endsWith("s") ? k + "es" : k + "s"; };
   const token = "{" + param.name + "}";
@@ -1233,6 +1284,23 @@ function paramAggregate(query, param) {
   const owners = new Set((projection ? projection.reads : []).map((r) => r.split(".")[0]));
   if (owners.size === 1 && param.name === "id") return [...owners][0];
   return null;
+}
+
+// A typed parameter's schema (`QueryDecl::param_type`), read for the input and the label.
+function paramKind(param) {
+  const schema = param.schema || {};
+  const choices = Array.isArray(schema.enum) ? schema.enum.filter((v) => typeof v === "string")
+    : Array.isArray(schema.oneOf) ? schema.oneOf.map((v) => v.const).filter((v) => typeof v === "string") : [];
+  if (choices.length) return { kind: "choice", choices };
+  const type = Array.isArray(schema.type) ? schema.type.find((t) => t !== "null") : schema.type;
+  return { kind: type || "text", format: schema.format };
+}
+function paramLabel(param) {
+  if (param.id_of) return `id of ${param.id_of}`;
+  if (!param.schema) return "text";
+  const k = paramKind(param);
+  if (k.kind === "choice") return "one of " + k.choices.join(", ");
+  return k.format ? `${k.kind} (${k.format})` : k.kind;
 }
 
 async function queriesView(rest, params, live) {
@@ -1259,9 +1327,15 @@ async function queriesView(rest, params, live) {
       if (!values[param.name]) values[param.name] = ids[ids.length - 1].id;
       return idPicker(param, aggregate, ids, values);
     }
-    const input = el("input", { class: "inp", style: "width:180px", value: values[param.name], placeholder: param.required ? "required" : "optional", "aria-label": param.name,
-      oninput: (e) => { values[param.name] = e.target.value; } });
-    return el("label", { class: "fld" }, el("span", { class: "lbl" }, param.name, el("span", { class: "mono" }, param.required ? "" : " · optional")), input);
+    const k = paramKind(param);
+    const set = (e) => { values[param.name] = e.target.value; };
+    const choices = k.kind === "choice" ? k.choices : k.kind === "boolean" ? ["true", "false"] : null;
+    const input = choices
+      ? el("select", { class: "inp", style: "width:180px", "aria-label": param.name, onchange: set },
+        el("option", { value: "" }, param.required ? "pick one" : "any"), choices.map((c) => el("option", { value: c, selected: c === values[param.name] }, c)))
+      : el("input", { class: "inp", style: "width:180px", value: values[param.name], placeholder: param.required ? "required" : "optional", "aria-label": param.name,
+        type: k.kind === "integer" || k.kind === "number" ? "number" : null, step: k.kind === "integer" ? "1" : k.kind === "number" ? "any" : null, oninput: set });
+    return el("label", { class: "fld", title: param.doc || null }, el("span", { class: "lbl" }, param.name, el("span", { class: "mono" }, param.required ? "" : " · optional", " · ", paramLabel(param))), input);
   });
   const out = el("div");
   const run = async () => {

@@ -17,6 +17,7 @@ triad-core.workspace = true
 triad-runtime.workspace = true
 triad-http.workspace = true
 triad-web.workspace = true
+triad-store-postgres.workspace = true
 maud = "0.27"
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "query"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net"] }

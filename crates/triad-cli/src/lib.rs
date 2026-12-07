@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+//!
 //! Argument handling for the per-app `triad` binary.
 //!
 //! The binary lives in its own tiny crate (not in the domain crate, so the domain crate never
@@ -45,6 +47,11 @@ triad <command>
   query list_queries               declared queries (JSON)
   query scenarios_for AGG.COMMAND  scenarios exercising a command (JSON)
   query uncovered_commands         commands with no scenario (JSON)
+  query ui_for AGG.COMMAND [--ui FILE]
+                                   the forms, views and live routes that use a command,
+                                   from the web crate's triad.ui.json (found under the
+                                   current directory, or FILE), plus the live queries
+                                   its events reach (JSON)
   mcp                              serve describe/check/query to an AI agent over MCP (stdio)
 ";
 
@@ -412,31 +419,184 @@ fn query(app: &App, args: &[String]) -> Result<Output, String> {
         "scenarios_for" => {
             let parsed = parse(rest, &[], &[], 1)?;
             let target = parsed.positional.first().ok_or("expected AGG.COMMAND")?;
-            let (aggregate, command) = target.split_once('.').ok_or("expected AGG.COMMAND")?;
-            let model = catalog.aggregate(aggregate).ok_or_else(|| {
-                format!(
-                    "unknown aggregate `{aggregate}` (known: {})",
-                    catalog
-                        .aggregates
-                        .iter()
-                        .map(|a| a.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-            })?;
-            if !model.commands.iter().any(|c| c.name == command) {
-                return Err(format!(
-                    "unknown command `{command}` on `{aggregate}` (known: {}; names are case-sensitive)",
-                    model
-                        .commands
-                        .iter()
-                        .map(|c| c.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ));
-            }
+            let (aggregate, command) = find_command(&catalog, target)?;
             json_output(&catalog.scenarios_for(aggregate, command), 0)
+        }
+        "ui_for" => {
+            let parsed = parse(rest, &[], &["--ui"], 1)?;
+            let target = parsed.positional.first().ok_or("expected AGG.COMMAND")?;
+            let file = parsed
+                .values
+                .iter()
+                .find(|(key, _)| key == "--ui")
+                .map(|(_, value)| std::path::PathBuf::from(value));
+            json_output(&ui_for(&catalog, target, file)?, 0)
         }
         other => Err(format!("unknown query `{other}`")),
     }
+}
+
+/// `AGG.COMMAND` checked against the catalog, with the known names in the error.
+fn find_command<'a>(
+    catalog: &triad_core::Catalog,
+    target: &'a str,
+) -> Result<(&'a str, &'a str), String> {
+    let (aggregate, command) = target.split_once('.').ok_or("expected AGG.COMMAND")?;
+    let model = catalog.aggregate(aggregate).ok_or_else(|| {
+        format!(
+            "unknown aggregate `{aggregate}` (known: {})",
+            catalog
+                .aggregates
+                .iter()
+                .map(|a| a.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    })?;
+    if !model.commands.iter().any(|c| c.name == command) {
+        return Err(format!(
+            "unknown command `{command}` on `{aggregate}` (known: {}; names are case-sensitive)",
+            model
+                .commands
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    Ok((aggregate, command))
+}
+
+/// The UI slice of one command: every view that renders its form, with the page, the `POST`
+/// and the live route, and every mounted live query whose projection reads an event the
+/// command may emit.
+fn ui_for(
+    catalog: &triad_core::Catalog,
+    target: &str,
+    file: Option<std::path::PathBuf>,
+) -> Result<serde_json::Value, String> {
+    use serde_json::{Value, json};
+    let (aggregate, command) = find_command(catalog, target)?;
+    let manifests: Vec<(String, Value)> = match file {
+        Some(path) => {
+            let text = std::fs::read_to_string(&path)
+                .map_err(|error| format!("read {}: {error}", path.display()))?;
+            let value: Value = serde_json::from_str(&text)
+                .map_err(|error| format!("{} is not JSON: {error}", path.display()))?;
+            vec![(path.display().to_string(), value)]
+        }
+        None => find_ui_manifests(&catalog.app),
+    };
+    let name = format!("{aggregate}.{command}");
+    let mut forms = Vec::new();
+    let mut live_queries = Vec::new();
+    let emits: Vec<String> = catalog
+        .aggregate(aggregate)
+        .and_then(|model| model.commands.iter().find(|c| c.name == command))
+        .map(|c| {
+            c.emits
+                .iter()
+                .map(|event| format!("{aggregate}.{event}"))
+                .collect()
+        })
+        .unwrap_or_default();
+    for (_, manifest) in &manifests {
+        for feature in manifest["features"].as_array().into_iter().flatten() {
+            for view in feature["views"].as_array().into_iter().flatten() {
+                let has = view["forms"]
+                    .as_array()
+                    .is_some_and(|forms| forms.iter().any(|form| form == name.as_str()));
+                if has {
+                    let post = feature["commands"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .replace("{variant}", command);
+                    forms.push(json!({
+                        "aggregate": feature["aggregate"],
+                        "view": view["name"],
+                        "page": feature["page"],
+                        "post": post,
+                        "live": view["live"],
+                    }));
+                }
+            }
+        }
+        for live in manifest["live_queries"].as_array().into_iter().flatten() {
+            let query = catalog
+                .queries
+                .iter()
+                .find(|query| live["query"] == query.name.as_str());
+            let Some(query) = query else { continue };
+            let reads = catalog
+                .projections
+                .iter()
+                .find(|projection| projection.name == query.projection)
+                .is_some_and(|projection| projection.reads.iter().any(|read| emits.contains(read)));
+            if reads {
+                live_queries.push(json!({
+                    "query": query.name,
+                    "projection": query.projection,
+                    "live": live["live"],
+                }));
+            }
+        }
+    }
+    let mut body = json!({
+        "command": name,
+        "emits": emits,
+        "manifests": manifests.iter().map(|(path, _)| path).collect::<Vec<_>>(),
+        "forms": forms,
+        "live_queries": live_queries,
+    });
+    if manifests.is_empty() {
+        body["note"] = json!(format!(
+            "no triad.ui.json for app `{}` under this directory; a web crate writes it with \
+             triad_web::assert_ui_snapshot(&web.ui_manifest(), path) in a test",
+            catalog.app
+        ));
+    }
+    Ok(body)
+}
+
+/// Every `triad.ui.json` under the current directory (four levels, skipping `target`,
+/// `node_modules` and hidden directories) whose `app` is this app.
+fn find_ui_manifests(app: &str) -> Vec<(String, serde_json::Value)> {
+    fn walk(dir: &std::path::Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
+        entries.sort();
+        for path in entries {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default();
+            if path.is_dir() {
+                if depth > 0 && !name.starts_with('.') && name != "target" && name != "node_modules"
+                {
+                    walk(&path, depth - 1, out);
+                }
+            } else if name == "triad.ui.json" {
+                out.push(path);
+            }
+        }
+    }
+    let mut paths = Vec::new();
+    walk(std::path::Path::new("."), 4, &mut paths);
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let value: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
+            (value["app"] == app).then(|| {
+                let shown = path
+                    .strip_prefix(".")
+                    .unwrap_or(&path)
+                    .display()
+                    .to_string();
+                (shown, value)
+            })
+        })
+        .collect()
 }

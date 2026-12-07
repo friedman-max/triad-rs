@@ -137,7 +137,7 @@ The process's `decide` receives events as commands (`On<PaymentFailed>`), its ow
 
 ### 3.7 Time travel
 
-`Runtime::load_at::<A>(&id, version)`, and a version slider on the `/_triad` stream view. Cheap: the events and upcasters are already there.
+Built: `Runtime::load_at::<A>(&id, version)`, `Runtime::state_at` for an aggregate known by name, and a version slider on the `/_triad` stream view (`?at=N` on `/_triad/x`). It replays the stream's prefix through the same upcasters and `evolve`; nothing new is stored.
 
 ## 4. Roadmap: copy, adapt, skip
 
@@ -153,9 +153,9 @@ Suggested order: 3.1 and 3.2 (projections and the daemon, which need each other)
 
 ## 5. Follow-up issues
 
-1–3 were opened and built: declared projections and the runner (#21, #22), changing a projection (#23), declared queries (#24), live queries (#25). `Lifecycle::Inline` is the part of 3.1 that was not built. 4–7 are not built:
+1–3 were opened and built: declared projections and the runner (#21, #22), changing a projection (#23), declared queries (#24), live queries (#25). `Lifecycle::Inline` is the part of 3.1 that was not built. 7 is built (#13). 4–6 are not built:
 
 4. Persistent snapshots keyed by the state schema hash (3.4).
 5. Inbox naming, idempotency-key expiry, and a `triad-relay` crate with a `Sink` trait (3.5).
 6. First-class process managers (3.6).
-7. `Runtime::load_at` and time travel in the dev dashboard (3.7).
+7. Built: `Runtime::load_at` and time travel in the dev dashboard (3.7).

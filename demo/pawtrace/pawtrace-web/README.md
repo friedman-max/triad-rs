@@ -120,7 +120,9 @@ It builds the server, starts it on a free port with a fresh seed, and runs `e2e/
   page, in light and dark;
 - the interactive paths: the cart, approved and declined checkout, stock limits, the theme
   toggle, a phone layout, sorting and filtering tables in place, the panels that load as they
-  scroll in, live KPIs, shipping, notes and follow-ups, prices, purchase orders and suppliers.
+  scroll in, live KPIs, shipping, notes and follow-ups, prices, purchase orders and suppliers;
+- catalog creation, variants, receiving, editing, adjustments, archiving, live shop updates
+  and conflicting price edits (`catalog.test.js`). See the [catalog guide](../README.md#catalog-and-inventory-back-office).
 
 Pass a file name to run one file, for example `run.sh admin.test.js`. It needs Node 22 and
 Playwright with Chromium. axe-core is installed from `e2e/package-lock.json` on the first run.

@@ -230,12 +230,18 @@ pub fn document(catalog: &Catalog, options: &Options) -> Value {
         let path_names: Vec<&str> = crate::query::path_params(&query.route);
         for param in &query.params {
             let in_path = path_names.iter().any(|name| *name == param.name);
+            // A typed parameter publishes its schema; an untyped one is text.
+            let schema = if param.schema.is_null() {
+                json!({ "type": "string" })
+            } else {
+                lift_defs(&param.schema, &query.name, &mut schemas)
+            };
             parameters.push(json!({
                 "name": param.name,
                 "in": if in_path { "path" } else { "query" },
                 "required": param.required || in_path,
                 "description": param.doc,
-                "schema": { "type": "string" }
+                "schema": schema
             }));
         }
         paths.insert(query.route.clone(), json!({
@@ -441,7 +447,26 @@ fn rewrite_refs(value: &mut Value, aggregate: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::default_base_path;
+    use super::{Options, default_base_path, document};
+    use crate::{App, QueryDecl};
+
+    #[test]
+    fn a_typed_query_parameter_publishes_its_schema() {
+        let app = App::new("q").query(
+            QueryDecl::new("Search")
+                .param("q")
+                .optional_param("page")
+                .param_type::<u32>("page")
+                .param_doc("page", "1-based page")
+                .route("/search"),
+        );
+        let doc = document(&app.catalog(), &Options::default());
+        let params = &doc["paths"]["/search"]["get"]["parameters"];
+        assert_eq!(params[0]["schema"]["type"], "string", "untyped is text");
+        assert_eq!(params[1]["schema"]["type"], "integer");
+        assert_eq!(params[1]["description"], "1-based page");
+        assert!(params[1]["schema"].get("$schema").is_none());
+    }
 
     #[test]
     fn base_paths() {

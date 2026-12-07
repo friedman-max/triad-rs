@@ -555,11 +555,14 @@ async fn a_dead_lock_session_can_be_taken_over() {
         .into_iter()
         .find(|pid| !before.contains(pid))
         .expect("the lock holder has a backend");
-    sqlx::query("SELECT pg_terminate_backend($1)")
+    // Without a timeout pg_terminate_backend only sends the signal, so the taker could try before
+    // the backend has exited and released its lock. With one it waits for the exit (Postgres 14+).
+    let terminated: bool = sqlx::query_scalar("SELECT pg_terminate_backend($1, 10000)")
         .bind(pid)
-        .execute(taker.pool())
+        .fetch_one(taker.pool())
         .await
         .unwrap();
+    assert!(terminated, "the lock holder's backend exits within 10s");
     assert!(
         taker
             .projection_try_lock("PgCount", 1, "taker")

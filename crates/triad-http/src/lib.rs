@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+//!
 //! `triad-http`: expose registered aggregates over HTTP with [axum](https://docs.rs/axum).
 //!
 //! For an aggregate `A` mounted at `/accounts`:

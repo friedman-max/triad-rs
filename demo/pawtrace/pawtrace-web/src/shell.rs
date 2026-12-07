@@ -137,13 +137,9 @@ pub fn patch(markup: &Markup) -> Response {
 }
 
 /// The element of a live query: rendered now, then kept current over SSE from `url`.
-/// `element_id` is [`triad_web::query_element_id`] for the same parameters.
+/// `element_id` is [`triad_web::query_element_id`] for the same parameters. The page's one
+/// live stream carries it, with every other live region on the page.
 #[must_use]
 pub fn live_query(url: &str, element_id: &str, body: Markup) -> Markup {
-    let open = url.replace('\\', "\\\\").replace('\'', "\\'");
-    html! {
-        div.triad-live data-init=(format!("@get('{open}')")) {
-            div id=(element_id) class="triad-query" { (body) }
-        }
-    }
+    triad_web::live_query_view(url, element_id, body)
 }

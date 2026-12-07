@@ -9,6 +9,7 @@ use triad_core::catalog::{AggregateModel, Catalog};
 use triad_core::naming::variant_name;
 use triad_core::{
     Aggregate, App, Ctx, Declaration, DomainError, ErasedProjection, Persistence, QueryDecl,
+    StateFold,
 };
 
 use tracing::Instrument;
@@ -179,6 +180,37 @@ pub struct Runtime<S> {
     projections: Vec<ErasedProjection>,
     queries: Vec<QueryDecl>,
     cache: Option<StateCache>,
+    /// Each aggregate's type-erased `evolve`, for [`Runtime::state_at`].
+    folds: HashMap<&'static str, StateFold>,
+}
+
+/// One aggregate instance as it was after a given number of events: [`Runtime::state_at`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct StateAt {
+    /// The version the state is at: the version asked for, or the stream's version when the
+    /// stream is shorter.
+    pub version: u64,
+    /// The stream's current version.
+    pub head: u64,
+    /// The state after `version` events, as JSON (`A::initial()` at version 0).
+    pub state: serde_json::Value,
+    /// The event that moved the stream to `version`, as stored. `None` at version 0.
+    pub event: Option<EnrichedEvent>,
+}
+
+/// Why [`Runtime::state_at`] has no state to show.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum StateAtError {
+    /// No aggregate has this name in the `App` the runtime was built from.
+    #[error("no aggregate named `{0}`")]
+    Unregistered(String),
+    /// A stored event did not decode or upcast, `evolve` panicked, or an invariant broke.
+    #[error("corrupt aggregate data: {0}")]
+    Corrupt(String),
+    /// The store failed.
+    #[error("{0}")]
+    Store(#[from] StoreError),
 }
 
 impl<S: Store> Runtime<S> {
@@ -192,6 +224,7 @@ impl<S: Store> Runtime<S> {
             projections: app.projections().to_vec(),
             queries: app.queries(),
             cache: None,
+            folds: app.state_folds().into_iter().collect(),
         }
     }
 
@@ -353,6 +386,129 @@ impl<S: Store> Runtime<S> {
             cache.put(A::NAME, id, version, state.clone());
         }
         Ok(Loaded { version, state })
+    }
+
+    /// The state of one aggregate instance after its first `version` events: time travel.
+    ///
+    /// `evolve` is pure, so this is a replay of the stream's prefix, not stored history. A
+    /// `version` past the end gives the current state; `0` gives `A::initial()`. Nothing is
+    /// cached and nothing is written. An event-sourced stream is read from its events; a
+    /// state-stored one from its records in the global log (the state row keeps only the
+    /// latest state).
+    ///
+    /// # Errors
+    /// [`ExecError::Unregistered`], [`ExecError::Corrupt`] (an event that does not decode, a
+    /// broken invariant), [`ExecError::Panicked`] or a store error.
+    pub async fn load_at<A: Aggregate>(
+        &self,
+        id: &A::Id,
+        version: u64,
+    ) -> Result<Loaded<A>, ExecError<A::Error>> {
+        let model = self.model::<A>()?;
+        let declaration = self.declaration::<A>()?;
+        let stored = self
+            .history(A::NAME, &id.to_string(), model.persistence, version)
+            .await?;
+        let version = u64::try_from(stored.len()).unwrap_or(u64::MAX);
+        let events = stored
+            .into_iter()
+            .map(|event| decode_stored::<A>(declaration, event))
+            .collect::<Result<Vec<_>, _>>()?;
+        match std::panic::catch_unwind(AssertUnwindSafe(|| A::replay_checked(&events))) {
+            Ok(Ok(state)) => Ok(Loaded { version, state }),
+            Ok(Err(violation)) => Err(ExecError::Corrupt(format!(
+                "replay broke invariant `{}`",
+                violation.invariant
+            ))),
+            Err(payload) => Err(ExecError::Panicked(panic_message(payload.as_ref()))),
+        }
+    }
+
+    /// [`load_at`](Self::load_at) for an aggregate known only by name, with the state as
+    /// JSON. The dev dashboard's time travel uses it.
+    ///
+    /// # Errors
+    /// See [`StateAtError`].
+    pub async fn state_at(
+        &self,
+        aggregate: &str,
+        id: &str,
+        version: u64,
+    ) -> Result<StateAt, StateAtError> {
+        let unregistered = || StateAtError::Unregistered(aggregate.to_owned());
+        let model = self.catalog.aggregate(aggregate).ok_or_else(unregistered)?;
+        let fold = self.folds.get(aggregate).ok_or_else(unregistered)?;
+        let declaration = self.declarations.get(aggregate).ok_or_else(unregistered)?;
+        let head = match model.persistence {
+            Persistence::EventSourced => self.store.stream_version(aggregate, id).await?,
+            Persistence::StateStored => self
+                .store
+                .load_state(aggregate, id)
+                .await?
+                .map_or(0, |(version, _)| version),
+        };
+        let stored = self
+            .history(aggregate, id, model.persistence, version)
+            .await?;
+        let payloads = stored
+            .iter()
+            .map(|event| upcast_json(declaration, event))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(StateAtError::Corrupt)?;
+        let state = fold.fold(&payloads).map_err(StateAtError::Corrupt)?;
+        Ok(StateAt {
+            version: u64::try_from(stored.len()).unwrap_or(u64::MAX),
+            head: head.max(u64::try_from(stored.len()).unwrap_or(u64::MAX)),
+            state,
+            event: stored.last().cloned(),
+        })
+    }
+
+    /// The first `version` events of one stream, oldest first.
+    async fn history(
+        &self,
+        aggregate: &str,
+        id: &str,
+        persistence: Persistence,
+        version: u64,
+    ) -> Result<Vec<EnrichedEvent>, StoreError> {
+        let want = usize::try_from(version).unwrap_or(usize::MAX);
+        if want == 0 {
+            return Ok(Vec::new());
+        }
+        if persistence == Persistence::EventSourced {
+            let mut events = self.store.load_enriched(aggregate, id).await?;
+            events.truncate(want);
+            return Ok(events);
+        }
+        let mut filter = crate::read::LogFilter {
+            limit: crate::read::PAGE_CAP,
+            aggregate: Some(aggregate.to_owned()),
+            stream_id: Some(id.to_owned()),
+            ..crate::read::LogFilter::default()
+        };
+        let mut out = Vec::new();
+        loop {
+            let page = self.store.read_filtered(&filter).await?;
+            let full = page.len() == filter.limit as usize;
+            let Some(last) = page.last().map(|record| record.position) else {
+                break;
+            };
+            out.extend(page.into_iter().map(|record| EnrichedEvent {
+                version: record.stream_version,
+                event_type: record.event_type,
+                payload: record.payload,
+                schema_version: record.schema_version,
+                event_id: record.event_id,
+                meta: record.meta,
+            }));
+            if out.len() >= want || !full {
+                break;
+            }
+            filter.after_position = last;
+        }
+        out.truncate(want);
+        Ok(out)
     }
 
     /// Runs one command: load, `decide`, verify the outcome is declared, persist atomically.
@@ -779,6 +935,36 @@ fn decode_stored<A: Aggregate>(
             )))
         }
     }
+}
+
+/// One stored event as current-version JSON, upcast the way [`decode_stored`] does it.
+fn upcast_json(
+    declaration: &Declaration,
+    stored: &EnrichedEvent,
+) -> Result<serde_json::Value, String> {
+    let current = declaration
+        .events
+        .iter()
+        .find(|event| event.name == stored.event_type);
+    if current.is_some_and(|event| event.version == stored.schema_version) {
+        return Ok(stored.payload.clone());
+    }
+    triad_core::apply_upcasters(
+        declaration,
+        &stored.event_type,
+        stored.schema_version,
+        stored.payload.clone(),
+    )
+    .or_else(|error| {
+        if current.is_some() {
+            Ok(stored.payload.clone())
+        } else {
+            Err(format!(
+                "event stream v{} ({}): {error}",
+                stored.version, stored.event_type
+            ))
+        }
+    })
 }
 
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {

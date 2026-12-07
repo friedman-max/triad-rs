@@ -176,7 +176,9 @@ fn placing(cart: &Cart) -> Markup {
     let order = cart.order_id.clone().unwrap_or_default();
     let href = format!("/account/orders/{order}");
     html! {
-        div.placing role="status" data-init=(format!("window.location.assign('{href}')")) {
+        // The cart region can be patched again while the browser is leaving; a second
+        // `assign` would abort the first navigation, so the page navigates once.
+        div.placing role="status" data-init=(format!("window.ptPlacing || (window.ptPlacing = true, window.location.assign('{href}'))")) {
             span.btn-spinner aria-hidden="true" {}
             p { "Placing your order…" }
             a.link href=(href) { "Follow order " (order) }

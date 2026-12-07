@@ -4,7 +4,10 @@
 mod support;
 
 use axum::http::StatusCode;
-use support::{assert_light, datastar_get, get, post, router, seeded, settle};
+use support::{
+    assert_light, datastar_get, get, live_streams, open_live, post, read_until, router, seeded,
+    settle,
+};
 
 #[tokio::test]
 async fn overview_shows_kpis_revenue_and_lazy_panels() {
@@ -250,4 +253,35 @@ async fn analytics_draws_the_charts_for_a_period() {
     }
     assert!(html.contains("<svg"), "charts are server-rendered SVG");
     assert_light("/admin/analytics", &html);
+}
+
+#[tokio::test]
+async fn the_overview_holds_one_live_stream_for_all_its_live_queries() {
+    let app = router(&seeded().await);
+    let (_, html) = get(&app, "/admin").await;
+    let regions = html.matches("data-triad-live=").count();
+    assert!(
+        regions >= 2,
+        "the KPIs and the reorder queue are live: {regions}"
+    );
+    let streams = live_streams(&html);
+    assert_eq!(
+        streams.len(),
+        1,
+        "one connection for {regions} live regions: {streams:?}"
+    );
+    assert!(streams[0].starts_with("/_triad/web/live?s="), "{streams:?}");
+    let mut body = open_live(&app, "/admin", &streams[0]).await;
+    let events = read_until(
+        &mut body,
+        &[
+            "id=\"query-dashboard-all\"",
+            "id=\"query-reorder-queue-all\"",
+        ],
+    )
+    .await;
+    assert!(
+        events.contains("event: datastar-patch-elements"),
+        "{events}"
+    );
 }

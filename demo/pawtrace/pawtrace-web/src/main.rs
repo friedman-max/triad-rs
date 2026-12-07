@@ -128,7 +128,7 @@ async fn serve<T: Store + 'static>(store: T, kind: &str) -> std::io::Result<()> 
     });
     tokio::spawn(driver::run(Arc::clone(&runtime), shutdown.clone()));
 
-    axum::serve(listener, pawtrace_web::finish(web))
+    axum::serve(listener, pawtrace_web::finish(web, runtime))
         .with_graceful_shutdown(shutdown_signal(shutdown))
         .await
 }

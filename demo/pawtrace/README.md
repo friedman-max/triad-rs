@@ -54,6 +54,46 @@ until `PAWTRACE_PAYMENT_TIMEOUT_MS` (default 20000) and then times out. Other ca
 `PAWTRACE_PAYMENT_DECLINE_BPS` (default 0). Pending charges are listed at `/admin/payments`.
 The order page stays on "Awaiting approval" and updates live.
 
+## Catalog and inventory back office
+
+**Works today:** `/admin/inventory` searches and pages all, listed, archived or low-stock
+products. **Add product** chooses an immutable SKU, then sends `Product.List` with name,
+description, category, dollar price, usual supplier, reorder point and static image paths.
+The supplier picker lists registered suppliers; the adapter verifies that the chosen supplier
+and optional parent SKU exist. Category is an enum; the domain rejects blank names, invalid
+prices, images, thresholds and duplicate listings. Form errors stay on the page.
+
+Admin can edit listing details, change prices and archive. Admin or ops can receive stock
+with a reference, adjust it with damage/count/return and set the reorder point. Damage is
+negative, returns positive, and counts go either way. A decrease cannot consume units held
+by carts. Receiving a purchase order still uses the existing restock process. Support can read
+the inventory pages but is offered no form, and each command checks the role again.
+
+A variant is another `Product` stream, grouped by `variant_of` under an existing parent SKU:
+its price, stock and cart reservations are independent. Product pages link other sizes.
+SKU renaming means creating a new SKU and archiving the old one. Archive hides the SKU from
+shop lists and prevents new reservations; existing holds can still release or check out.
+Stock remains at one location. Archived products can receive already-ordered stock and be
+adjusted, but never appear in reorder suggestions.
+
+The product page shows every on-hand movement and every price, ten rows per page, including
+actor and command time. Its **Full event history** link also pages and searches the original
+log, including every reservation, release, edit and archive, with recorded actor/time.
+Existing version-1 events upcast without rewriting stored payloads. Unknown historical
+payload timestamps are labelled; the full event log keeps the original recording metadata.
+`CatalogView` version 2 rebuilds the listing fields from events.
+
+Shop catalog grids, product details and the admin stock/price history update through the
+shared page stream. Edit forms retain the version rendered: a stale submit reports a conflict
+and re-renders the form with current values. Review those values before retrying. Other forms
+on the same page may also need refreshing after a command.
+
+Static paths stay under `/assets/products/`. The seed uses the embedded `paw-v1.svg`;
+unknown paths use that same fallback. Add other static assets through `WebApp::asset` when
+customizing the demo. There is no upload service. **Not included:** optional CSV import and
+multiple warehouses. The browser workflow is `pawtrace-web/e2e/catalog.test.js`, run by the
+existing `pawtrace-web/e2e/run.sh` script (which respects `CARGO_TARGET_DIR`).
+
 ## Cargo, in memory
 
 The quickest way. You need Rust (the version in the root `Cargo.toml`) and nothing else.

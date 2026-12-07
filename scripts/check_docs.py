@@ -8,6 +8,7 @@
    `cargo triad ...` commands run the freshly built `cargo-triad` from this checkout. A line
    `<!-- check-cwd: PATH -->` right before a block sets the working directory (relative to the
    repo root); `@my-app` means a project scaffolded by `cargo triad new my-app` (path source);
+   `@my-web` the same with `--with web`;
    `@tmp` means a fresh empty directory outside the repository (for `cargo triad new` itself).
 3. Plugin manifests parse; every skill/command has frontmatter and is listed in docs/skills.md.
 
@@ -106,15 +107,14 @@ def cargo_triad():
     return _CARGO_TRIAD["bin"]
 
 
-def scaffold_my_app():
-    """A fresh `cargo triad new my-app`, created once per run in a temp dir outside the repo."""
-    if "dir" not in _SCAFFOLD:
+def scaffold_my_app(name="my-app", extra=()):
+    """A fresh `cargo triad new NAME`, created once per run in a temp dir outside the repo."""
+    if name not in _SCAFFOLD:
         tmp = tempfile.mkdtemp(prefix="triad-docs-")
-        subprocess.run([cargo_triad(), "triad", "new", "my-app", "--path-to-triad", str(ROOT)],
+        subprocess.run([cargo_triad(), "triad", "new", name, *extra, "--path-to-triad", str(ROOT)],
                        cwd=tmp, check=True, capture_output=True)
-        _SCAFFOLD["tmp"] = tmp
-        _SCAFFOLD["dir"] = pathlib.Path(tmp) / "my-app"
-    return _SCAFFOLD["dir"]
+        _SCAFFOLD[name] = pathlib.Path(tmp) / name
+    return _SCAFFOLD[name]
 
 
 def check_console(rel, update):
@@ -134,6 +134,8 @@ def check_console(rel, update):
             where = directive.group(1)
             if where == "@my-app":
                 cwd = scaffold_my_app()
+            elif where == "@my-web":
+                cwd = scaffold_my_app("my-web", ("--with", "web"))
             elif where == "@tmp":
                 cwd = tempfile.mkdtemp(prefix="triad-docs-new-")
             else:
@@ -209,8 +211,8 @@ def main():
     try:
         errors = check_links() + check_cli(update) + check_plugin()
     finally:
-        if "tmp" in _SCAFFOLD:
-            shutil.rmtree(_SCAFFOLD["tmp"], ignore_errors=True)
+        for project in _SCAFFOLD.values():
+            shutil.rmtree(project.parent, ignore_errors=True)
     for e in errors:
         print(e, file=sys.stderr)
     if errors:

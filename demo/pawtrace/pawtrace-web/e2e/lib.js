@@ -3,6 +3,8 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const BASE = process.env.PAWTRACE_URL || 'http://127.0.0.1:3000';
+// Videos and screenshots from the flow tests. Set PAWTRACE_ARTIFACTS to keep them elsewhere.
+const ARTIFACTS = process.env.PAWTRACE_ARTIFACTS || path.join(require('node:os').tmpdir(), 'pawtrace-artifacts');
 const AXE = require.resolve('axe-core/axe.min.js', { paths: [__dirname] });
 
 // WCAG 2.2 A and AA plus axe's best practices.
@@ -60,4 +62,4 @@ async function withBrowser(body) {
   }
 }
 
-module.exports = { BASE, browser, open, violations, withBrowser, path };
+module.exports = { ARTIFACTS, BASE, browser, open, violations, withBrowser, path };

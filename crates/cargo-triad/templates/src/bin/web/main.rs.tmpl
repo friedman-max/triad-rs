@@ -80,4 +80,19 @@ mod tests {
         ));
         super::web(runtime).assert_forms();
     }
+
+    /// `triad.ui.json`: which views render which command's form, and the live routes.
+    /// `cargo triad query ui_for Task.Create` reads it. The first run writes it; commit it,
+    /// and regenerate with `TRIAD_UPDATE=1 cargo test --bin web` after a UI change.
+    #[test]
+    fn the_ui_manifest_is_current() {
+        let runtime = std::sync::Arc::new(triad_runtime::Runtime::new(
+            &{{ident}}::app(),
+            triad_runtime::MemoryStore::new(),
+        ));
+        triad_web::assert_ui_snapshot(
+            &super::web(runtime).ui_manifest(),
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("triad.ui.json"),
+        );
+    }
 }

@@ -23,6 +23,12 @@ The full guide is `docs/web.md`.
 4. **Signals hold UI state only** (an open panel, a busy flag). Domain data travels as HTML.
 5. **Keep the form check green.** `WebApp::assert_forms()` runs in a test (generated as
    `every_form_matches_the_model`).
+6. **Ask for the whole slice before you change a command.** `cargo triad query ui_for
+   Task.Create` lists the views that render its form, their page, `POST` and live routes, and
+   the live queries its events reach. It reads `triad.ui.json`, which the generated
+   `the_ui_manifest_is_current` test writes; after a UI change run
+   `TRIAD_UPDATE=1 cargo test --bin web` and commit the file. "Add a command" means: the rule
+   and scenarios, then its form in a view, then `assert_forms` and the manifest.
 
 ## Shape
 
@@ -89,8 +95,6 @@ The default reads the unauthenticated `x-actor` header, the same as triad-http.
 
 These are planned, not available. Do not use them:
 
-- time travel in the dashboard;
-- `cargo triad query ui_for`;
 - multipart uploads.
 
 Check `docs/status.md`.

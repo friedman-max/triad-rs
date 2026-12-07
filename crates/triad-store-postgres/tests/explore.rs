@@ -5,6 +5,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use triad_runtime::{LogFilter, NewEvent, Store, StreamQuery};
 use triad_store_postgres::PostgresStore;
 
+/// Both tests append to the shared log. An append in flight leaves an open hole, and a filtered
+/// read hides rows past an open hole, so one test's writes must not overlap the other's reads.
+static GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn store() -> Option<PostgresStore> {
     let Ok(url) = std::env::var("TRIAD_TEST_DATABASE_URL") else {
         eprintln!("skipped: set TRIAD_TEST_DATABASE_URL to run Postgres integration tests");
@@ -36,6 +40,7 @@ fn event(name: &str, note: &str) -> NewEvent {
 
 #[tokio::test]
 async fn postgres_lists_streams_and_filters_the_log() {
+    let _gate = GATE.lock().await;
     let Some(store) = store().await else {
         return;
     };
@@ -83,16 +88,23 @@ async fn postgres_lists_streams_and_filters_the_log() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].id, "state-only");
 
-    let deposited = store
-        .read_filtered(&LogFilter {
-            aggregate: Some(aggregate.clone()),
-            event_type: Some("Deposited".into()),
-            search: Some("needle".into()),
-            limit: 10,
-            ..LogFilter::default()
-        })
-        .await
-        .unwrap();
+    let needle = LogFilter {
+        aggregate: Some(aggregate.clone()),
+        event_type: Some("Deposited".into()),
+        search: Some("needle".into()),
+        limit: 10,
+        ..LogFilter::default()
+    };
+    // Another writer on the same database (a parallel test binary, another checkout) can hold
+    // an earlier position open for a moment. The row is hidden until that hole closes.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deposited = loop {
+        let rows = store.read_filtered(&needle).await.unwrap();
+        if !rows.is_empty() || std::time::Instant::now() > deadline {
+            break rows;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
     assert_eq!(deposited.len(), 1);
     assert_eq!(deposited[0].stream_id, first);
     assert!(deposited[0].recorded_at_ms > 0);
@@ -120,6 +132,7 @@ async fn postgres_lists_streams_and_filters_the_log() {
 /// The page is the next ids after `after_id`, not every stream in the aggregate sorted afterwards.
 #[tokio::test]
 async fn postgres_stream_list_is_a_keyset() {
+    let _gate = GATE.lock().await;
     let Some(store) = store().await else {
         return;
     };

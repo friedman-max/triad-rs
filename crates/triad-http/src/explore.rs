@@ -160,6 +160,8 @@ struct DetailForm {
     to: Option<String>,
     /// Exclusive log position. The next page starts after the last row shown.
     after: Option<u64>,
+    /// Time travel: show the state replayed to this version.
+    at: Option<u64>,
 }
 
 async fn stream_detail<S: Store>(
@@ -235,6 +237,26 @@ async fn stream_detail<S: Store>(
         Persistence::EventSourced => "event sourced",
         Persistence::StateStored => "state stored",
     };
+    let replayed = match form.at {
+        Some(at) => Some(
+            rt.state_at(&aggregate, &id, at.min(version))
+                .await
+                .map_err(|error| error.to_string()),
+        ),
+        None => None,
+    };
+    let travel = replayed.as_ref().map(|result| match result {
+        Ok(at) => view::Travel {
+            at: at.version,
+            state: Ok(&at.state),
+            event_type: at.event.as_ref().map(|event| event.event_type.as_str()),
+        },
+        Err(error) => view::Travel {
+            at: form.at.unwrap_or(0).min(version),
+            state: Err(error.as_str()),
+            event_type: None,
+        },
+    });
     view::stream_detail(&view::StreamDetail {
         aggregate: &aggregate,
         id: &id,
@@ -248,6 +270,7 @@ async fn stream_detail<S: Store>(
         to: form.to.as_deref().unwrap_or(""),
         more_href: more_href.as_deref(),
         waiting,
+        travel,
     })
     .into_response()
 }
@@ -292,6 +315,8 @@ async fn query_page<S: Store>(
             required: param.required,
             value,
             options,
+            kind: view::ParamKind::of(&param.schema),
+            label: view::param_label(param),
         });
     }
     // The field values above borrow `raw` and `model`. Build the result first so the
@@ -332,6 +357,19 @@ enum Picker {
 }
 
 fn picker_for(catalog: &Catalog, query: &triad_core::QueryModel, param: &str) -> Picker {
+    // A declared `param_id_of` wins over every guess below.
+    if let Some(aggregate) = query
+        .params
+        .iter()
+        .find(|candidate| candidate.name == param)
+        .and_then(|candidate| candidate.id_of.as_ref())
+        .filter(|aggregate| catalog.aggregate(aggregate).is_some())
+    {
+        return Picker::Ids {
+            aggregates: vec![aggregate.clone()],
+            projection: None,
+        };
+    }
     let placeholders = placeholders(&query.route);
     let key =
         query.by_key && (placeholders.iter().any(|name| name == param) || query.params.len() == 1);
@@ -933,8 +971,12 @@ async fn trace_home<S: Store>(State(rt): State<Shared<S>>) -> Response {
     view::trace_home(&records).into_response()
 }
 
-async fn trace_page<S: Store>(State(rt): State<Shared<S>>, Path(position): Path<u64>) -> Response {
-    match api::trace_value(&rt, position).await {
+async fn trace_page<S: Store>(
+    State(rt): State<Shared<S>>,
+    Path(position): Path<u64>,
+    Query(query): Query<api::TraceQuery>,
+) -> Response {
+    match api::trace_value(&rt, position, query.from).await {
         Ok(body) => view::trace_page(&body).into_response(),
         Err(problem) => (problem.status, view::missing(&problem.detail)).into_response(),
     }
@@ -950,21 +992,30 @@ async fn event_page<S: Store>(State(rt): State<Shared<S>>, Path(id): Path<String
         Ok(caused) => caused,
         Err(error) => return store_down(error),
     };
-    let note = api::trace_value(&rt, record.position)
+    let note = api::trace_value(&rt, record.position, 0)
         .await
         .unwrap_or(Value::Null);
     view::event_page(&record, &caused, &note).into_response()
 }
 
+#[derive(Deserialize, Default)]
+struct AfterForm {
+    /// Exclusive log position. The next page starts after the last row shown.
+    after: Option<u64>,
+}
+
 async fn correlation_page<S: Store>(
     State(rt): State<Shared<S>>,
     Path(id): Path<String>,
+    Query(form): Query<AfterForm>,
 ) -> Response {
+    let after = form.after.unwrap_or(0);
     let records = match rt
         .store()
         .read_filtered(&LogFilter {
+            after_position: after,
             correlation_id: Some(id.clone()),
-            limit: 200,
+            limit: PAGE + 1,
             ..LogFilter::default()
         })
         .await
@@ -972,7 +1023,13 @@ async fn correlation_page<S: Store>(
         Ok(records) => records,
         Err(error) => return store_down(error),
     };
-    view::correlation_page(&id, &records).into_response()
+    let more = records.len() > PAGE as usize;
+    let records: Vec<_> = records.into_iter().take(PAGE as usize).collect();
+    let next = more
+        .then(|| records.last().map(|record| record.position))
+        .flatten()
+        .map(|last| format!("/_triad/x/correlation/{}?after={last}", view::enc(&id)));
+    view::correlation_page(&id, &records, next.as_deref()).into_response()
 }
 
 #[derive(Deserialize, Default)]

@@ -17,7 +17,7 @@ pub const DEFAULT_PAGE: u32 = 50;
 /// The most buckets a histogram draws.
 pub const HISTOGRAM_CAP: u32 = 60;
 
-/// Cuts a requested page size down to [`PAGE_CAP`], and uses [`DEFAULT_PAGE`] for `0`.
+/// Cuts a requested page size down to [`PAGE_CAP`], and uses `DEFAULT_PAGE` for `0`.
 #[must_use]
 pub fn page_limit(requested: u32) -> u32 {
     let size = if requested == 0 {
